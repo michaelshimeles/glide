@@ -248,15 +248,13 @@
 
 	.zoom-knob {
 		position: absolute;
-		top: 8px;
-		left: calc(46% - 7px);
-		width: 14px;
-		height: 14px;
-		border-radius: 50%;
+		top: 9px;
+		left: calc(46% - 8px);
+		width: 16px;
+		height: 12px;
+		border-radius: 6px;
 		background: var(--knob);
-		box-shadow:
-			0 1px 2px rgba(0, 0, 0, 0.4),
-			0 0 0 0.5px rgba(0, 0, 0, 0.12);
+		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
 	}
 
 	.tracks {

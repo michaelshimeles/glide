@@ -892,6 +892,7 @@ impl Editor {
             .resizable(false)
             .frame(egui::Frame::new().fill(p.inspector).inner_margin(egui::Margin::same(theme::PANEL_INSET)))
             .show(ui, |ui| {
+                widgets::set_slider_background(ui, p.inspector);
                 if self.selection == Selection::None && self.tab == Tab::Teleprompter {
                     egui::ScrollArea::vertical().id_salt("editor-script").show(ui, |ui| chrome.script_panel(ui));
                 } else {
@@ -908,6 +909,7 @@ impl Editor {
             .exact_size(if self.rec.meta.camera.is_some() { 284.0 } else { 236.0 } + timeline::extra_height(self))
             .frame(egui::Frame::new().fill(p.sidebar).inner_margin(egui::Margin::symmetric(12, 8)))
             .show(ui, |ui| {
+                widgets::set_slider_background(ui, p.sidebar);
                 self.transport(ui);
                 widgets::gap(ui, theme::ROW_GAP);
                 timeline::ui(ui, self);
@@ -1069,7 +1071,17 @@ impl Editor {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.visuals_mut().selection.bg_fill = p.accent_line;
                 ui.spacing_mut().slider_width = if compact { 86.0 } else { 120.0 };
-                ui.add(egui::Slider::new(&mut self.px_per_sec, 20.0..=400.0).logarithmic(true).show_value(false));
+                ui.spacing_mut().slider_rail_height = theme::SLIDER_RAIL_H;
+                let track_width = ui.spacing().slider_width;
+                let value_range = 20.0f32..=400.0f32;
+                let response = ui.add(
+                    egui::Slider::new(&mut self.px_per_sec, value_range.clone())
+                        .logarithmic(true)
+                        .show_value(false)
+                        .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: theme::SLIDER_KNOB_ASPECT }),
+                );
+                let paint_range = f64::from(*value_range.start())..=f64::from(*value_range.end());
+                widgets::repaint_compact_slider(ui, &response, self.px_per_sec as f64, paint_range, true, track_width);
                 if !compact {
                     widgets::caption(ui, "Timeline zoom");
                 }

@@ -45,8 +45,8 @@ const swatch = (id: WallpaperId): Point => {
 	const i = WALLPAPER_IDS.indexOf(id);
 	return { x: TARGETS.swatches.x + (i % 5) * TARGETS.swatches.step, y: TARGETS.swatches.y + Math.floor(i / 5) * 39 };
 };
-/** A slider knob's centre for `value` out of `max`: the track is 96 points with a 15-point knob. */
-const knob = (at: Point, value: number, max: number): Point => ({ x: at.x + 7.5 + (value / max) * 81, y: at.y });
+/** A slider knob's centre for `value` out of `max`: 96 pt track, 15 pt end inset and a 16×12 capsule. */
+const knob = (at: Point, value: number, max: number): Point => ({ x: at.x + 15 + (value / max) * 66, y: at.y });
 
 /** The recording made in the first chapter, in the recorded window's points. */
 const REST = { x: 640, y: 430 };

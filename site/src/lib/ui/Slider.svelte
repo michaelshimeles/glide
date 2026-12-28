@@ -10,7 +10,7 @@
 	<span class="slider">
 		<span class="rail"></span>
 		<span class="fill" style:width="{value * 100}%"></span>
-		<span class={['knob', { active }]} style:left="calc({value} * (100% - 15px))"></span>
+		<span class={['knob', { active }]} style:left="calc(7px + {value} * (100% - 30px))"></span>
 	</span>
 </div>
 
@@ -48,7 +48,7 @@
 	.slider {
 		position: relative;
 		width: 96px;
-		height: 15px;
+		height: 16px;
 	}
 
 	.rail,
@@ -56,7 +56,7 @@
 		position: absolute;
 		left: 0;
 		top: 6px;
-		height: 3px;
+		height: 4px;
 		border-radius: 2px;
 	}
 
@@ -71,18 +71,15 @@
 
 	.knob {
 		position: absolute;
-		top: 0;
-		width: 15px;
-		height: 15px;
-		border-radius: 50%;
+		top: 2px;
+		width: 16px;
+		height: 12px;
+		border-radius: 6px;
 		background: var(--knob);
-		box-shadow:
-			0 1px 2px rgba(0, 0, 0, 0.4),
-			0 0 0 0.5px rgba(0, 0, 0, 0.12);
-		transition: scale 0.15s;
+		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
 	}
 
 	.knob.active {
-		scale: 1.12;
+		box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
 	}
 </style>

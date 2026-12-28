@@ -266,6 +266,93 @@ pub fn icon_text_button(ui: &mut Ui, icon: Icon, label: &str, enabled: bool, sel
     )
 }
 
+fn slider_background_id() -> egui::Id {
+    egui::Id::new("compact-slider-background")
+}
+
+/// Set the exact panel color used when repainting a compact slider track.
+pub fn set_slider_background(ui: &Ui, color: Color32) {
+    ui.data_mut(|data| data.insert_temp(slider_background_id(), color));
+}
+
+fn slider_background(ui: &Ui) -> Color32 {
+    ui.data(|data| data.get_temp::<Color32>(slider_background_id()))
+        .unwrap_or_else(|| pal(ui).inspector)
+}
+
+/// Repaint only the track with AppKit mini-slider proportions. egui retains
+/// value editing, keyboard handling and the full 30 pt interaction rectangle.
+pub fn repaint_compact_slider(
+    ui: &Ui,
+    response: &egui::Response,
+    value: f64,
+    range: std::ops::RangeInclusive<f64>,
+    logarithmic: bool,
+    track_width: f32,
+) {
+    let track_width = track_width.min(response.rect.width());
+    let track = egui::Rect::from_min_size(
+        egui::pos2(response.rect.right() - track_width, response.rect.top()),
+        vec2(track_width, response.rect.height()),
+    );
+    let painter = ui.painter();
+    painter.rect_filled(track, 0.0, slider_background(ui));
+    let center_y = track.center().y;
+    let rail = egui::Rect::from_min_size(
+        egui::pos2(track.left(), center_y - theme::SLIDER_RAIL_H / 2.0),
+        vec2(track.width(), theme::SLIDER_RAIL_H),
+    );
+    painter.rect_filled(rail, theme::SLIDER_RAIL_H / 2.0, ui.visuals().widgets.inactive.bg_fill);
+
+    let (min, max) = (*range.start(), *range.end());
+    let fraction = if min == max {
+        0.5
+    } else if value <= min {
+        0.0
+    } else if value >= max {
+        1.0
+    } else if logarithmic && min > 0.0 {
+        (value.log10() - min.log10()) / (max.log10() - min.log10())
+    } else {
+        (value - min) / (max - min)
+    };
+    let fraction = fraction.clamp(0.0, 1.0) as f32;
+    let position_rx = response.rect.height() / 2.5 * theme::SLIDER_KNOB_ASPECT;
+    let usable = (track.width() - 2.0 * position_rx).max(0.0);
+    let x = track.left() + position_rx + usable * fraction;
+    if x > track.left() {
+        let active = egui::Rect::from_min_max(
+            egui::pos2(track.left(), rail.top()),
+            egui::pos2((x + 6.0).min(track.right()), rail.bottom()),
+        );
+        painter.rect_filled(active, theme::SLIDER_RAIL_H / 2.0, ui.visuals().selection.bg_fill);
+    }
+
+    let knob = egui::Rect::from_center_size(egui::pos2(x, center_y), vec2(theme::SLIDER_KNOB_W, theme::SLIDER_KNOB_H));
+    if ui.is_enabled() {
+        painter.add(
+            egui::epaint::Shadow {
+                offset: [0, 1],
+                blur: 3,
+                spread: 0,
+                color: Color32::from_black_alpha(45),
+            }
+            .as_shape(knob, CornerRadius::same(6)),
+        );
+    }
+    let color = if !ui.is_enabled() {
+        pal(ui).tertiary
+    } else if ui.visuals().dark_mode {
+        Color32::from_rgb(0xf2, 0xf2, 0xf4)
+    } else {
+        Color32::WHITE
+    };
+    painter.rect_filled(knob, CornerRadius::same(6), color);
+    if response.has_focus() {
+        painter.rect_stroke(track.expand(2.0), CornerRadius::same(4), Stroke::new(1.0, pal(ui).accent_line), egui::StrokeKind::Outside);
+    }
+}
+
 /// A labelled slider; returns true when changed.
 pub fn slider(ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::RangeInclusive<f64>, suffix: &str) -> bool {
     stepped_slider(ui, label, v, range, suffix, 0.)
@@ -281,7 +368,9 @@ pub fn stepped_slider(ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::Ra
         spacing.interact_size = vec2(theme::VALUE_W, theme::PROPERTY_H);
         spacing.item_spacing.x = theme::ROW_GAP;
         spacing.slider_width = width - theme::VALUE_W - theme::ROW_GAP;
+        spacing.slider_rail_height = theme::SLIDER_RAIL_H;
         spacing.button_padding.x = theme::DETAIL_GAP;
+        let track_width = spacing.slider_width;
         // Opening a panel must preserve values between slider increments.
         let line = pal(ui).accent_line;
         let selection = &mut ui.visuals_mut().selection;
@@ -289,7 +378,10 @@ pub fn stepped_slider(ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::Ra
         if line != theme::YELLOW {
             selection.stroke.color = Color32::WHITE;
         }
-        let slider = egui::Slider::new(v, range).clamping(egui::SliderClamping::Edits);
+        let value_range = range.clone();
+        let slider = egui::Slider::new(v, range)
+            .clamping(egui::SliderClamping::Edits)
+            .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: theme::SLIDER_KNOB_ASPECT });
         let r = ui.add(
             (if step > 0. { slider.step_by(step) } else { slider })
                 .suffix(suffix)
@@ -297,6 +389,7 @@ pub fn stepped_slider(ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::Ra
                 .custom_formatter(|n, _| format!("{n:.2}").trim_end_matches('0').trim_end_matches('.').to_owned())
                 .trailing_fill(true),
         );
+        repaint_compact_slider(ui, &r, *v, value_range, false, track_width);
         changed = r.changed();
     });
     changed
@@ -341,6 +434,28 @@ pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn render_compact_slider(ctx: &egui::Context, value: &mut f64, track_rect: &mut egui::Rect, events: Vec<egui::Event>) -> egui::FullOutput {
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(120.0, 40.0))),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                ui.spacing_mut().slider_width = 96.0;
+                ui.spacing_mut().slider_rail_height = theme::SLIDER_RAIL_H;
+                let response = ui.add(
+                    egui::Slider::new(value, 0.0..=1.0)
+                        .show_value(false)
+                        .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: theme::SLIDER_KNOB_ASPECT }),
+                );
+                *track_rect = response.rect;
+                repaint_compact_slider(ui, &response, *value, 0.0..=1.0, false, 96.0);
+                assert!(response.interact_rect.height() >= theme::CONTROL_H);
+            },
+        )
+    }
 
     #[test]
     fn camera_shapes_fit_without_changing_project_values() {
@@ -527,6 +642,34 @@ mod tests {
             stepped_slider(ui, "Amount", &mut value, 0.0..=1.0, "%", 0.01);
             assert!((ui.min_rect().height() - theme::CONTROL_H).abs() < 0.01, "slider row was {:?}", ui.min_rect());
         });
+    }
+
+    #[test]
+    fn compact_slider_uses_appkit_proportions_and_preserves_dragging() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut value = 0.25f64;
+        let mut track_rect = egui::Rect::NOTHING;
+        let output = render_compact_slider(&ctx, &mut value, &mut track_rect, vec![]);
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Rect(rect) if rect.rect.width() == theme::SLIDER_KNOB_W && rect.rect.height() == theme::SLIDER_KNOB_H
+        )));
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Rect(rect) if rect.rect.height() == theme::SLIDER_RAIL_H
+        )));
+
+        let pos = egui::pos2(track_rect.right() - 2.0, track_rect.center().y);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        render_compact_slider(&ctx, &mut value, &mut track_rect, vec![egui::Event::PointerMoved(pos), button(true)]);
+        render_compact_slider(&ctx, &mut value, &mut track_rect, vec![button(false)]);
+        assert!(value > 0.9, "slider drag no longer updates the value: {value}");
     }
 
     #[test]

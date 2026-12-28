@@ -31,6 +31,12 @@ pub const PROPERTY_W: f32 = 172.0;
 pub const VALUE_W: f32 = 68.0;
 /// Property rows, single-line inputs and dropdowns share the standard control height.
 pub const PROPERTY_H: f32 = CONTROL_H;
+/// AppKit mini-slider proportions: 16×12 pt capsule on a 4 pt rail.
+pub const SLIDER_KNOB_W: f32 = 16.0;
+pub const SLIDER_KNOB_H: f32 = 12.0;
+pub const SLIDER_RAIL_H: f32 = 4.0;
+/// egui uses this aspect when mapping values to the knob centre.
+pub const SLIDER_KNOB_ASPECT: f32 = 1.25;
 pub const DETAIL_GAP: f32 = 4.0;
 pub const ROW_GAP: f32 = 8.0;
 pub const GROUP_GAP: f32 = 16.0;

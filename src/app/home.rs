@@ -1395,6 +1395,7 @@ pub fn start_view(
         .resizable(false)
         .frame(egui::Frame::new().fill(p.sidebar).inner_margin(egui::Margin { left: theme::PANEL_INSET, right: 4, top: 0, bottom: 6 }))
         .show(ui, |ui| {
+            widgets::set_slider_background(ui, p.sidebar);
             egui::ScrollArea::vertical().id_salt(("setup", *show_script)).auto_shrink(false).show(ui, |ui| {
                 let width = SIDEBAR_W - 2.0 * f32::from(theme::PANEL_INSET);
                 ui.set_max_width(width);
