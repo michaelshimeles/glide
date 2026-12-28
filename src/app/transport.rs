@@ -1,5 +1,5 @@
-//! Timeline status, playback, edits and view scale.
-use egui::{FontId, RichText, Sense, Stroke, Ui, vec2};
+//! Preview playback and the separate timeline editing toolbar.
+use egui::{FontId, Sense, Stroke, Ui, vec2};
 
 use super::editor::Editor;
 use super::icons::Icon;
@@ -23,9 +23,19 @@ const ADD: &[(Command, Icon, &str, &str)] = &[
     (Command::Camera, Icon::Columns, "Add camera layout", "Add a camera layout at the playhead"),
 ];
 
-pub(super) fn editor(ui: &mut Ui, ed: &mut Editor) {
+pub(super) fn playback(ui: &mut Ui, ed: &mut Editor) {
     let clock = format!("{} / {}", fmt_time(ed.playhead), fmt_time(ed.duration()));
-    match controls(ui, &clock, ed.is_playing(), ed.looping, ed.rec.meta.camera.is_some(), &mut ed.px_per_sec) {
+    let command = transport(ui, &clock, ed.is_playing(), ed.looping);
+    dispatch(ed, command);
+}
+
+pub(super) fn edits(ui: &mut Ui, ed: &mut Editor) {
+    let command = tools(ui, ed.rec.meta.camera.is_some(), &mut ed.px_per_sec);
+    dispatch(ed, command);
+}
+
+fn dispatch(ed: &mut Editor, command: Option<Command>) {
+    match command {
         Some(Command::PlayPause) => ed.toggle_play(),
         Some(Command::Loop) => ed.looping = !ed.looping,
         Some(Command::Split) => ed.split(),
@@ -38,7 +48,9 @@ pub(super) fn editor(ui: &mut Ui, ed: &mut Editor) {
 
 pub(super) fn empty(ui: &mut Ui) {
     ui.add_enabled_ui(false, |ui| {
-        controls(ui, "0:00.0 / 0:00.0", false, false, false, &mut 20.0);
+        transport(ui, "0:00.0 / 0:00.0", false, false);
+        widgets::gap(ui, theme::GROUP_GAP);
+        tools(ui, false, &mut 20.0);
     });
 }
 
@@ -62,30 +74,17 @@ fn playback_button(ui: &mut Ui, playing: bool) -> egui::Response {
     response.on_hover_text(format!("{label} (Space)"))
 }
 
-fn controls(ui: &mut Ui, clock: &str, playing: bool, looping: bool, camera: bool, scale: &mut f32) -> Option<Command> {
+fn transport(ui: &mut Ui, clock: &str, playing: bool, looping: bool) -> Option<Command> {
     let mut command = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
         let bar = ui.available_rect_before_wrap();
-        let p = pal(ui);
-        let caption = |text: &str| RichText::new(text).size(theme::CAPTION).line_height(Some(theme::CAPTION_LINE_H)).color(p.secondary);
-        ui.label(caption(clock));
-
-        let additions = if camera { ADD } else { &ADD[..2] };
-        let playback = theme::CONTROL_H + theme::ROW_GAP + button_width(ui, "Loop", true);
-        let split = button_width(ui, "Split", true) + theme::DETAIL_GAP;
-        let full: f32 = additions.iter().map(|(_, _, label, _)| button_width(ui, label, true) + theme::DETAIL_GAP).sum::<f32>() - theme::DETAIL_GAP;
-        let zoom_label = ui.painter().layout_no_wrap("View zoom".into(), FontId::proportional(theme::CAPTION), p.secondary).size().x;
-        let fixed = split + theme::SECTION_GAP + zoom_label + theme::ROW_GAP;
-        // Keep the playback group centered when possible. Collapse the Add
-        // commands together before they push playback into the time display.
-        let room = bar.width() - fixed - playback / 2.0 - theme::TASK_GAP;
-        let compact = room - full - 88.0 < bar.width() / 3.0;
-        let add = if compact { button_width(ui, "Add", true) } else { full };
-        let track = (room - add - bar.width() / 2.0).clamp(88.0, 120.0);
-        let edit_x = bar.right() - fixed - add - track;
-        let play_x = (bar.center().x - playback / 2.0).min(edit_x - theme::TASK_GAP - playback);
-        ui.add_space((play_x - ui.cursor().left()).max(0.0));
+        // Anchor the button to the preview, independent of clock digits and tracks.
+        let play_x = bar.center().x - theme::CONTROL_H / 2.0;
+        let time = ui.painter().layout_no_wrap(clock.into(), FontId::proportional(theme::BODY), pal(ui).secondary);
+        ui.add_space(play_x - bar.left() - theme::GROUP_GAP - time.size().x);
+        ui.label(time);
+        ui.add_space(play_x - ui.cursor().left());
         if playback_button(ui, playing).clicked() {
             command = Some(Command::PlayPause);
         }
@@ -94,7 +93,24 @@ fn controls(ui: &mut Ui, clock: &str, playing: bool, looping: bool, camera: bool
             command = Some(Command::Loop);
         }
 
-        ui.add_space((edit_x - ui.cursor().left()).max(0.0));
+    });
+    command
+}
+
+fn tools(ui: &mut Ui, camera: bool, scale: &mut f32) -> Option<Command> {
+    let mut command = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
+        let bar = ui.available_rect_before_wrap();
+        let p = pal(ui);
+        let additions = if camera { ADD } else { &ADD[..2] };
+        let split = button_width(ui, "Split", true);
+        let full = additions.iter().map(|(_, _, label, _)| button_width(ui, label, true) + theme::DETAIL_GAP).sum::<f32>();
+        let zoom_label = ui.painter().layout_no_wrap("View zoom".into(), FontId::proportional(theme::CAPTION), p.secondary);
+        let zoom_width = zoom_label.size().x + theme::ROW_GAP;
+        let room = bar.width() - split - theme::SECTION_GAP - zoom_width;
+        let compact = room < full + 88.0;
+        let track = if compact { 120.0 } else { (room - full).min(120.0) };
         if widgets::icon_text_button(ui, Icon::Scissors, "Split", None).on_hover_text("Split at playhead (S)").clicked() {
             command = Some(Command::Split);
         }
@@ -115,8 +131,8 @@ fn controls(ui: &mut Ui, clock: &str, playing: bool, looping: bool, camera: bool
             add_buttons(ui);
         }
 
-        widgets::gap_x(ui, theme::SECTION_GAP);
-        let label = ui.label(caption("View zoom"));
+        ui.add_space((ui.available_width() - zoom_width - track).max(0.0));
+        let label = ui.label(zoom_label);
         widgets::gap_x(ui, theme::ROW_GAP);
         ui.visuals_mut().selection.bg_fill = p.accent_line;
         ui.spacing_mut().slider_width = track;
@@ -145,9 +161,11 @@ mod tests {
             events,
             ..Default::default()
         }, |ui| {
-            command = controls(ui, "125:34.5 / 167:12.0", false, false, camera, &mut scale);
+            let playback = transport(ui, "125:34.5 / 167:12.0", false, false);
+            widgets::gap(ui, theme::GROUP_GAP);
+            command = tools(ui, camera, &mut scale).or(playback);
             assert!(ui.min_rect().width() <= width + 1.0, "{width} {:?}", ui.min_rect());
-            assert_eq!(ui.min_rect().height(), theme::CONTROL_H);
+            assert_eq!(ui.min_rect().height(), 2.0 * theme::CONTROL_H + theme::GROUP_GAP);
         });
         (output, command)
     }
@@ -170,13 +188,39 @@ mod tests {
                 let looping = label(&out, "Loop").unwrap();
                 let split = label(&out, "Split").unwrap();
                 let view = label(&out, "View zoom").unwrap();
-                assert!(clock.x < looping.x && looping.x < split.x && split.x < view.x);
+                assert!(clock.x < width / 2.0 && looping.x > width / 2.0);
+                assert!(split.x < 80.0 && view.x > width - 200.0);
+                assert!((clock.y - looping.y).abs() < 2.0);
+                assert!((split.y - view.y).abs() < 2.0);
+                assert!(split.y - looping.y >= theme::CONTROL_H + theme::GROUP_GAP - 1.0);
                 let compact = label(&out, "Add").is_some();
-                if width == 584.0 { assert!(compact); }
-                if width >= 1280.0 || (width == 924.0 && !camera) { assert!(!compact); }
+                if width == 584.0 && camera { assert!(compact); }
+                if width >= 760.0 || !camera { assert!(!compact); }
                 assert_eq!(label(&out, "Add zoom effect").is_some(), !compact);
                 assert_eq!(label(&out, "Add mask").is_some(), !compact);
                 assert_eq!(label(&out, "Add camera layout").is_some(), camera && !compact);
+            }
+        }
+    }
+
+    #[test]
+    fn play_stays_centered_above_edits() {
+        for (width, camera) in [(584., true), (924., false), (1280., true)] {
+            let ctx = Context::default();
+            theme::apply(&ctx);
+            let frame = |events| render(&ctx, width, camera, events);
+            let (out, _) = frame(vec![]);
+            let center = egui::pos2(width / 2., theme::CONTROL_H / 2.);
+            for (pos, expected) in [
+                (center, Command::PlayPause),
+                (label(&out, "Loop").unwrap(), Command::Loop),
+                (label(&out, "Split").unwrap(), Command::Split),
+            ] {
+                let button = |pressed| Event::PointerButton {
+                    pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+                };
+                frame(vec![Event::PointerMoved(pos), button(true)]);
+                assert_eq!(frame(vec![button(false)]).1, Some(expected));
             }
         }
     }

@@ -908,18 +908,27 @@ impl Editor {
 
         // Timeline.
         egui::Panel::bottom("timeline")
-            .exact_size(if self.rec.meta.camera.is_some() { 284.0 } else { 236.0 } + timeline::extra_height(self))
-            .frame(egui::Frame::new().fill(p.sidebar).inner_margin(egui::Margin::symmetric(12, 8)))
+            .exact_size(if self.rec.meta.camera.is_some() { 292.0 } else { 244.0 } + timeline::extra_height(self))
+            .frame(egui::Frame::new().fill(p.sidebar).inner_margin(egui::Margin { top: theme::GROUP_GAP as i8, ..egui::Margin::symmetric(12, 8) }))
             .show(ui, |ui| {
                 widgets::set_slider_background(ui, p.sidebar);
-                super::transport::editor(ui, self);
+                super::transport::edits(ui, self);
                 widgets::gap(ui, theme::ROW_GAP);
                 timeline::ui(ui, self);
             });
 
+        // Keep the transport on the preview surface, above the timeline boundary.
+        let canvas = if ui.visuals().dark_mode { Color32::from_rgb(0x1c, 0x1c, 0x1e) } else { Color32::from_rgb(0xe4, 0xe4, 0xe7) };
+        egui::Panel::bottom("preview-playback")
+            .exact_size(theme::CONTROL_H + theme::GROUP_GAP)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(canvas).inner_margin(egui::Margin { bottom: theme::GROUP_GAP as i8, ..Default::default() }))
+            .show(ui, |ui| super::transport::playback(ui, self));
+
         // Preview.
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(if ui.visuals().dark_mode { Color32::from_rgb(0x1c, 0x1c, 0x1e) } else { Color32::from_rgb(0xe4, 0xe4, 0xe7) }))
+            .frame(egui::Frame::new().fill(canvas))
             .show(ui, |ui| {
                 let avail = ui.available_rect_before_wrap().shrink(24.0);
                 let aspect = self.preview.output_aspect();
@@ -955,8 +964,8 @@ impl Editor {
                 let status = if self.speech.busy() { Some("Analyzing speech…") } else { self.status.as_deref() };
                 if let Some(s) = status {
                     // Fit status in the bottom preview margin above the timeline.
-                    let at = rect.left_bottom() + vec2(0.0, theme::DETAIL_GAP);
-                    let bounds = egui::Rect::from_min_size(at, vec2(avail.right() - at.x, theme::CAPTION_LINE_H));
+                    let at = egui::pos2(avail.left(), rect.bottom() + theme::DETAIL_GAP);
+                    let bounds = egui::Rect::from_min_size(at, vec2(avail.width(), theme::CAPTION_LINE_H));
                     let text = RichText::new(s).size(theme::CAPTION).line_height(Some(theme::CAPTION_LINE_H)).color(p.secondary);
                     ui.put(bounds, egui::Label::new(text).truncate()).on_hover_text(s);
                 }
