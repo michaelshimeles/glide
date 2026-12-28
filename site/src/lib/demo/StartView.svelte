@@ -31,8 +31,11 @@
 	<div class="toolbar">
 		<TrafficLights />
 		<span class="title">New recording <svg viewBox="0 0 8 5"><path d="M.8.8 4 4 7.2.8" /></svg></span>
-		<span class="pill">PREVIEW</span>
-		<span class="spacer"></span><span class="button">Settings</span>
+		<svg class="settings" viewBox="0 0 20 20" aria-hidden="true">
+			<circle cx="10" cy="10" r="2.5" />
+			<circle cx="10" cy="10" r="6.5" />
+			<path d="M10 1v3m0 12v3M1 10h3m12 0h3M3.6 3.6l2 2m8.8 8.8 2 2M3.6 16.4l2-2m8.8-8.8 2-2" />
+		</svg>
 	</div>
 
 	<div class="preview">
@@ -72,6 +75,8 @@
 		{@render toggle('Microphone', true)}
 		<div class="device">{@render combo('System default')}</div>
 		{@render toggle('System audio', true)}
+		<h4>Teleprompter</h4>
+		{@render toggle('Show while recording', false)}
 		<h4>Recording</h4>
 		{@render toggle('Record keystrokes', true)}
 		<div class="rate">
@@ -93,18 +98,21 @@
 	</aside>
 
 	<div class="controls">
-		<span class={['record', { pressed: pressed === 'record' }]} data-target="record"><span></span></span>
-		<span class="clock">00:00</span>
-		<div class="meters">
-			{#each ['System', 'Mic'] as label, i (label)}
-				<div class="meter">
-					<span>{label}</span>
-					<span class="level"><span style:width="{meter(i * 2.1) * 100}%"></span></span>
-				</div>
-			{/each}
-		</div>
-		<span class="spacer"></span>
-		<span class="summary">Record {chosen ? 'window' : 'display'} · 3 s countdown · ⌥⇧⌘R</span>
+		{#each ['Microphone', 'System'] as label, i (label)}
+			<div class="meter">
+				{label}
+				<span class="level"><span style:width="{meter(i * 2.1) * 100}%"></span></span>
+			</div>
+		{/each}
+		<span class="clock">
+			<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+				<circle cx="8" cy="8" r="6.5" /><path d="M8 4.5V8l2.5 1.5" />
+			</svg>
+			3 s
+		</span>
+		<span class={['record', { pressed: pressed === 'record' }]} data-target="record">
+			<span></span>Record {chosen ? 'window' : 'display'}
+		</span>
 	</div>
 </div>
 
@@ -125,7 +133,7 @@
 		gap: 8px;
 		height: 40px;
 		padding-left: 88px;
-		padding-right: 12px;
+		padding-right: 20px;
 		border-bottom: 1px solid var(--separator);
 	}
 
@@ -135,7 +143,6 @@
 		gap: 6px;
 		padding: 3px 8px;
 		border-radius: 6px;
-		background: var(--control);
 		font-weight: 600;
 	}
 
@@ -147,13 +154,17 @@
 		stroke-width: 1.4;
 	}
 
-	.pill {
-		padding: 3px 8px;
-		border-radius: 9px;
-		background: var(--control);
-		color: var(--secondary);
-		font-size: 11px;
-		font-weight: 600;
+	.settings, .clock svg {
+		fill: none;
+		stroke: currentColor;
+		stroke-linecap: round;
+		stroke-width: 1.5;
+	}
+
+	.settings {
+		margin-left: auto;
+		width: 30px;
+		height: 18px;
 	}
 
 	.preview {
@@ -161,7 +172,7 @@
 		top: 40px;
 		left: 0;
 		width: 1000px;
-		height: 684px;
+		height: 688px;
 		background: var(--window);
 	}
 
@@ -175,7 +186,7 @@
 
 	.desktop {
 		position: absolute;
-		top: calc((652px - 968px * 0.6) / 2);
+		top: calc((656px - 968px * 0.6) / 2);
 		left: 0;
 		width: 1200px;
 		height: 720px;
@@ -213,7 +224,7 @@
 		position: absolute;
 		top: 40px;
 		right: 0;
-		bottom: 68px;
+		bottom: 0;
 		display: flex;
 		flex-direction: column;
 		width: 320px;
@@ -354,28 +365,34 @@
 
 	.controls {
 		position: absolute;
-		inset: auto 0 0;
+		left: 240px;
+		bottom: 16px;
 		display: flex;
 		align-items: center;
-		height: 68px;
-		padding: 0 16px;
-		border-top: 1px solid var(--separator);
-		background: var(--window);
+		height: 48px;
+		padding: 8px;
+		border-radius: 14px;
+		box-shadow: inset 0 0 0 1px var(--control-edge);
+		background: color-mix(in srgb, var(--window), white 5%);
 	}
 
 	.record {
-		display: grid;
-		place-items: center;
-		width: 44px;
-		height: 44px;
-		border-radius: 50%;
-		box-shadow: inset 0 0 0 3px var(--secondary);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+		width: 140px;
+		height: 32px;
+		border-radius: 8px;
+		background: var(--text);
+		color: var(--window);
+		font-weight: 600;
 		transition: scale 0.1s;
 	}
 
 	.record span {
-		width: 32px;
-		height: 32px;
+		width: 9px;
+		height: 9px;
 		border-radius: 50%;
 		background: #ff3b30;
 	}
@@ -385,51 +402,41 @@
 	}
 
 	.clock {
-		margin: 0 16px 0 10px;
-		color: var(--tertiary);
-		font: 22px var(--mono);
-	}
-
-	.meters {
 		display: flex;
-		flex-direction: column;
-		gap: 5px;
-		font-size: 11px;
+		align-items: center;
+		gap: 8px;
+		padding-left: 20px;
+		width: 76px;
+		height: 18px;
+		margin: 0 8px 0 12px;
+		border-left: 1px solid var(--separator);
 	}
 
 	.meter {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		justify-content: space-between;
+		width: 118px;
+		padding: 0 10px;
 	}
 
-	.meter > span:first-child {
-		width: 38px;
-		color: var(--secondary);
+	.meter:first-child {
+		width: 146px;
+		margin-right: 4px;
 	}
 
 	.level {
-		width: 140px;
-		height: 6px;
+		width: 44px;
+		height: 12px;
 		overflow: hidden;
-		border-radius: 3px;
-		background: var(--field);
+		mask: repeating-linear-gradient(90deg, black 0 2.5px, transparent 2.5px 4px);
+		background: var(--control-edge);
 	}
 
 	.level span {
 		display: block;
 		height: 100%;
 		background: linear-gradient(90deg, #34c759 0 78%, #ffd60a 78% 92%, #ff453a 92%);
-		background-size: 140px 100%;
-	}
-
-	.spacer {
-		flex: 1;
-	}
-
-	.summary {
-		margin-right: 8px;
-		color: var(--secondary);
-		font-size: 11px;
+		background-size: 44px 100%;
 	}
 </style>

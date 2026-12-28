@@ -940,8 +940,8 @@ impl Chrome<'_> {
             let galley = ui.fonts_mut(|f| f.layout_job(job));
             egui::Button::new((galley, "    ")).frame_when_inactive(false).min_size(vec2(0., theme::CONTROL_H))
         } else {
-            ui.add_space(8.);
             egui::Button::new(RichText::new(format!("{title}      ")).font(font))
+                .frame_when_inactive(false).min_size(vec2(0., theme::CONTROL_H))
         };
         let (r, _) = egui::containers::menu::MenuButton::from_button(text).ui(ui, |ui| {
             a = recents(ui, self.projects, self.thumbs, open, &dir);
@@ -1007,37 +1007,102 @@ pub struct LiveView {
 const RED: Color32 = Color32::from_rgb(255, 69, 58);
 const SIDEBAR_W: f32 = theme::PANEL_W;
 
-/// Small rounded label (PREVIEW, …) in the toolbar.
-fn pill(ui: &mut Ui, text: &str, fill: Color32, fg: Color32) {
-    let galley = ui.painter().layout_no_wrap(text.to_string(), theme::semibold(theme::SECONDARY), fg);
-    let (rect, _) = ui.allocate_exact_size(galley.size() + vec2(16.0, 6.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(9), fill);
-    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, fg);
+fn audio_control(ui: &mut Ui, rect: egui::Rect, label: &str, on: &mut bool, level: Option<f32>) -> bool {
+    let p = pal(ui);
+    let mut response = ui.interact(rect, ui.id().with(label), Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, *on, label));
+    let painter = ui.painter();
+    if response.hovered() || response.is_pointer_button_down_on() {
+        painter.rect_filled(rect, 7, if response.is_pointer_button_down_on() { p.pressed } else { p.hover });
+    }
+    if response.has_focus() {
+        painter.rect_stroke(rect, 7, Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
+    }
+    let fg = if *on { p.text } else { p.secondary };
+    painter.text(rect.left_center() + vec2(10., 0.), egui::Align2::LEFT_CENTER, label,
+        egui::FontId::proportional(theme::BODY), fg);
+    let center = rect.right_center() - vec2(32., 0.);
+    if !*on {
+        painter.text(center, egui::Align2::CENTER_CENTER, "Off", egui::FontId::proportional(theme::CAPTION), p.secondary);
+    } else {
+        let db = 20. * level.unwrap_or_default().max(1e-6).log10();
+        for i in 0..11 {
+            let threshold = -60. + i as f32 * 5.4;
+            let color = match i {
+                _ if db < threshold => p.pressed,
+                10 => RED,
+                8..=9 => Color32::from_rgb(238, 173, 44),
+                _ => Color32::from_rgb(48, 185, 111),
+            };
+            let pos = center + vec2((i as f32 - 5.) * 4., 0.);
+            painter.rect_filled(egui::Rect::from_center_size(pos, vec2(2.5, 12.)), 1, color);
+        }
+    }
+    let verb = if *on { "Disable" } else { "Enable" };
+    response.on_hover_text(format!("{verb} {}", label.to_lowercase())).changed()
 }
 
-/// Horizontal peak meter, -60..0 dBFS, green/yellow/red.
-fn meter(ui: &mut Ui, label: &str, level: Option<f32>) {
+fn capture_strip(ui: &mut Ui, s: &mut Settings, dev: &Devices, live: &LiveView) -> Action {
     let p = pal(ui);
-    ui.horizontal(|ui| {
-        ui.add_sized(vec2(44.0, 14.0), egui::Label::new(RichText::new(label).size(theme::SECONDARY).color(p.secondary)));
-        let (rect, _) = ui.allocate_exact_size(vec2(180.0, 8.0), Sense::hover());
-        let painter = ui.painter();
-        painter.rect_filled(rect, CornerRadius::same(3), p.control);
-        let Some(level) = level else {
-            painter.text(rect.center(), egui::Align2::CENTER_CENTER, "off", egui::FontId::proportional(9.0), p.tertiary);
-            return;
-        };
-        let db = 20.0 * level.max(1e-6).log10();
-        let frac = |db: f32| ((db + 60.0) / 60.0).clamp(0.0, 1.0);
-        let x = |f: f32| rect.left() + rect.width() * f;
-        let at = frac(db);
-        for (lo, hi, col) in [(0.0, frac(-18.0), Color32::from_rgb(0x34, 0xc7, 0x59)), (frac(-18.0), frac(-6.0), Color32::from_rgb(0xff, 0xcc, 0x00)), (frac(-6.0), 1.0, RED)] {
-            let hi = hi.min(at);
-            if hi > lo {
-                painter.rect_filled(egui::Rect::from_x_y_ranges(x(lo)..=x(hi), rect.y_range()), CornerRadius::same(2), col);
-            }
-        }
-    });
+    let strip = egui::Rect::from_center_size(ui.max_rect().center(), vec2(520., 48.));
+    let painter = ui.painter().clone();
+    painter.rect(strip, 14, p.popover, Stroke::new(1., p.control_border), egui::StrokeKind::Inside);
+    let mut x = strip.left() + 8.;
+    let mut slot = |width: f32| {
+        let rect = egui::Rect::from_min_size(egui::pos2(x, strip.top() + 8.), vec2(width, 32.));
+        x += width;
+        rect
+    };
+    let mut changed = audio_control(ui, slot(146.), "Microphone", &mut s.mic, live.mic_level);
+    slot(4.);
+    changed |= audio_control(ui, slot(118.), "System", &mut s.system_audio, live.system_level);
+    let divider = slot(24.).shrink2(vec2(0., 7.));
+    painter.vline(divider.center().x, divider.y_range(), Stroke::new(1., p.control_border));
+    let timer = slot(64.);
+    let countdown = ui.put(timer, egui::Button::new(if s.countdown { "     3 s" } else { "     Off" })
+        .frame_when_inactive(false));
+    if countdown.clicked() {
+        s.countdown = !s.countdown;
+        changed = true;
+    }
+    countdown.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, s.countdown, "3 second countdown"));
+    countdown.on_hover_text("Toggle 3 second countdown");
+    let c = timer.left_center() + vec2(15., 0.);
+    let stroke = Stroke::new(1.4, p.secondary);
+    painter.circle_stroke(c, 6.5, stroke);
+    painter.add(egui::Shape::line(vec![c - vec2(0., 3.5), c, c + vec2(2.5, 1.5)], stroke));
+    slot(8.);
+    let record = slot(140.);
+    let title = match s.source {
+        SourceKind::Area => "Select area…",
+        SourceKind::Window if s.window.is_none() => "Select window…",
+        SourceKind::Window => "Record window",
+        SourceKind::Display => "Record display",
+        SourceKind::Device => "Record device",
+    };
+    let button = egui::Button::new(RichText::new(format!("     {title}")).font(theme::semibold(theme::BODY)).color(p.window))
+        .fill(p.text).corner_radius(8).stroke(Stroke::NONE);
+    let response = ui.put(record, button);
+    let center = response.rect.center();
+    let width = painter.layout_no_wrap(title.to_owned(), theme::semibold(theme::BODY), p.window).size().x;
+    painter.circle_filled(center - vec2(width / 2. + 4., 0.), 4.5, RED);
+    if response.has_focus() {
+        painter.rect_stroke(record.expand(2.), 10, Stroke::new(1.5, theme::accent()), egui::StrokeKind::Outside);
+    }
+    if response.hovered() {
+        painter.rect_filled(record, 8, if response.is_pointer_button_down_on() { p.pressed } else { p.hover });
+    }
+    if response.on_hover_text(format!("{title}  {}\n{}", s.hotkeys.record_label(), source_summary(s, dev))).clicked() {
+        Action::Record
+    } else if changed {
+        Action::SaveSettings
+    } else {
+        Action::None
+    }
 }
 
 /// The bubble's rect for `style` over a preview of the screen at `frame`,
@@ -1144,7 +1209,7 @@ fn camera_bubble(ui: &mut Ui, style: &mut crate::project::model::CameraStyle, fr
 /// The window with no recording open, laid out like Rec: the selected
 /// source live, filling the canvas (with the camera in a bubble), recording
 /// setup and recent recordings in a sidebar on the right, and a bar along the
-/// bottom with the record button, timer and audio meters.
+/// bottom with audio levels, countdown and the next recording action.
 pub fn start_view(
     ui: &mut Ui,
     s: &mut Settings,
@@ -1158,61 +1223,15 @@ pub fn start_view(
     let p = pal(ui);
     egui::Panel::top("start-toolbar")
         .exact_size(theme::TOOLBAR_H)
-        .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin { left: theme::toolbar_left(), right: 12, top: 0, bottom: 0 }))
+        .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin { left: theme::toolbar_left(), right: theme::PANEL_INSET, top: 0, bottom: 0 }))
         .show(ui, |ui| {
             super::toolbar_drag(ui);
             ui.horizontal_centered(|ui| {
                 chrome.title_left(ui, "New recording", None);
-                ui.add_space(4.0);
-                if live.screen.is_some() {
-                    pill(ui, "PREVIEW", p.control, p.secondary);
-                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    super::key_settings::button(ui);
+                    super::key_settings::request_on_click(widgets::icon_button(ui, widgets::Icon::Settings, true));
                 });
             });
-            let rect = ui.max_rect();
-            ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, p.separator));
-        });
-
-    egui::Panel::bottom("start-controls")
-        .exact_size(68.0)
-        .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin::symmetric(16, 10)))
-        .show(ui, |ui| {
-            let s = &*chrome.settings;
-            let mut a = Action::None;
-            ui.horizontal_centered(|ui| {
-                // Record: a round button like a camera's.
-                let (rect, resp) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
-                let c = rect.center();
-                ui.painter().circle_stroke(c, 21.0, Stroke::new(3.0, if resp.hovered() { p.text } else { p.secondary }));
-                ui.painter().circle_filled(c, 16.0, RED);
-                let hk = s.hotkeys.record_label();
-                if resp.on_hover_text(format!("Start recording  {hk}\n{}", source_summary(s, chrome.devices))).clicked() {
-                    a = Action::Record;
-                }
-                ui.add_space(10.0);
-                ui.label(RichText::new("00:00").font(egui::FontId::monospace(22.0)).color(p.tertiary));
-                ui.add_space(16.0);
-                ui.vertical(|ui| {
-                    ui.add_space(4.0);
-                    meter(ui, "System", live.system_level.filter(|_| s.system_audio));
-                    meter(ui, "Mic", live.mic_level.filter(|_| s.mic));
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let next = match s.source {
-                        SourceKind::Area => "You'll drag to select the area next".to_string(),
-                        SourceKind::Window if s.window.is_none() => "You'll pick the window on screen next".to_string(),
-                        SourceKind::Device if s.countdown => "Record iPhone/iPad  ·  3 s countdown".to_string(),
-                        SourceKind::Device => "Record iPhone/iPad".to_string(),
-                        _ if s.countdown => format!("Record {}  ·  3 s countdown", source_name(s.source).to_lowercase()),
-                        _ => format!("Record {}", source_name(s.source).to_lowercase()),
-                    };
-                    ui.add_space(8.0);
-                    ui.label(RichText::new(format!("{next}  ·  {hk}")).size(theme::SECONDARY).color(p.secondary));
-                });
-            });
-            chrome.set(a);
         });
 
     egui::Panel::right("start-sidebar")
@@ -1247,8 +1266,17 @@ pub fn start_view(
             });
         });
 
+    egui::Panel::bottom("start-controls")
+        .exact_size(80.)
+        .show_separator_line(false)
+        .frame(egui::Frame::new().fill(p.window))
+        .show(ui, |ui| {
+            let action = capture_strip(ui, chrome.settings, chrome.devices, live);
+            chrome.set(action);
+        });
+
     egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin::same(16)))
+        .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin { bottom: 0, ..egui::Margin::same(16) }))
         .show(ui, |ui| {
             let area = ui.available_rect_before_wrap();
             let backdrop = if ui.visuals().dark_mode { Color32::from_rgb(0x1c, 0x1c, 0x1e) } else { Color32::from_rgb(0xe4, 0xe4, 0xe7) };
@@ -1304,6 +1332,43 @@ fn ago(t: SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_strip_controls_work_at_minimum_window_width() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        theme::apply(&ctx);
+        let width = 980. - theme::PANEL_W;
+        let mut settings = Settings { mic: false, system_audio: false, countdown: false, ..Default::default() };
+        let render = |s: &mut Settings, events| {
+            let mut action = Action::None;
+            let _ = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 80.))),
+                events, ..Default::default()
+            }, |ui| {
+                action = capture_strip(ui, s, &Devices::default(), &LiveView::default());
+                assert!(ui.min_rect().width() <= width);
+            });
+            action
+        };
+        let click = |s: &mut Settings, x| {
+            let pos = egui::pos2(x, 40.);
+            let button = |pressed| egui::Event::PointerButton {
+                pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+            };
+            render(s, vec![]);
+            render(s, vec![egui::Event::PointerMoved(pos), button(true)]);
+            render(s, vec![button(false)])
+        };
+        for x in [150., 287., 402.] {
+            assert!(matches!(click(&mut settings, x), Action::SaveSettings));
+        }
+        assert!(settings.mic && settings.system_audio && settings.countdown);
+        for source in [SourceKind::Display, SourceKind::Window, SourceKind::Area, SourceKind::Device] {
+            settings.source = source;
+            assert!(matches!(click(&mut settings, 512.), Action::Record));
+        }
+    }
 
     fn win(id: u32, label: &str) -> WindowEntry {
         WindowEntry { id, label: label.into(), size: (800.0, 600.0), display: (1440.0, 900.0) }

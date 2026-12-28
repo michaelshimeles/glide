@@ -115,11 +115,9 @@ separate voice-over, only the narration gets shorter.
   current desktop picture, background blur; padding, roundness, shadow,
   inset, crop, aspect ratios; laptop/phone/tablet device frames; style
   presets. Every change shows on the canvas immediately and in the export.
-- **One window**: Glide opens on recording setup in the editor's own layout
-  (a live preview of the selected display, window or area under a big Record
-  button; source and audio options in the inspector); a
-  recording opens straight into the editor when you stop; recent recordings
-  are a popover off the window title.
+- **One window**: Choose a source in the sidebar, then check audio levels,
+  set the countdown and start recording below the preview. When you stop,
+  the recording opens in the editor. Click the window title to open a recent recording.
 - **Editor**: live GPU preview, timeline with clips, zooms, masks and camera
   layouts; split, trim, speed, typing speed-up; blur/pixelate/highlight
   masks with "data may be visible" warnings when the covered content moves

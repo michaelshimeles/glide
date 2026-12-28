@@ -29,7 +29,7 @@ export const EDITOR = {
 /** Where the pointer clicks, in window points, measured from the rendered views. Slider entries are the track's left edge. */
 export const TARGETS = {
 	window: { x: 1121.5, y: 99 },
-	record: { x: 38, y: 758.5 },
+	record: { x: 682, y: 752 },
 	play: { x: 28, y: 577 },
 	cursor: { x: 1124.5, y: 69 },
 	background: { x: 1053.5, y: 69 },
