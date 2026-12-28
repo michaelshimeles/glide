@@ -72,7 +72,7 @@
 			<div class="row"><span class="button">Select window…</span><span class="button">Refresh list</span></div>
 			<div class="size">960 × 600 pt <span class="button">Resize</span></div>
 		{/if}
-		<h4>Camera &amp; audio</h4>
+		<h4>Camera and audio</h4>
 		{@render toggle('Camera', false)}
 		{@render toggle('Microphone', true)}
 		<div class="device">{@render combo('System default')}</div>
@@ -93,7 +93,7 @@
 			{@render toggle('Hide desktop icons', false)}
 			{@render toggle('Hide Dock', false)}
 		{/if}
-		<h4 class="recent">Recent recordings</h4>
+		<h4>Recent recordings</h4>
 		<div class="row"><span class="button">Open recording…</span><span class="button">Show in Finder</span></div>
 	</aside>
 
@@ -236,14 +236,13 @@
 	.sidebar > * { flex-shrink: 0; }
 
 	h4 {
-		margin: 24px 0 8px;
+		margin: 0 0 8px;
 		font-size: 13px;
 		font-weight: 600;
 		line-height: 16px;
 	}
 
-	h4:first-child { margin-top: 0; }
-	.recent { margin-top: 16px; border-top: 1px solid var(--separator); padding-top: 16px; }
+	h4:not(:first-child) { margin-top: 16px; border-top: 1px solid var(--separator); padding-top: 16px; }
 	.shortcuts { margin-top: 8px; line-height: 22px; }
 	.shortcuts::before {
 		content: '';

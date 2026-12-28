@@ -9,18 +9,18 @@ use crate::engine::cleanup::transcript;
 use egui::{Align, Color32, RichText, Sense, Ui, vec2};
 
 pub fn panel(ui: &mut Ui, ed: &mut Editor) {
+    widgets::heading_text(ui, "Transcript");
     let tl = &ed.project.timeline;
     let colors = pal(ui);
     let enabled = ed.voice.is_none() && ed.export.running.is_none();
     if tl.speech_tracks.is_empty() {
         if !tl.speech.is_empty() && !ed.speech.busy() {
-            ui.label(RichText::new("Review in context").font(theme::semibold(15.)));
             widgets::caption(
                 ui,
                 "Match saved cuts to the cached transcript on this Mac. No audio is uploaded.",
             );
             if ui
-                .add_enabled(enabled, egui::Button::new("Load saved transcript"))
+                .add_enabled(enabled, egui::Button::new("Load saved transcript").min_size(vec2(ui.available_width(), theme::CONTROL_H)))
                 .clicked()
             {
                 speech::perform(ed, Action::LoadTranscript);
@@ -56,7 +56,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             let copied = now < ed.speech.copied_until;
             if ui
-                .button(if copied { "Copied" } else { "Copy clean text" })
+                .add_sized([118., theme::CONTROL_H], egui::Button::new(if copied { "Copied" } else { "Copy clean text" }))
                 .clicked()
             {
                 ui.ctx().copy_text(
@@ -78,7 +78,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
         .flatten()
         .filter(|w| w.removed.is_none())
         .count();
-    ui.add_space(5.);
+    widgets::gap(ui, theme::GROUP_GAP);
     let mut summary = format!("{count} words");
     if !tl.speech.is_empty() {
         summary.push_str(&format!(" · {}", speech::summary(tl)));

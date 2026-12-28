@@ -47,12 +47,16 @@
 		</section>
 		<section>
 			<h5>Frame</h5>
+			<div class="row">
+				<span>Aspect ratio</span>
+				<span class="combo">Auto <svg viewBox="0 0 8 5"><path d="M0 0h8L4 5z" /></svg></span>
+			</div>
+			<div class="row">
+				<span>Device</span>
+				<span class="combo">None <svg viewBox="0 0 8 5"><path d="M0 0h8L4 5z" /></svg></span>
+			</div>
 			<div data-target="padding">
 				<Slider label="Padding" value={padding / 40} text="{Number(padding.toFixed(1))}%" active={pressed === 'padding'} />
-			</div>
-			<div class="row device">
-				<span>Device</span>
-				<Segmented items={['None', 'Laptop', 'Phone', 'Tablet']} selected={0} />
 			</div>
 			<div data-target="roundness">
 				<Slider
@@ -63,22 +67,18 @@
 				/>
 			</div>
 			<Slider label="Inset" value={0} text="0 px" />
-			<div class="row">
-				<span>Aspect ratio</span>
-				<span class="combo">Auto <svg viewBox="0 0 8 5"><path d="M0 0h8L4 5z" /></svg></span>
-			</div>
 		</section>
 		<section>
 			<h5>Shadow</h5>
-			<Slider label="Intensity" value={0.75} text="0.75" />
+			<Slider label="Intensity" value={0.75} text="75%" />
 			<Slider label="Angle" value={0.25} text="90°" />
 			<Slider label="Distance" value={0.25} text="25 px" />
 			<Slider label="Blur" value={0.2} text="20 px" />
 		</section>
 	{:else}
 		<section>
-			<h5>Appearance</h5>
-			{@render toggle('Hide cursor', false)}
+			<h5>Cursor</h5>
+			{@render toggle('Show cursor', true)}
 			<Slider label="Size" value={(1.5 - 0.5) / 3.5} text="1.5×" />
 			<div class="row">
 				<span>Style</span>
@@ -89,7 +89,10 @@
 			<h5>Movement</h5>
 			<Segmented items={SMOOTHING} stretch selected={SMOOTHING.indexOf(smoothing)} pressed={SMOOTHING.findIndex((l) => l.toLowerCase() === pressed)} />
 			{#if smoothing !== 'Off'}<span class="label">Customize</span>{/if}
-			<Slider label="Tilt" value={0.5} text="0.5" />
+			<Slider label="Tilt" value={0.5} text="50%" />
+		</section>
+		<section>
+			<h5>Visibility and looping</h5>
 			{@render toggle('Hide when idle', false)}
 			{@render toggle('Loop position at end', false)}
 			{@render toggle('Freeze at end', false)}
@@ -110,7 +113,7 @@
 		bottom: 0;
 		width: 320px;
 		overflow: hidden;
-		padding: 14px 20px;
+		padding: 20px;
 		background: var(--inspector);
 		color: var(--text);
 		font-size: 13px;
@@ -120,7 +123,7 @@
 		display: flex;
 		flex-direction: column;
 		align-items: stretch;
-		gap: 4px;
+		gap: 8px;
 	}
 
 	section + section {
@@ -137,19 +140,14 @@
 	section > :global(.segmented span) { flex-basis: auto; }
 	.row :global(.segmented) { width: 172px; }
 	.row :global(.segmented span) { flex: 1 0 auto; padding-inline: 3px; text-align: center; }
-	.device :global(.segmented) { width: 230px; }
 	section :global(.field) { width: 68px; line-height: 22px; }
 	section :global(.row:has(.slider)) { height: 26px; }
 
 	h5 {
-		margin: 0 0 4px;
+		margin: 0;
 		font-size: 13px;
 		font-weight: 600;
 		line-height: 16px;
-	}
-
-	.swatches {
-		margin: 4px 0;
 	}
 
 	.row {
@@ -206,7 +204,7 @@
 		align-items: center;
 		justify-content: space-between;
 		width: 172px;
-		height: 22px;
+		height: 30px;
 		padding: 0 8px;
 		border-radius: 6px;
 		background: var(--control);

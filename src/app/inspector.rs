@@ -1,10 +1,10 @@
 //! Inspector: style sections, and properties of the selected timeline item.
 
-use egui::{Color32, CornerRadius, RichText, Sense, Stroke, Ui, vec2};
+use egui::{Color32, CornerRadius, Sense, Stroke, Ui, vec2};
 
 use super::editor::{Deferred, Editor, Selection, Tab};
 use super::theme::{self, pal};
-use super::widgets::{self, caption, divided_section, row, section, slider, toggle_row};
+use super::widgets::{self, caption, divided_section, percent, row, section, slider, toggle_row};
 use crate::engine::geom::v2;
 use crate::engine::spring::SpringConfig;
 use crate::project::model::*;
@@ -20,14 +20,13 @@ const GRADIENTS: [(&str, [u8; 3], [u8; 3], f64); 6] = [
 ];
 
 pub fn ui(ui: &mut Ui, ed: &mut Editor) {
-    if ed.selection == Selection::None {
-        if ed.tab == Tab::Transcript {
-            super::transcript::panel(ui,ed);
-            return;
-        }
+    ui.spacing_mut().item_spacing.y = theme::ROW_GAP;
+    if ed.selection == Selection::None && ed.tab == Tab::Transcript {
+        super::transcript::panel(ui,ed);
+        return;
     }
     let panel = (ed.selection == Selection::None).then_some(ed.tab);
-    egui::ScrollArea::vertical().id_salt(("inspector", panel)).auto_shrink(false).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(("inspector", panel, std::mem::discriminant(&ed.selection))).auto_shrink(false).show(ui, |ui| {
         let mut draft = ed.project.clone();
         match ed.selection {
             Selection::Zoom(id) => zoom_panel(ui, ed, &mut draft, id),
@@ -231,21 +230,6 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
         }
     });
     divided_section(ui, "Frame", |ui| {
-        slider(ui, "Padding", &mut s.padding, 0.0..=40.0, "%");
-        widgets::control_row(ui, "Device", theme::CONTROL_H, |ui| {
-            use crate::project::model::DeviceFrame as D;
-            segmented(ui, &mut s.device, &[(D::None, "None"), (D::Laptop, "Laptop"), (D::Phone, "Phone"), (D::Tablet, "Tablet")]);
-        });
-        if s.device == DeviceFrame::None {
-            slider(ui, "Roundness", &mut s.corner_radius, 0.0..=60.0, " px");
-        }
-        slider(ui, "Inset", &mut s.inset.padding, 0.0..=60.0, " px");
-        if s.inset.padding > 0.0 {
-            row(ui, "Inset color", |ui| {
-                widgets::color_edit(ui, &mut s.inset.color);
-            });
-            slider(ui, "Inset opacity", &mut s.inset.alpha, 0.0..=1.0, "");
-        }
         row(ui, "Aspect ratio", |ui| {
             let label = Aspect::PRESETS.iter().find(|(_, a)| *a == s.aspect).map_or("Custom", |(n, _)| n);
             egui::ComboBox::from_id_salt("aspect").width(theme::PROPERTY_W).selected_text(label).show_ui(ui, |ui| {
@@ -254,9 +238,28 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
                 }
             });
         });
+        row(ui, "Device", |ui| {
+            use crate::project::model::DeviceFrame as D;
+            let options = [(D::None, "None"), (D::Laptop, "Laptop"), (D::Phone, "Phone"), (D::Tablet, "Tablet")];
+            let name = options.iter().find(|(d, _)| *d == s.device).unwrap().1;
+            egui::ComboBox::from_id_salt("device-frame").width(theme::PROPERTY_W).selected_text(name).show_ui(ui, |ui| {
+                for (value, label) in options { ui.selectable_value(&mut s.device, value, label); }
+            });
+        });
+        slider(ui, "Padding", &mut s.padding, 0.0..=40.0, "%");
+        if s.device == DeviceFrame::None {
+            slider(ui, "Roundness", &mut s.corner_radius, 0.0..=60.0, " px");
+        }
+        slider(ui, "Inset", &mut s.inset.padding, 0.0..=60.0, " px");
+        if s.inset.padding > 0.0 {
+            row(ui, "Inset color", |ui| {
+                widgets::color_edit(ui, &mut s.inset.color);
+            });
+            percent(ui, "Inset opacity", &mut s.inset.alpha, 0.0..=1.0);
+        }
     });
     divided_section(ui, "Shadow", |ui| {
-        slider(ui, "Intensity", &mut s.shadow.intensity, 0.0..=1.0, "");
+        percent(ui, "Intensity", &mut s.shadow.intensity, 0.0..=1.0);
         slider(ui, "Angle", &mut s.shadow.angle, 0.0..=360.0, "°");
         slider(ui, "Distance", &mut s.shadow.distance, 0.0..=100.0, " px");
         slider(ui, "Blur", &mut s.shadow.blur, 0.0..=100.0, " px");
@@ -268,17 +271,21 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
         let c = &mut s.crop;
         let (mut l, mut t, mut r, mut b) = (c.x, c.y, 1.0 - c.x - c.w, 1.0 - c.y - c.h);
         let mut ch = false;
-        ch |= slider(ui, "Left", &mut l, 0.0..=0.45, "");
-        ch |= slider(ui, "Right", &mut r, 0.0..=0.45, "");
-        ch |= slider(ui, "Top", &mut t, 0.0..=0.45, "");
-        ch |= slider(ui, "Bottom", &mut b, 0.0..=0.45, "");
+        ch |= percent(ui, "Left", &mut l, 0.0..=0.45);
+        ch |= percent(ui, "Right", &mut r, 0.0..=0.45);
+        ch |= percent(ui, "Top", &mut t, 0.0..=0.45);
+        ch |= percent(ui, "Bottom", &mut b, 0.0..=0.45);
         if ch {
             *c = crate::engine::geom::Rect::new(l, t, (1.0 - l - r).max(0.1), (1.0 - t - b).max(0.1));
         }
-        if ui.small_button("Reset crop").clicked() {
+        if panel_action(ui, "Reset crop") {
             *c = crate::engine::geom::Rect::UNIT;
         }
     });
+}
+
+fn panel_action(ui: &mut Ui, label: &str) -> bool {
+    ui.add_sized([ui.available_width(), theme::CONTROL_H], egui::Button::new(label)).clicked()
 }
 
 fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str)]) {
@@ -303,8 +310,9 @@ fn cursor(ui: &mut Ui, d: &mut Project, no_data: bool) {
     if no_data {
         caption(ui, "This recording has no cursor data.");
     }
-    section(ui, "Appearance", |ui| {
-        toggle_row(ui, "Hide cursor", &mut c.hide);
+    section(ui, "Cursor", |ui| {
+        let mut show = !c.hide;
+        if toggle_row(ui, "Show cursor", &mut show) { c.hide = !show; }
         slider(ui, "Size", &mut c.size, 0.5..=4.0, "×");
         widgets::control_row(ui, "Style", theme::CONTROL_H, |ui| {
             segmented(ui, &mut c.skin, &[(CursorSkin::Touch, "Touch"), (CursorSkin::Vector, "Vector"), (CursorSkin::System, "System")]);
@@ -322,13 +330,15 @@ fn cursor(ui: &mut Ui, d: &mut Project, no_data: bool) {
                 ("Off", None),
             ],
         );
-        slider(ui, "Tilt", &mut c.tilt, 0.0..=1.0, "");
+        percent(ui, "Tilt", &mut c.tilt, 0.0..=1.0);
+    });
+    divided_section(ui, "Visibility and looping", |ui| {
         let mut idle = c.hide_idle_ms.is_some();
         if toggle_row(ui, "Hide when idle", &mut idle) {
             c.hide_idle_ms = idle.then_some(2000.0);
         }
         if let Some(ms) = &mut c.hide_idle_ms {
-            slider(ui, "Idle after", ms, 500.0..=10_000.0, " ms");
+            slider(ui, "Hide after", ms, 500.0..=10_000.0, " ms");
         }
         let mut lp = c.loop_ms.is_some();
         if toggle_row(ui, "Loop position at end", &mut lp) {
@@ -363,34 +373,26 @@ fn cursor(ui: &mut Ui, d: &mut Project, no_data: bool) {
         }
         toggle_row(ui, "Click sounds", &mut d.style.audio.click_sounds);
         if d.style.audio.click_sounds {
-            slider(ui, "Volume", &mut d.style.audio.click_volume, 0.0..=1.0, "");
+            percent(ui, "Volume", &mut d.style.audio.click_volume, 0.0..=1.0);
         }
     });
 }
 
 fn camera(ui: &mut Ui, d: &mut Project, has: bool) {
+    widgets::heading_text(ui, "Camera");
     if !has {
-        caption(ui, "Record with the camera on to add a camera bubble.");
+        caption(ui, "This recording has no camera track. Turn on Camera in Capture before your next recording.");
         return;
     }
     let c = &mut d.style.camera;
-    section(ui, "Appearance", |ui| {
-        toggle_row(ui, "Hide camera", &mut c.hide);
-        widgets::camera_look(ui, c);
-        if !c.shape.is_square() {
-            widgets::control_row(ui, "Aspect", theme::CONTROL_H, |ui| {
-                segmented(ui, &mut c.aspect, &[(CameraAspect::Horizontal, "16:9"), (CameraAspect::Vertical, "9:16"), (CameraAspect::Square, "1:1"), (CameraAspect::Original, "Auto")]);
-            });
-        }
-        slider(ui, "Size while zoomed", &mut c.zoom_scale, 0.3..=1.0, "×");
-    });
-    section(ui, "Position adjustments", |ui| {
-        slider(ui, "Horizontal", &mut c.position.x, 0.0..=1.0, "");
-        slider(ui, "Vertical", &mut c.position.y, 0.0..=1.0, "");
-    });
+    let mut show = !c.hide;
+    if toggle_row(ui, "Show camera", &mut show) { c.hide = !show; }
+    widgets::panel_divider(ui);
+    widgets::camera_look(ui, c);
 }
 
 fn captions(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
+    widgets::heading_text(ui, "Captions");
     toggle_row(ui, "Show captions", &mut d.style.captions.show);
     slider(ui, "Text size", &mut d.style.captions.size, 0.5..=2.0, "×");
     let title = if ed.rec.transcript.is_empty() { "Transcription" } else { "Edit captions" };
@@ -413,13 +415,14 @@ fn captions(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
                 let id = ui.id().with(("caption-line", i, line.start.to_bits()));
                 let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| line.text());
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(widgets::fmt_time(line.start)).size(10.0).color(pal(ui).secondary).monospace());
-                    let r = ui.add(egui::TextEdit::singleline(&mut buf).desired_width(f32::INFINITY).font(egui::FontId::proportional(12.0)));
+                    caption(ui, &widgets::fmt_time(line.start));
+                    let r = ui.add(egui::TextEdit::multiline(&mut buf).desired_rows(1).margin(8).desired_width(f32::INFINITY).font(egui::FontId::proportional(theme::BODY)));
                     if r.changed() {
                         ui.data_mut(|d| d.insert_temp(id, buf.clone()));
                     }
                     if r.lost_focus() {
                         ui.data_mut(|d| d.remove::<String>(id));
+                        let buf = buf.replace(['\r', '\n'], " ");
                         if buf != line.text() {
                             edited = Some((line.clone(), buf.clone()));
                         }
@@ -486,7 +489,7 @@ fn transcribe_controls(ui: &mut Ui, ed: &mut Editor) {
     } else {
         caption(ui, "Uses Apple's on-device speech recognition (asks for Speech Recognition access).");
     }
-    if ui.button("Transcribe microphone").clicked() {
+    if panel_action(ui, "Transcribe microphone") {
         ed.start_transcription();
     }
 }
@@ -503,7 +506,7 @@ fn audio(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
     let system = ed.rec.meta.system_audio.is_some();
     let narration = !d.timeline.voiceovers.is_empty();
     let a = &mut d.style.audio;
-    section(ui, "Mix", |ui| {
+    section(ui, "Audio mix", |ui| {
         volume(ui, "Master volume", &mut a.volume, 2.);
         let peaks = *ed.peaks.lock().unwrap_or_else(|e| e.into_inner());
         let silent = |p: Option<f32>| peaks.is_some() && super::editor::TrackPeaks::silent(p);
@@ -606,15 +609,16 @@ fn audio(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
 
 fn shortcuts(ui: &mut Ui, d: &mut Project, keys: usize) {
     let s = &mut d.style.shortcuts;
-    toggle_row(ui, "Show shortcuts", &mut s.show);
-    toggle_row(ui, "Include single keys", &mut s.single_keys);
-    slider(ui, "Key size", &mut s.size, 0.5..=2.0, "×");
-    widgets::gap(ui, theme::GROUP_GAP);
+    widgets::heading_text(ui, "Keystrokes");
     if keys == 0 {
-        caption(ui, "No key presses were recorded. Grant Glide Input Monitoring in System Settings › Privacy & Security to capture them.");
+        caption(ui, "No keystrokes were recorded. For your next recording, enable Record keystrokes and allow Input Monitoring in System Settings.");
     } else {
         caption(ui, &format!("{keys} key events recorded"));
     }
+    widgets::gap(ui, theme::GROUP_GAP);
+    toggle_row(ui, "Show keystrokes", &mut s.show);
+    widgets::choice(ui, &mut s.single_keys, &[(false, "Shortcuts only"), (true, "All keys")]);
+    slider(ui, "Key size", &mut s.size, 0.5..=2.0, "×");
 }
 
 fn animation(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
@@ -627,16 +631,15 @@ fn animation(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
     });
     divided_section(ui, "Motion blur", |ui| {
         let m = &mut d.style.motion_blur;
-        slider(ui, "Amount", &mut m.amount, 0.0..=1.0, "");
-        widgets::disclosure("Advanced").show(ui, |ui| {
-            slider(ui, "Cursor", &mut m.cursor, 0.0..=1.0, "");
-            slider(ui, "Screen movement", &mut m.screen_move, 0.0..=1.0, "");
-            slider(ui, "Zoom", &mut m.screen_zoom, 0.0..=1.0, "");
-        });
+        percent(ui, "Amount", &mut m.amount, 0.0..=1.0);
+        widgets::gap(ui, theme::GROUP_GAP);
+        percent(ui, "Cursor", &mut m.cursor, 0.0..=1.0);
+        percent(ui, "Panning", &mut m.screen_move, 0.0..=1.0);
+        percent(ui, "Zoom", &mut m.screen_zoom, 0.0..=1.0);
     });
     divided_section(ui, "Automatic zooms", |ui| {
         slider(ui, "Default level", &mut d.style.default_zoom, 1.2..=4.0, "×");
-        if ui.button("Regenerate from clicks").clicked() {
+        if panel_action(ui, "Rebuild zooms from clicks") {
             let events = crate::engine::events::Events::new(ed.rec.mouse.clone());
             let zooms = crate::engine::zoom::auto_zooms(&events.downs, ed.rec.meta.duration_ms, d.style.default_zoom, &mut d.timeline);
             d.timeline.zooms = zooms;
@@ -682,21 +685,23 @@ fn zoom_panel(ui: &mut Ui, ed: &mut Editor, d: &mut Project, id: u64) {
         }
         if let ZoomMode::Manual { target } = &mut z.mode {
             caption(ui, "Click the preview to choose where to zoom.");
-            slider(ui, "X", &mut target.x, 0.0..=1.0, "");
-            slider(ui, "Y", &mut target.y, 0.0..=1.0, "");
+            percent(ui, "Horizontal", &mut target.x, 0.0..=1.0);
+            percent(ui, "Vertical", &mut target.y, 0.0..=1.0);
         } else {
-            slider(ui, "Edge snapping", &mut z.snap_edges, 0.0..=0.5, "");
+            percent(ui, "Edge snapping", &mut z.snap_edges, 0.0..=0.5);
         }
         toggle_row(ui, "Instant zoom", &mut z.instant);
-        toggle_row(ui, "Disabled", &mut z.disabled);
+        let mut enabled = !z.disabled;
+        if toggle_row(ui, "Enable zoom", &mut enabled) { z.disabled = !enabled; }
+        widgets::panel_divider(ui);
         caption(ui, &format!("{} – {}", widgets::fmt_time(z.start), widgets::fmt_time(z.end)));
-        delete = ui.button("Delete zoom").clicked();
+        delete = panel_action(ui, "Delete zoom");
     });
     if delete {
         d.timeline.zooms.retain(|z| z.id != id);
         ed.selection = Selection::None;
     }
-    if ui.button("Done").clicked() {
+    if panel_action(ui, "Done") {
         ed.selection = Selection::None;
     }
 }
@@ -704,19 +709,22 @@ fn zoom_panel(ui: &mut Ui, ed: &mut Editor, d: &mut Project, id: u64) {
 fn slice_panel(ui: &mut Ui, d: &mut Project, id: u64) {
     let Some(s) = d.timeline.slices.iter_mut().find(|s| s.id == id) else { return };
     section(ui, "Clip", |ui| {
-        ui.label("Speed");
-        ui.horizontal_wrapped(|ui| {
-            for sp in [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 8.0] {
-                if ui.selectable_label((s.speed - sp).abs() < 1e-6, format!("{sp}×")).clicked() {
-                    s.speed = sp;
+        caption(ui, &format!("Source {} – {}", widgets::fmt_time(s.start), widgets::fmt_time(s.end)));
+        row(ui, "Speed", |ui| {
+            egui::ComboBox::from_id_salt("clip-speed").width(theme::PROPERTY_W).selected_text(format!("{}×", s.speed)).show_ui(ui, |ui| {
+                for sp in [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 8.0] {
+                    ui.selectable_value(&mut s.speed, sp, format!("{sp}×"));
                 }
-            }
+            });
         });
-        slider(ui, "Mic volume", &mut s.mic_volume, 0.0..=2.0, "");
-        slider(ui, "System volume", &mut s.system_volume, 0.0..=2.0, "");
+    });
+    divided_section(ui, "Volume", |ui| {
+        volume(ui, "Microphone", &mut s.mic_volume, 2.);
+        volume(ui, "System audio", &mut s.system_volume, 2.);
+    });
+    divided_section(ui, "Cursor", |ui| {
         toggle_row(ui, "Hide cursor", &mut s.hide_cursor);
         toggle_row(ui, "Raw cursor movement", &mut s.no_smoothing);
-        caption(ui, &format!("Source {} – {}", widgets::fmt_time(s.start), widgets::fmt_time(s.end)));
     });
 }
 
@@ -726,7 +734,7 @@ fn layout_panel(ui: &mut Ui, d: &mut Project, id: u64) {
         widgets::choice(ui, &mut l.kind, &[(LayoutKind::Both, "Both"), (LayoutKind::ScreenOnly, "Screen"), (LayoutKind::CameraOnly, "Camera")]);
         if l.kind == LayoutKind::Both {
             let mut size = l.camera_size.unwrap_or(0.35);
-            if slider(ui, "Camera size", &mut size, 0.1..=0.8, "") {
+            if percent(ui, "Camera size", &mut size, 0.1..=0.8) {
                 l.camera_size = Some(size);
             }
         }
@@ -746,25 +754,20 @@ fn mask_panel(ui: &mut Ui, ed: &mut Editor, d: &mut Project, id: u64) {
         match m.kind {
             MaskKind::Blur => slider(ui, "Blur", &mut m.amount, 2.0..=60.0, " px"),
             MaskKind::Pixelate => slider(ui, "Pixel size", &mut m.amount, 4.0..=60.0, " px"),
-            MaskKind::Highlight => slider(ui, "Dim", &mut m.amount, 0.1..=0.95, ""),
+            MaskKind::Highlight => percent(ui, "Dimming", &mut m.amount, 0.1..=0.95),
         };
         slider(ui, "Roundness", &mut m.radius, 0.0..=60.0, " px");
         caption(ui, "Drag to draw a mask. Drag inside it to move it.");
-        widgets::disclosure("Position and size").show(ui, |ui| {
-            slider(ui, "Left", &mut m.rect.x, 0.0..=1.0, "");
-            slider(ui, "Top", &mut m.rect.y, 0.0..=1.0, "");
-            slider(ui, "Width", &mut m.rect.w, 0.01..=1.0, "");
-            slider(ui, "Height", &mut m.rect.h, 0.01..=1.0, "");
+        divided_section(ui, "Position and size", |ui| {
+            percent(ui, "Left", &mut m.rect.x, 0.0..=1.0);
+            percent(ui, "Top", &mut m.rect.y, 0.0..=1.0);
+            percent(ui, "Width", &mut m.rect.w, 0.01..=1.0);
+            percent(ui, "Height", &mut m.rect.h, 0.01..=1.0);
         });
+        widgets::panel_divider(ui);
         caption(ui, &format!("{} – {}", widgets::fmt_time(m.start), widgets::fmt_time(m.end)));
-        ui.horizontal(|ui| {
-            if ui.button("Delete mask").clicked() {
-                delete = true;
-            }
-            if ui.button("Done").clicked() {
-                ed.selection = Selection::None;
-            }
-        });
+        delete = panel_action(ui, "Delete mask");
+        if panel_action(ui, "Done") { ed.selection = Selection::None; }
     });
     if delete {
         d.timeline.masks.retain(|m| m.id != id);

@@ -56,7 +56,10 @@ pub fn disclosure(title: impl Into<egui::WidgetText>) -> egui::CollapsingHeader 
 
 /// Label on the left, control on the right.
 pub fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
-    control_row(ui, label, ui.spacing().interact_size.y, add);
+    control_row(ui, label, theme::CONTROL_H, |ui| {
+        ui.spacing_mut().interact_size.y = theme::CONTROL_H;
+        add(ui);
+    });
 }
 
 pub fn control_row(ui: &mut Ui, label: &str, height: f32, add: impl FnOnce(&mut Ui)) {
@@ -68,6 +71,10 @@ pub fn control_row(ui: &mut Ui, label: &str, height: f32, add: impl FnOnce(&mut 
 
 /// A labelled slider; returns true when changed.
 pub fn slider(ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::RangeInclusive<f64>, suffix: &str) -> bool {
+    stepped_slider(ui, label, v, range, suffix, 0.)
+}
+
+pub fn stepped_slider(ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::RangeInclusive<f64>, suffix: &str, step: f64) -> bool {
     let mut changed = false;
     let label_width = ui.painter().layout_no_wrap(label.to_owned(), egui::FontId::proportional(theme::BODY), pal(ui).text).size().x;
     let available = ui.available_width() - label_width - theme::ROW_GAP;
@@ -78,8 +85,9 @@ pub fn slider(ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::RangeInclu
         spacing.item_spacing.x = theme::ROW_GAP;
         spacing.slider_width = width - theme::VALUE_W - theme::ROW_GAP;
         spacing.button_padding.x = theme::DETAIL_GAP;
+        let slider = egui::Slider::new(v, range);
         let r = ui.add(
-            egui::Slider::new(v, range)
+            (if step > 0. { slider.step_by(step) } else { slider })
                 .suffix(suffix)
                 .max_decimals(2)
                 .custom_formatter(|n, _| format!("{n:.2}").trim_end_matches('0').trim_end_matches('.').to_owned())
@@ -128,6 +136,22 @@ pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_shapes_fit_without_changing_project_values() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        for shape in crate::project::model::CameraShape::ALL {
+            let mut c = crate::project::model::CameraStyle { shape, size: 0.333, border: 2.5, ..Default::default() };
+            let _ = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(280., 800.))),
+                ..Default::default()
+            }, |ui| {
+                assert!(!camera_look(ui, &mut c));
+                assert!(ui.min_rect().width() <= 281.);
+            });
+        }
+    }
 
     #[test]
     fn divider_keeps_sixteen_points_on_both_sides() {
@@ -433,60 +457,86 @@ fn shape_icon(ui: &Ui, rect: egui::Rect, c: &crate::project::model::CameraStyle,
     ui.painter().add(egui::Shape::closed_line(pts, Stroke::new(1.5, color)));
 }
 
-/// The camera bubble's look and position, as in Rec: shape, size,
-/// roundness, border, corner, shadow and mirror. Returns true when changed.
+/// Show a normalized value as a percentage without rounding untouched values.
+pub fn percent(ui: &mut Ui, label: &str, value: &mut f64, limits: std::ops::RangeInclusive<f64>) -> bool {
+    let mut pct = *value * 100.;
+    if stepped_slider(ui, label, &mut pct, *limits.start() * 100.0..=*limits.end() * 100.0, "%", 1.) {
+        *value = pct / 100.;
+        return true;
+    }
+    false
+}
+
 pub fn camera_look(ui: &mut Ui, c: &mut crate::project::model::CameraStyle) -> bool {
-    use crate::project::model::{CameraShape, CameraStyle};
+    use crate::project::model::{CameraAspect, CameraShape, CameraStyle};
     let before = *c;
     let p = pal(ui);
+    ui.spacing_mut().item_spacing.y = theme::ROW_GAP;
+    heading_text(ui, "Shape");
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let bw = ((ui.available_width() - 16.0) / 5.0).max(30.0);
         for shape in CameraShape::ALL {
             let sel = c.shape == shape;
             let (rect, resp) = ui.allocate_exact_size(vec2(bw, 30.0), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, shape.label()));
             let fill = if sel { theme::accent() } else if resp.hovered() { p.hover } else { p.control };
             ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
             shape_icon(ui, rect, &CameraStyle { shape, ..*c }, if sel { Color32::WHITE } else { p.text });
+            if resp.has_focus() {
+                ui.painter().rect_stroke(rect, 6, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
+            }
             if resp.on_hover_text(shape.label()).clicked() {
                 c.shape = shape;
             }
         }
     });
-    ui.add_space(4.0);
-    let pct = |ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::RangeInclusive<f64>, scale: f64, enabled: bool| {
-        ui.horizontal(|ui| {
-            ui.label(label);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let mut x = *v * scale;
-                let r = (*range.start() * scale)..=(*range.end() * scale);
-                if ui.add_enabled(enabled, egui::Slider::new(&mut x, r).suffix(" %").integer().trailing_fill(true)).changed() {
-                    *v = x / scale;
-                }
-            });
+    if !c.shape.is_square() {
+        row(ui, "Aspect ratio", |ui| {
+            egui::ComboBox::from_id_salt("camera-aspect").width(theme::PROPERTY_W)
+                .selected_text(match c.aspect {
+                    CameraAspect::Original => "Original", CameraAspect::Vertical => "9:16",
+                    CameraAspect::Horizontal => "16:9", CameraAspect::Square => "1:1",
+                }).show_ui(ui, |ui| {
+                    for (value, name) in [(CameraAspect::Original, "Original"), (CameraAspect::Horizontal, "16:9"), (CameraAspect::Vertical, "9:16"), (CameraAspect::Square, "1:1")] {
+                        ui.selectable_value(&mut c.aspect, value, name);
+                    }
+                });
         });
-    };
-    pct(ui, "Size", &mut c.size, 0.1..=0.8, 100.0, true);
-    // Roundness 0..0.5 of the short side shows as 0..100 %.
-    pct(ui, "Roundness", &mut c.roundness, 0.0..=0.5, 200.0, c.shape.uses_roundness());
-    ui.horizontal(|ui| {
-        ui.label("Border");
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_enabled_ui(c.border > 0.0, |ui| color_edit(ui, &mut c.border_color));
-            ui.add(egui::Slider::new(&mut c.border, 0.0..=20.0).suffix(" px").integer().trailing_fill(true));
-        });
-    });
-    row(ui, "Position", |ui| {
-        ui.spacing_mut().item_spacing.x = 3.0;
-        // Right to left: the last corner is drawn first.
-        for (label, tip, pos) in [("↘", "Bottom right", (1.0, 1.0)), ("↙", "Bottom left", (0.0, 1.0)), ("↗", "Top right", (1.0, 0.0)), ("↖", "Top left", (0.0, 0.0))] {
-            let sel = (c.position.x, c.position.y) == pos;
-            if ui.add(egui::Button::selectable(sel, label).min_size(vec2(26.0, 22.0))).on_hover_text(tip).clicked() {
-                c.position = crate::engine::geom::v2(pos.0, pos.1);
-            }
+    }
+    if c.shape.uses_roundness() {
+        let mut radius = c.roundness * 2.;
+        if percent(ui, "Roundness", &mut radius, 0.0..=1.0) {
+            c.roundness = radius / 2.;
         }
+    }
+    divided_section(ui, "Size and position", |ui| {
+        percent(ui, "Size", &mut c.size, 0.1..=0.8);
+        percent(ui, "During zoom", &mut c.zoom_scale, 0.3..=1.0);
+        gap(ui, theme::GROUP_GAP);
+        row(ui, "Corner", |ui| {
+            ui.spacing_mut().item_spacing.x = 4.;
+            for (label, tip, pos) in [("↘", "Bottom right", (1.,1.)), ("↙", "Bottom left", (0.,1.)), ("↗", "Top right", (1.,0.)), ("↖", "Top left", (0.,0.))] {
+                let sel = (c.position.x, c.position.y) == pos;
+                let r = ui.add_sized([40., theme::CONTROL_H], egui::Button::selectable(sel, label));
+                r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, tip));
+                if r.on_hover_text(tip).clicked() {
+                    c.position = crate::engine::geom::v2(pos.0, pos.1);
+                }
+            }
+        });
+        percent(ui, "Horizontal", &mut c.position.x, 0.0..=1.0);
+        percent(ui, "Vertical", &mut c.position.y, 0.0..=1.0);
     });
-    toggle_row(ui, "Shadow", &mut c.shadow);
-    toggle_row(ui, "Mirror", &mut c.mirror);
+    divided_section(ui, "Effects", |ui| {
+        stepped_slider(ui, "Border width", &mut c.border, 0.0..=20.0, " px", 1.);
+        if c.border > 0. {
+            row(ui, "Border color", |ui| {
+                color_edit(ui, &mut c.border_color);
+            });
+        }
+        toggle_row(ui, "Shadow", &mut c.shadow);
+        toggle_row(ui, "Mirror camera", &mut c.mirror);
+    });
     *c != before
 }

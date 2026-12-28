@@ -28,7 +28,7 @@ impl Placement {
 
     pub fn label(self) -> &'static str {
         match self {
-            Placement::Notch => "Notch",
+            Placement::Notch => "Top center",
             Placement::TopLeft => "Top left",
             Placement::TopRight => "Top right",
             Placement::BottomLeft => "Bottom left",
@@ -152,13 +152,9 @@ pub fn panel_rect(
     ScreenRect::new(raw_x.clamp(min_x, max_x), raw_y.clamp(min_y, max_y), w, h)
 }
 
-/// Default panel dimensions for a given placement.
-pub fn default_size(placement: Placement) -> (f64, f64) {
-    match placement {
-        Placement::Notch => (560.0, 200.0),
-        Placement::TopLeft | Placement::TopRight | Placement::BottomLeft | Placement::BottomRight => (420.0, 220.0),
-        Placement::Floating => (500.0, 240.0),
-    }
+/// Moving between positions keeps the script's line breaks and controls fixed.
+pub fn default_size(_placement: Placement) -> (f64, f64) {
+    (520., 248.)
 }
 
 /// A single word inside a [`Script`], preserving its exact byte span in `text`.

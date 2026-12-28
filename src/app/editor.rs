@@ -851,7 +851,7 @@ impl Editor {
         egui::Panel::right("inspector")
             .exact_size(theme::PANEL_W)
             .resizable(false)
-            .frame(egui::Frame::new().fill(p.inspector).inner_margin(egui::Margin::symmetric(theme::PANEL_INSET, 14)))
+            .frame(egui::Frame::new().fill(p.inspector).inner_margin(egui::Margin::same(theme::PANEL_INSET)))
             .show(ui, |ui| {
                 if self.selection == Selection::None && self.tab == Tab::Teleprompter {
                     egui::ScrollArea::vertical().id_salt("editor-script").show(ui, |ui| chrome.script_panel(ui));

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::hotkey::Combo;
 use super::theme::{self, pal};
-use super::widgets::{self, caption, choice, gap, heading, heading_text, toggle_row};
+use super::widgets::{self, caption, choice, gap, heading_text, toggle_row};
 use crate::project::{self, Package};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -686,7 +686,8 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
         }
     }
 
-    heading(ui, "Camera & audio");
+    widgets::panel_divider(ui);
+    heading_text(ui, "Camera and audio");
     toggle_row(ui, "Camera", &mut s.camera);
     if s.camera {
         let mut cams = vec![(None, "System default".to_string())];
@@ -721,92 +722,105 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
 }
 
 fn script_settings(ui: &mut Ui, tp: &mut TeleprompterSettings) -> Action {
+    use crate::engine::prompter::{Placement, Script, format_duration};
     ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
-    heading_text(ui, "Teleprompter");
-    let mut action = Action::None;
-    if toggle_row(ui, "Show while recording", &mut tp.enabled) {
-        action = Action::SaveSettings;
-    }
-    heading(ui, "Script");
-    ui.scope(|ui| {
-        let script_edit = egui::TextEdit::multiline(&mut tp.script)
-            .desired_rows(9)
-            .desired_width(f32::INFINITY)
-            .hint_text("Paste or type your script here…")
-            .font(egui::FontId::proportional(theme::BODY));
-        egui::ScrollArea::vertical()
-            .id_salt("teleprompter-script-scroll")
-            .max_height(200.0)
-            .show(ui, |ui| {
-                if ui.add(script_edit).changed() {
-                    action = Action::SaveSettings;
-                }
-            });
-        let parsed = crate::engine::prompter::Script::parse(&tp.script);
-        let est = crate::engine::prompter::format_duration(parsed.estimated_duration_secs(tp.wpm as f64));
-        ui.horizontal(|ui| {
-            caption(ui, &format!("{} words · ~{}", parsed.len(), est));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if !tp.script.is_empty() && ui.small_button("Clear").clicked() {
-                    tp.script.clear();
-                    action = Action::SaveSettings;
-                }
-            });
+    let mut changed = false;
+    let p = pal(ui);
+    ui.horizontal(|ui| {
+        ui.heading(RichText::new("Teleprompter").font(theme::semibold(theme::BODY)));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            changed |= widgets::switch(ui, "Show teleprompter when recording", &mut tp.enabled).changed();
         });
-        widgets::panel_divider(ui);
-        let mut place = tp.placement_enum();
-        let places: [(crate::engine::prompter::Placement, &str); 6] = [
-            (crate::engine::prompter::Placement::Notch, "Notch"),
-            (crate::engine::prompter::Placement::TopLeft, "Top left"),
-            (crate::engine::prompter::Placement::TopRight, "Top right"),
-            (crate::engine::prompter::Placement::BottomLeft, "Bottom left"),
-            (crate::engine::prompter::Placement::BottomRight, "Bottom right"),
-            (crate::engine::prompter::Placement::Floating, "Floating"),
-        ];
-        widgets::control_row(ui, "Placement", theme::CONTROL_H, |ui| {
-            let sel = place.label();
-            egui::ComboBox::from_id_salt("prompter-placement")
-                .width(OPTION_W)
-                .selected_text(sel)
-                .show_ui(ui, |ui| {
-                    for (val, name) in places {
-                        if ui.selectable_value(&mut place, val, name).changed() {
-                            tp.set_placement(place);
-                            action = Action::SaveSettings;
-                        }
+    });
+    caption(ui, "Show the script when recording starts. It stays out of the video.");
+    gap(ui, theme::SECTION_GAP);
+    heading_text(ui, "Script");
+    let border = ui.painter().add(egui::Shape::Noop);
+    let field = egui::Frame::new().inner_margin(12).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("script-text").max_height(144.).auto_shrink([false, false]).show(ui, |ui| {
+            let edit = egui::TextEdit::multiline(&mut tp.script)
+                .frame(egui::Frame::NONE).desired_width(f32::INFINITY).desired_rows(9)
+                .hint_text("Type or paste your script…")
+                .font(egui::FontId::proportional(theme::BODY));
+            let response = ui.add(edit);
+            changed |= response.changed();
+            response.has_focus()
+        }).inner
+    });
+    let stroke = if field.inner { Stroke::new(1.5, theme::accent()) } else { Stroke::new(1., p.control_border) };
+    ui.painter().set(border, egui::Shape::rect_filled(field.response.rect, 8, p.field));
+    ui.painter().rect_stroke(field.response.rect, 8, stroke, egui::StrokeKind::Inside);
+    let script = Script::parse(&tp.script);
+    ui.horizontal(|ui| {
+        ui.set_min_height(24.);
+        let count = script.len();
+        let mut summary = format!("{count} {}", if count == 1 { "word" } else { "words" });
+        if count > 0 && tp.auto_scroll {
+            let time = format_duration(script.estimated_duration_secs(tp.wpm as f64).max(1.));
+            summary.push_str(&format!(" · About {time}"));
+        }
+        caption(ui, &summary);
+        if !tp.script.is_empty() {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let button = egui::Button::new(RichText::new("Clear…").size(theme::SECONDARY).color(p.secondary)).frame_when_inactive(false);
+                egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
+                    if ui.button("Clear entire script").clicked() {
+                        tp.script.clear();
+                        changed = true;
+                        ui.close();
                     }
                 });
-        });
-        gap(ui, theme::ROW_GAP);
-        if toggle_row(ui, "Scroll when speaking", &mut tp.auto_scroll) {
-            action = Action::SaveSettings;
+            });
         }
-        widgets::disclosure("Prompter appearance").show(ui, |ui| {
-            widgets::control_row(ui, "Pace", theme::CONTROL_H, |ui| {
-                if ui.add_sized([OPTION_W, theme::CONTROL_H], egui::Slider::new(&mut tp.wpm, 80.0..=260.0).suffix(" WPM").step_by(5.0)).changed() {
-                    action = Action::SaveSettings;
-                }
-            });
-            widgets::control_row(ui, "Text size", theme::CONTROL_H, |ui| {
-                if ui.add_sized([OPTION_W, theme::CONTROL_H], egui::Slider::new(&mut tp.font_size, 14.0..=34.0).suffix(" pt").step_by(1.0)).changed() {
-                    action = Action::SaveSettings;
-                }
-            });
-            widgets::control_row(ui, "Opacity", theme::CONTROL_H, |ui| {
-                let mut pct = (tp.opacity * 100.0).round();
-                if ui.add_sized([OPTION_W, theme::CONTROL_H], egui::Slider::new(&mut pct, 25.0..=95.0).suffix("%").step_by(5.0)).changed() {
-                    tp.opacity = (pct / 100.0).clamp(0.25, 0.95);
-                    action = Action::SaveSettings;
-                }
-            });
-        });
-        caption(ui, "Hidden from screen recordings. Drag to reposition or hide anytime while recording.");
     });
-    action
+    widgets::panel_divider(ui);
+    heading_text(ui, "Scrolling");
+    changed |= choice(ui, &mut tp.auto_scroll, &[(true, "Voice activated"), (false, "Manual")]);
+    gap(ui, theme::ROW_GAP);
+    if tp.auto_scroll {
+        caption(ui, "The microphone detects speech. Scrolling pauses when you stop speaking.");
+        gap(ui, theme::ROW_GAP);
+        let mut pace = f64::from(tp.wpm);
+        if widgets::stepped_slider(ui, "Speed", &mut pace, 80.0..=260.0, " wpm", 5.) {
+            tp.wpm = pace as f32;
+            changed = true;
+        }
+    } else {
+        caption(ui, "Use the arrows in the teleprompter to move three words at a time.");
+    }
+    widgets::panel_divider(ui);
+    heading_text(ui, "Appearance");
+    let mut place = tp.placement_enum();
+    widgets::control_row(ui, "Position", theme::CONTROL_H, |ui| {
+        ui.spacing_mut().interact_size.y = theme::CONTROL_H;
+        egui::ComboBox::from_id_salt("prompter-placement").width(theme::PROPERTY_W)
+            .selected_text(place.label()).show_ui(ui, |ui| {
+                for val in Placement::ALL {
+                    if ui.selectable_value(&mut place, val, val.label()).changed() {
+                        tp.set_placement(place);
+                        changed = true;
+                    }
+                }
+            });
+    });
+    gap(ui, theme::ROW_GAP);
+    let mut size = f64::from(tp.font_size);
+    if widgets::stepped_slider(ui, "Text size", &mut size, 14.0..=34.0, " pt", 1.) {
+        tp.font_size = size as f32;
+        changed = true;
+    }
+    gap(ui, theme::ROW_GAP);
+    let mut opacity = (f64::from(tp.opacity) * 100.).round();
+    if widgets::stepped_slider(ui, "Opacity", &mut opacity, 25.0..=95.0, "%", 1.) {
+        tp.opacity = (opacity / 100.) as f32;
+        changed = true;
+    }
+    if changed { Action::SaveSettings } else { Action::None }
 }
 
 fn recording_options(ui: &mut Ui, s: &mut Settings, mut action: Action) -> Action {
-    heading(ui, "Recording");
+    widgets::panel_divider(ui);
+    heading_text(ui, "Recording");
     toggle_row(ui, "Record keystrokes", &mut s.keys);
     gap(ui, theme::ROW_GAP);
     option_row(ui, "Countdown", &mut s.countdown, &[(false, "Off"), (true, "3 sec")]);
@@ -824,7 +838,8 @@ fn recording_options(ui: &mut Ui, s: &mut Settings, mut action: Action) -> Actio
         }
     });
     if matches!(s.source, SourceKind::Display | SourceKind::Area) {
-        heading(ui, "Desktop");
+        widgets::panel_divider(ui);
+        heading_text(ui, "Desktop");
         toggle_row(ui, "Hide desktop icons", &mut s.hide_desktop_icons);
         toggle_row(ui, "Hide Dock", &mut s.hide_dock);
     }
@@ -1358,6 +1373,28 @@ fn ago(t: SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn script_panel_keeps_long_scripts_and_saved_values_in_both_modes() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        theme::apply(&ctx);
+        for auto_scroll in [true, false] {
+            let mut tp = TeleprompterSettings { auto_scroll, script: "A long script. ".repeat(200), ..Default::default() };
+            let before = tp.clone();
+            let output = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(280., 800.))),
+                ..Default::default()
+            }, |ui| {
+                assert!(matches!(script_settings(ui, &mut tp), Action::None));
+                assert!(ui.min_rect().width() <= 281.);
+            });
+            let has = |label: &str| output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label));
+            assert_eq!(has("Speed"), auto_scroll);
+            assert!(has("Opacity"));
+            assert_eq!(tp, before);
+        }
+    }
 
     #[test]
     fn capture_strip_controls_work_at_minimum_window_width() {

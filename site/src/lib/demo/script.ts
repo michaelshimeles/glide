@@ -33,11 +33,11 @@ export const TARGETS = {
 	play: { x: 28, y: 577 },
 	cursor: { x: 974, y: 114 },
 	background: { x: 974, y: 70 },
-	smooth: { x: 1060.2, y: 243 },
-	off: { x: 1272.8, y: 243 },
-	swatches: { x: 1045.5, y: 132, step: 57 },
-	padding: { x: 1204, y: 289 },
-	roundness: { x: 1204, y: 353 },
+	smooth: { x: 1060.2, y: 257 },
+	off: { x: 1272.8, y: 257 },
+	swatches: { x: 1045.5, y: 138, step: 57 },
+	padding: { x: 1204, y: 371 },
+	roundness: { x: 1204, y: 405 },
 	export: { x: 1262, y: 19.5 },
 	go: { x: 803.7, y: 392 }
 };

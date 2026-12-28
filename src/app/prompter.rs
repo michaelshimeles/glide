@@ -17,9 +17,9 @@ use super::Cmd;
 use crate::engine::prompter::{Placement, ScreenRect, Tracker, default_size, format_duration, panel_rect};
 use crate::util::ns;
 
-const HEADER_H: CGFloat = 34.0;
-const CONTROLS_H: CGFloat = 46.0;
-const PAD_X: CGFloat = 18.0;
+const HEADER_H: CGFloat = 48.0;
+const CONTROLS_H: CGFloat = 56.0;
+const PAD_X: CGFloat = 15.0; // NSTextContainer adds another 5 pt.
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -160,7 +160,6 @@ fn screen_metrics(mtm: MainThreadMarker, display: u32) -> (ScreenRect, ScreenRec
 
 pub struct Prompter {
     panel: Retained<NSPanel>,
-    voice_dot: Retained<NSView>,
     status_label: Retained<NSTextField>,
     place_btn: Retained<NSButton>,
     auto_btn: Retained<NSButton>,
@@ -180,6 +179,7 @@ pub struct Prompter {
     last_auto: Option<bool>,
     last_clock: String,
     last_paused: bool,
+    pause_hint: String,
     last_countdown: Option<u64>,
     visible: bool,
 }
@@ -236,8 +236,8 @@ impl Prompter {
         bg.setWantsLayer(true);
         let alpha = (settings.opacity as f64).clamp(0.25, 0.95);
         if let Some(l) = bg.layer() {
-            l.setBackgroundColor(Some(&cg(&NSColor::colorWithWhite_alpha(0.05, alpha))));
-            l.setCornerRadius(16.0);
+            l.setBackgroundColor(Some(&cg(&NSColor::colorWithWhite_alpha(0.12, alpha))));
+            l.setCornerRadius(14.0);
             l.setMasksToBounds(true);
             l.setBorderWidth(1.0);
             l.setBorderColor(Some(&cg(&NSColor::colorWithWhite_alpha(1.0, 0.14))));
@@ -246,52 +246,36 @@ impl Prompter {
 
         // Top header bar.
         let header_y = h - HEADER_H;
-        let voice_dot = NSView::initWithFrame(NSView::alloc(mtm), rect(14.0, header_y + 12.0, 8.0, 8.0));
-        voice_dot.setWantsLayer(true);
-        if let Some(l) = voice_dot.layer() {
-            l.setCornerRadius(4.0);
-            l.setBackgroundColor(Some(&cg(&NSColor::systemOrangeColor())));
-        }
-        bg.addSubview(&voice_dot);
-
-        let status_label = NSTextField::labelWithString(&ns("Waiting for voice…"), mtm);
-        status_label.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(11.0, unsafe { NSFontWeightMedium })));
-        status_label.setTextColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.68)));
-        status_label.setFrame(rect(28.0, header_y + 8.0, (w - 236.0).max(80.0), 16.0));
+        let status_label = NSTextField::labelWithString(&ns(""), mtm);
+        status_label.setFont(Some(&NSFont::systemFontOfSize_weight(13.0, unsafe { NSFontWeightMedium })));
+        status_label.setTextColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.88)));
+        status_label.setFrame(rect(48., header_y + 15., w - 320., 18.));
         bg.addSubview(&status_label);
 
-        let right = w - 10.0;
-        let hide_btn = icon_button("eye.slash", "Hide teleprompter", sel!(hidePrompter:), &target, rect(right - 26.0, header_y + 4.0, 26.0, 26.0), mtm, 12.0);
-        let next_btn = icon_button("chevron.right", "Step forward", sel!(nextWord:), &target, rect(right - 52.0, header_y + 4.0, 24.0, 26.0), mtm, 11.0);
-        let prev_btn = icon_button("chevron.left", "Step back", sel!(prevWord:), &target, rect(right - 76.0, header_y + 4.0, 24.0, 26.0), mtm, 11.0);
-        let reset_btn = icon_button("arrow.uturn.backward", "Reset script to start", sel!(resetScript:), &target, rect(right - 102.0, header_y + 4.0, 24.0, 26.0), mtm, 11.0);
+        let top = |offset| rect(w - offset, header_y + 9., 30., 30.);
+        let hide_btn = icon_button("eye.slash", "Hide teleprompter", sel!(hidePrompter:), &target, top(42.), mtm, 13.);
+        let next_btn = icon_button("chevron.right", "Forward 3 words", sel!(nextWord:), &target, top(162.), mtm, 13.);
+        let prev_btn = icon_button("chevron.left", "Back 3 words", sel!(prevWord:), &target, top(196.), mtm, 13.);
+        let reset_btn = icon_button("backward.end.fill", "Return to first word", sel!(resetScript:), &target, top(230.), mtm, 12.);
         let auto_btn = icon_button(
-            if settings.auto_scroll { "mic.fill" } else { "mic.slash" },
-            "Toggle hands-free voice scrolling",
+            "waveform",
+            "Switch scrolling mode",
             sel!(toggleAutoScroll:),
             &target,
-            rect(right - 128.0, header_y + 4.0, 26.0, 26.0),
+            rect(12., header_y + 9., 30., 30.),
             mtm,
-            11.0,
+            14.0,
         );
 
-        let place_btn = unsafe { NSButton::buttonWithTitle_target_action(&ns(placement.short_label()), Some(&target), Some(sel!(cyclePlacement:)), mtm) };
+        let place_btn = unsafe { NSButton::buttonWithTitle_target_action(&ns(placement.label()), Some(&target), Some(sel!(cyclePlacement:)), mtm) };
         place_btn.setBezelStyle(NSBezelStyle::AccessoryBarAction);
-        place_btn.setFont(Some(&NSFont::systemFontOfSize_weight(11.0, unsafe { NSFontWeightMedium })));
+        place_btn.setFont(Some(&NSFont::systemFontOfSize_weight(12.0, unsafe { NSFontWeightMedium })));
         place_btn.setContentTintColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.85)));
-        place_btn.setToolTip(Some(&ns("Move prompter (Notch / Corners / Floating)")));
-        place_btn.setFrame(rect(right - 188.0, header_y + 5.0, 56.0, 24.0));
+        place_btn.setToolTip(Some(&ns("Move to the next screen position")));
+        place_btn.setFrame(rect(w - 124., header_y + 9., 78., 30.));
         for b in [&hide_btn, &next_btn, &prev_btn, &reset_btn, &auto_btn, &place_btn] {
             bg.addSubview(b);
         }
-
-        // Subtle header divider.
-        let top_div = NSView::initWithFrame(NSView::alloc(mtm), rect(0.0, header_y, w, 1.0));
-        top_div.setWantsLayer(true);
-        if let Some(l) = top_div.layer() {
-            l.setBackgroundColor(Some(&cg(&NSColor::colorWithWhite_alpha(1.0, 0.08))));
-        }
-        bg.addSubview(&top_div);
 
         // Script viewport between header and controls.
         let body_h = (h - HEADER_H - CONTROLS_H).max(60.0);
@@ -305,7 +289,7 @@ impl Prompter {
         text_view.setEditable(false);
         text_view.setSelectable(false);
         text_view.setDrawsBackground(false);
-        text_view.setTextContainerInset(NSSize::new(PAD_X, 14.0));
+        text_view.setTextContainerInset(NSSize::new(PAD_X, 8.0));
         text_view.setHorizontallyResizable(false);
         text_view.setVerticallyResizable(true);
         // SAFETY: the newly created text view owns its default text system.
@@ -315,55 +299,41 @@ impl Prompter {
         scroll_view.setDocumentView(Some(&text_view));
         bg.addSubview(&scroll_view);
 
-        // Left eye-line reading guide indicator (~35% down from the top of the script area).
-        let guide_y = CONTROLS_H + body_h * 0.65 - 12.0;
-        let guide = NSView::initWithFrame(NSView::alloc(mtm), rect(6.0, guide_y, 3.0, 24.0));
-        guide.setWantsLayer(true);
-        if let Some(l) = guide.layer() {
-            l.setCornerRadius(1.5);
-            l.setBackgroundColor(Some(&cg(&NSColor::colorWithCalibratedRed_green_blue_alpha(0.23, 0.51, 0.96, 0.85))));
-        }
-        bg.addSubview(&guide);
-
-        // Bottom divider.
-        let bot_div = NSView::initWithFrame(NSView::alloc(mtm), rect(0.0, CONTROLS_H, w, 1.0));
-        bot_div.setWantsLayer(true);
-        if let Some(l) = bot_div.layer() {
-            l.setBackgroundColor(Some(&cg(&NSColor::colorWithWhite_alpha(1.0, 0.08))));
-        }
-        bg.addSubview(&bot_div);
-
         // Integrated recording controls bar (matching RecordBar).
-        let rec_dot = NSView::initWithFrame(NSView::alloc(mtm), rect(16.0, (CONTROLS_H - 10.0) / 2.0, 10.0, 10.0));
+        let rec_dot = NSView::initWithFrame(NSView::alloc(mtm), rect(20., 24., 8., 8.));
         rec_dot.setWantsLayer(true);
         if let Some(l) = rec_dot.layer() {
-            l.setCornerRadius(5.0);
+            l.setCornerRadius(4.0);
             l.setBackgroundColor(Some(&cg(&NSColor::systemRedColor())));
         }
         bg.addSubview(&rec_dot);
 
         let timer = NSTextField::labelWithString(&ns("00:00"), mtm);
-        timer.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(14.0, unsafe { NSFontWeightSemibold })));
+        timer.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(13.0, unsafe { NSFontWeightSemibold })));
         timer.setTextColor(Some(&NSColor::whiteColor()));
-        timer.setFrame(rect(32.0, (CONTROLS_H - 18.0) / 2.0, 96.0, 18.0));
+        timer.setFrame(rect(36., 19., 140., 18.));
         bg.addSubview(&timer);
 
-        let ctrl_y = (CONTROLS_H - 28.0) / 2.0;
-        let stop_btn = unsafe { NSButton::buttonWithImage_target_action(&symbol("stop.fill", "Stop", 11.0).unwrap_or_default(), Some(&target), Some(sel!(stop:)), mtm) };
+        let ctrl_y = (CONTROLS_H - 32.0) / 2.0;
+        let stop_btn = unsafe { NSButton::buttonWithTitle_target_action(&ns("Stop"), Some(&target), Some(sel!(stop:)), mtm) };
+        stop_btn.setImage(symbol("stop.fill", "Stop recording", 10.).as_deref());
+        stop_btn.setImagePosition(NSCellImagePosition::ImageLeft);
+        stop_btn.setImageHugsTitle(true);
+        stop_btn.setFont(Some(&NSFont::systemFontOfSize_weight(13., unsafe { NSFontWeightSemibold })));
         stop_btn.setBordered(false);
-        stop_btn.setContentTintColor(Some(&NSColor::whiteColor()));
+        stop_btn.setContentTintColor(Some(&NSColor::colorWithWhite_alpha(0.15, 1.)));
         stop_btn.setToolTip(Some(&ns(&format!("Stop and edit  {stop_hint}"))));
-        stop_btn.setFrame(rect(w - 42.0, ctrl_y, 28.0, 28.0));
+        stop_btn.setFrame(rect(w - 100., ctrl_y, 84., 32.));
         stop_btn.setWantsLayer(true);
         if let Some(l) = stop_btn.layer() {
-            l.setCornerRadius(14.0);
-            l.setBackgroundColor(Some(&cg(&NSColor::systemRedColor())));
+            l.setCornerRadius(8.);
+            l.setBackgroundColor(Some(&cg(&NSColor::colorWithWhite_alpha(0.94, 1.))));
         }
         bg.addSubview(&stop_btn);
 
-        let pause_btn = icon_button("pause.fill", &format!("Pause  {pause_hint}"), sel!(togglePause:), &target, rect(w - 80.0, ctrl_y, 28.0, 28.0), mtm, 13.0);
-        let restart_btn = icon_button("arrow.counterclockwise", "Restart — discard and start over", sel!(restart:), &target, rect(w - 110.0, ctrl_y, 28.0, 28.0), mtm, 13.0);
-        let cancel_btn = icon_button("xmark", "Cancel — discard this recording", sel!(cancel:), &target, rect(w - 140.0, ctrl_y, 28.0, 28.0), mtm, 13.0);
+        let pause_btn = icon_button("pause.fill", &format!("Pause  {pause_hint}"), sel!(togglePause:), &target, rect(w - 140., ctrl_y, 32., 32.), mtm, 13.);
+        let restart_btn = icon_button("arrow.counterclockwise", "Discard and restart recording", sel!(restart:), &target, rect(w - 188., ctrl_y, 32., 32.), mtm, 13.);
+        let cancel_btn = icon_button("trash", "Discard recording", sel!(cancel:), &target, rect(w - 224., ctrl_y, 32., 32.), mtm, 13.);
         for b in [&pause_btn, &restart_btn, &cancel_btn] {
             bg.addSubview(b);
         }
@@ -373,7 +343,6 @@ impl Prompter {
 
         let mut p = Prompter {
             panel,
-            voice_dot,
             status_label,
             place_btn,
             auto_btn,
@@ -393,6 +362,7 @@ impl Prompter {
             last_auto: None,
             last_clock: String::new(),
             last_paused: false,
+            pause_hint: pause_hint.to_owned(),
             last_countdown: None,
             visible: true,
         };
@@ -429,7 +399,7 @@ impl Prompter {
         let size = default_size(placement);
         let frame = panel_rect(placement, full, vis, notch_top, size, custom_origin);
         self.panel.setFrame_display(rect(frame.x, frame.y, frame.w, frame.h), true);
-        self.place_btn.setTitle(&ns(placement.short_label()));
+        self.place_btn.setTitle(&ns(placement.label()));
         self.render_script(true);
     }
 
@@ -456,8 +426,8 @@ impl Prompter {
         if word_changed || self.last_word.is_none() {
             self.render_script(false);
         }
-        self.update_status();
         self.update_controls(clock, paused, countdown);
+        self.update_status();
     }
 
     fn update_status(&mut self) {
@@ -472,34 +442,20 @@ impl Prompter {
         self.last_auto = Some(snap.auto_scroll);
         self.last_word = Some(snap.word_index);
 
-        if let Some(l) = self.voice_dot.layer() {
-            let color = if !snap.auto_scroll {
-                NSColor::systemGrayColor()
-            } else if snap.speaking {
-                NSColor::systemGreenColor()
-            } else {
-                NSColor::systemOrangeColor()
-            };
-            l.setBackgroundColor(Some(&cg(&color)));
-        }
-        if let Some(img) = symbol(
-            if snap.auto_scroll { "mic.fill" } else { "mic.slash" },
-            "Toggle hands-free voice scrolling",
-            11.0,
-        ) {
+        let tip = if snap.auto_scroll { "Switch to manual scrolling" } else { "Switch to voice-activated scrolling" };
+        self.auto_btn.setToolTip(Some(&ns(tip)));
+        if let Some(img) = symbol(if snap.auto_scroll { "waveform" } else { "hand.raised" }, tip, 14.) {
             self.auto_btn.setImage(Some(&img));
         }
-        let label = if snap.total_words == 0 {
-            "No script loaded".to_string()
+        let label = if self.last_paused {
+            "Recording paused".to_string()
+        } else if snap.total_words == 0 {
+            "No script".to_string()
+        } else if !snap.auto_scroll {
+            format!("Manual · {} of {}", snap.word_index + 1, snap.total_words)
         } else {
-            let state = if !snap.auto_scroll {
-                "Manual"
-            } else if snap.speaking {
-                "Listening"
-            } else {
-                "Paused"
-            };
-            format!("{state} · {}/{} · {}", snap.word_index + 1, snap.total_words, format_duration(snap.remaining_secs))
+            let state = if snap.speaking { "Scrolling" } else { "Listening" };
+            format!("{state} · {} left", format_duration(snap.remaining_secs))
         };
         self.status_label.setStringValue(&ns(&label));
     }
@@ -531,6 +487,7 @@ impl Prompter {
             }
         }
         if was_countdown || paused != was_paused {
+            self.last_speaking = None;
             let (color, name, tip) = if paused {
                 (NSColor::systemOrangeColor(), "play.fill", "Resume")
             } else {
@@ -538,6 +495,7 @@ impl Prompter {
             };
             dot.setBackgroundColor(Some(&cg(&color)));
             pulse(&dot, !paused);
+            self.pause_btn.setToolTip(Some(&ns(&format!("{tip}  {}", self.pause_hint))));
             if let Some(img) = symbol(name, tip, 13.0) {
                 self.pause_btn.setImage(Some(&img));
             }
@@ -563,11 +521,10 @@ impl Prompter {
 
         // SAFETY: plain AppKit font weights.
         let regular_font = NSFont::systemFontOfSize_weight(self.font_size, unsafe { NSFontWeightRegular });
-        let active_font = NSFont::systemFontOfSize_weight(self.font_size, unsafe { NSFontWeightSemibold });
         let upcoming_color = NSColor::colorWithWhite_alpha(1.0, 0.90);
-        let past_color = NSColor::colorWithWhite_alpha(1.0, 0.38);
+        let past_color = NSColor::colorWithWhite_alpha(1.0, 0.56);
         let active_color = NSColor::whiteColor();
-        let active_bg = NSColor::colorWithCalibratedRed_green_blue_alpha(0.23, 0.51, 0.96, 0.38);
+        let active_bg = NSColor::colorWithCalibratedRed_green_blue_alpha(0.0, 0.38, 0.85, 0.9);
 
         let style = NSMutableParagraphStyle::new();
         style.setLineSpacing(6.0);
@@ -592,7 +549,6 @@ impl Prompter {
                 }
             }
             unsafe {
-                attr.addAttribute_value_range(NSFontAttributeName, &active_font, active_range);
                 attr.addAttribute_value_range(NSForegroundColorAttributeName, &active_color, active_range);
                 attr.addAttribute_value_range(NSBackgroundColorAttributeName, &active_bg, active_range);
             }
