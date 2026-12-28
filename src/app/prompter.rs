@@ -24,7 +24,7 @@ use crate::util::ns;
 
 const HEADER_H: CGFloat = 48.0;
 const CONTROLS_H: CGFloat = 56.0;
-const PAD_X: CGFloat = 15.0; // NSTextContainer adds another 5 pt.
+const PAD_X: CGFloat = 11.0; // NSTextContainer adds another 5 pt.
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -33,6 +33,10 @@ define_class!(
     pub struct Target;
 
     impl Target {
+        #[unsafe(method(options:))]
+        fn options(&self, _s: Option<&AnyObject>) {
+            super::push(Cmd::PrompterOptions);
+        }
         #[unsafe(method(cancel:))]
         fn cancel(&self, _s: Option<&AnyObject>) {
             super::push(Cmd::Cancel);
@@ -99,21 +103,20 @@ fn rect(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) -> CGRect {
     CGRect::new(CGPoint::new(x, y), CGSize::new(w, h))
 }
 
-fn icon_button(
-    icon: Icon,
+fn button(
+    title: &str,
     tip: &str,
     action: Sel,
     target: &Target,
     frame: CGRect,
     mtm: MainThreadMarker,
-    size: CGFloat,
 ) -> Retained<NSButton> {
-    let img = appkit_icons::image(icon, tip, size).unwrap_or_default();
     // SAFETY: target outlives the button (both owned by Prompter).
-    let b =
-        unsafe { NSButton::buttonWithImage_target_action(&img, Some(target), Some(action), mtm) };
+    let b = unsafe {
+        NSButton::buttonWithTitle_target_action(&ns(title), Some(target), Some(action), mtm)
+    };
     b.setBezelStyle(NSBezelStyle::AccessoryBarAction);
-    b.setShowsBorderOnlyWhileMouseInside(true);
+    b.setFont(Some(&appkit_font::font(13., Weight::Medium)));
     b.setContentTintColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.88)));
     b.setToolTip(Some(&ns(tip)));
     b.setFrame(frame);
@@ -170,9 +173,53 @@ fn screen_metrics(mtm: MainThreadMarker, display: u32) -> (ScreenRect, ScreenRec
     )
 }
 
+fn move_label(placement: Placement) -> String {
+    match placement.next() {
+        Placement::Floating => "Float teleprompter".into(),
+        next => format!("Move to {}", next.label().to_lowercase()),
+    }
+}
+
+fn cue(
+    s: &crate::engine::prompter::TrackerSnapshot,
+    paused: bool,
+    countdown: bool,
+    mic: bool,
+) -> String {
+    if countdown {
+        "Get ready".into()
+    } else if paused {
+        "Resume when ready".into()
+    } else if s.total_words == 0 {
+        "No script".into()
+    } else if s.word_index + 1 == s.total_words {
+        "Last word".into()
+    } else if !s.auto_scroll {
+        format!("Manual · Word {} of {}", s.word_index + 1, s.total_words)
+    } else if !mic {
+        "Mic unavailable · Use the arrows".into()
+    } else {
+        let state = if s.speaking {
+            "Scrolling"
+        } else {
+            "Speak to scroll"
+        };
+        format!(
+            "{state} · {} left",
+            format_duration(s.remaining_secs.max(1.))
+        )
+    }
+}
+
 pub struct Prompter {
     panel: Retained<NSPanel>,
     status_label: Retained<NSTextField>,
+    options: Retained<NSView>,
+    options_btn: Retained<NSButton>,
+    scroll: Retained<NSScrollView>,
+    prev: Retained<NSButton>,
+    next: Retained<NSButton>,
+    mic_available: bool,
     place_btn: Retained<NSButton>,
     auto_btn: Retained<NSButton>,
     text_view: Retained<NSTextView>,
@@ -181,6 +228,7 @@ pub struct Prompter {
     pause_btn: Retained<NSButton>,
     restart_btn: Retained<NSButton>,
     stop_btn: Retained<NSButton>,
+    cancel_btn: Retained<NSButton>,
     _target: Retained<Target>,
     display: u32,
     placement: Placement,
@@ -269,74 +317,34 @@ impl Prompter {
         let status_label = NSTextField::labelWithString(&ns(""), mtm);
         status_label.setFont(Some(&appkit_font::font(13.0, Weight::Medium)));
         status_label.setTextColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.88)));
-        status_label.setFrame(rect(48., header_y + 15., w - 320., 18.));
+        status_label.setFrame(rect(14., header_y + 15., w - 228., 18.));
         bg.addSubview(&status_label);
 
         let top = |offset| rect(w - offset, header_y + 9., 30., 30.);
-        let hide_btn = icon_button(
-            Icon::EyeSlash,
-            "Hide teleprompter",
-            sel!(hidePrompter:),
-            &target,
-            top(42.),
-            mtm,
-            16.0,
-        );
-        let next_btn = icon_button(
+        let arrow = |icon, tip, action, frame| {
+            let b = button("", tip, action, &target, frame, mtm);
+            b.setImage(appkit_icons::image(icon, tip, 12.).as_deref());
+            b.setImagePosition(NSCellImagePosition::ImageOnly);
+            b.setAccessibilityLabel(Some(&ns(tip)));
+            bg.addSubview(&b);
+            b
+        };
+        let prev = arrow(Icon::AngleLeft, "Back 3 words", sel!(prevWord:), top(170.));
+        let next = arrow(
             Icon::AngleRight,
             "Forward 3 words",
             sel!(nextWord:),
-            &target,
-            top(162.),
-            mtm,
-            16.0,
+            top(136.),
         );
-        let prev_btn = icon_button(
-            Icon::AngleLeft,
-            "Back 3 words",
-            sel!(prevWord:),
+        let options_btn = button(
+            "Options",
+            "Script and recording options",
+            sel!(options:),
             &target,
-            top(196.),
+            rect(w - 90., header_y + 9., 74., 30.),
             mtm,
-            16.0,
         );
-        let reset_btn = icon_button(
-            Icon::SkipBackward,
-            "Return to first word",
-            sel!(resetScript:),
-            &target,
-            top(230.),
-            mtm,
-            16.0,
-        );
-        let auto_btn = icon_button(
-            Icon::Waveform,
-            "Switch scrolling mode",
-            sel!(toggleAutoScroll:),
-            &target,
-            rect(12., header_y + 9., 30., 30.),
-            mtm,
-            16.0,
-        );
-
-        let place_btn = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &ns(placement.label()),
-                Some(&target),
-                Some(sel!(cyclePlacement:)),
-                mtm,
-            )
-        };
-        place_btn.setBezelStyle(NSBezelStyle::AccessoryBarAction);
-        place_btn.setFont(Some(&appkit_font::font(11.0, Weight::Medium)));
-        place_btn.setContentTintColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.85)));
-        place_btn.setToolTip(Some(&ns("Move to the next screen position")));
-        place_btn.setFrame(rect(w - 124., header_y + 9., 78., 30.));
-        for b in [
-            &hide_btn, &next_btn, &prev_btn, &reset_btn, &auto_btn, &place_btn,
-        ] {
-            bg.addSubview(b);
-        }
+        bg.addSubview(&options_btn);
 
         // Script viewport between header and controls.
         let body_h = (h - HEADER_H - CONTROLS_H).max(60.0);
@@ -362,8 +370,43 @@ impl Prompter {
         scroll_view.setDocumentView(Some(&text_view));
         bg.addSubview(&scroll_view);
 
+        // Keep secondary commands inside the excluded panel. A separate menu
+        // window could appear in a capture already in progress.
+        let options = NSView::initWithFrame(NSView::alloc(mtm), scroll_view.frame());
+        let col = (w - 40.) / 2.;
+        let option = |title: &str, action, x, row| {
+            let b = button(
+                title,
+                title,
+                action,
+                &target,
+                rect(
+                    16. + x * (col + 8.),
+                    body_h / 2. + 27. - row * 38. - if row == 2. { 8. } else { 0. },
+                    col,
+                    30.,
+                ),
+                mtm,
+            );
+            if row == 2. {
+                b.setContentTintColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
+                    1., 0.65, 0.62, 1.,
+                )));
+            }
+            options.addSubview(&b);
+            b
+        };
+        let auto_btn = option("Use manual scrolling", sel!(toggleAutoScroll:), 0., 0.);
+        option("Return to first word", sel!(resetScript:), 1., 0.);
+        let place_btn = option(&move_label(placement), sel!(cyclePlacement:), 0., 1.);
+        option("Hide teleprompter", sel!(hidePrompter:), 1., 1.);
+        let restart_btn = option("Discard and restart recording", sel!(restart:), 0., 2.);
+        option("Discard recording", sel!(cancel:), 1., 2.);
+        options.setHidden(true);
+        bg.addSubview(&options);
+
         // Integrated recording controls bar (matching RecordBar).
-        let rec_dot = NSView::initWithFrame(NSView::alloc(mtm), rect(20., 24., 8., 8.));
+        let rec_dot = NSView::initWithFrame(NSView::alloc(mtm), rect(16., 24., 8., 8.));
         rec_dot.setWantsLayer(true);
         if let Some(l) = rec_dot.layer() {
             l.setCornerRadius(4.0);
@@ -374,10 +417,10 @@ impl Prompter {
         let timer = NSTextField::labelWithString(&ns("00:00"), mtm);
         timer.setFont(Some(&appkit_font::font(13.0, Weight::SemiBold)));
         timer.setTextColor(Some(&NSColor::whiteColor()));
-        timer.setFrame(rect(36., 19., 140., 18.));
+        timer.setFrame(rect(30., 19., w - 226., 18.));
         bg.addSubview(&timer);
 
-        let ctrl_y = (CONTROLS_H - 32.0) / 2.0;
+        let ctrl_y = (CONTROLS_H - 30.0) / 2.0;
         let stop_btn = unsafe {
             NSButton::buttonWithTitle_target_action(
                 &ns("Stop"),
@@ -393,44 +436,33 @@ impl Prompter {
         stop_btn.setBordered(false);
         stop_btn.setContentTintColor(Some(&NSColor::colorWithWhite_alpha(0.15, 1.)));
         stop_btn.setToolTip(Some(&ns(&format!("Stop and edit  {stop_hint}"))));
-        stop_btn.setFrame(rect(w - 100., ctrl_y, 84., 32.));
+        stop_btn.setFrame(rect(w - 100., ctrl_y, 84., 30.));
         stop_btn.setWantsLayer(true);
         if let Some(l) = stop_btn.layer() {
             l.setCornerRadius(8.);
             l.setBackgroundColor(Some(&cg(&NSColor::colorWithWhite_alpha(0.94, 1.))));
         }
         bg.addSubview(&stop_btn);
+        let cancel_btn = button(
+            "Cancel",
+            "Cancel countdown",
+            sel!(cancel:),
+            &target,
+            stop_btn.frame(),
+            mtm,
+        );
+        cancel_btn.setHidden(true);
+        bg.addSubview(&cancel_btn);
 
-        let pause_btn = icon_button(
-            Icon::Pause,
+        let pause_btn = button(
+            "Pause",
             &format!("Pause  {pause_hint}"),
             sel!(togglePause:),
             &target,
-            rect(w - 140., ctrl_y, 32., 32.),
+            rect(w - 192., ctrl_y, 84., 30.),
             mtm,
-            16.0,
         );
-        let restart_btn = icon_button(
-            Icon::ArrowRotateLeft,
-            "Discard and restart recording",
-            sel!(restart:),
-            &target,
-            rect(w - 188., ctrl_y, 32., 32.),
-            mtm,
-            16.0,
-        );
-        let cancel_btn = icon_button(
-            Icon::Trash,
-            "Discard recording",
-            sel!(cancel:),
-            &target,
-            rect(w - 224., ctrl_y, 32., 32.),
-            mtm,
-            16.0,
-        );
-        for b in [&pause_btn, &restart_btn, &cancel_btn] {
-            bg.addSubview(b);
-        }
+        bg.addSubview(&pause_btn);
 
         let tracker = Tracker::new(&settings.script, settings.wpm as f64, settings.auto_scroll);
         panel.orderFrontRegardless();
@@ -438,6 +470,12 @@ impl Prompter {
         let mut p = Prompter {
             panel,
             status_label,
+            options,
+            options_btn,
+            scroll: scroll_view,
+            prev,
+            next,
+            mic_available: true,
             place_btn,
             auto_btn,
             text_view,
@@ -446,6 +484,7 @@ impl Prompter {
             pause_btn,
             restart_btn,
             stop_btn,
+            cancel_btn,
             _target: target,
             display,
             placement,
@@ -461,6 +500,7 @@ impl Prompter {
             visible: true,
         };
         p.render_script(true);
+        p.update_status();
         p
     }
 
@@ -469,6 +509,7 @@ impl Prompter {
     }
 
     pub fn set_visible(&mut self, show: bool) {
+        self.close_options();
         self.visible = show;
         if show {
             self.panel.orderFrontRegardless();
@@ -496,21 +537,55 @@ impl Prompter {
         let frame = panel_rect(placement, full, vis, notch_top, size, custom_origin);
         self.panel
             .setFrame_display(rect(frame.x, frame.y, frame.w, frame.h), true);
-        self.place_btn.setTitle(&ns(placement.label()));
+        self.place_btn.setTitle(&ns(&move_label(placement)));
+        self.place_btn.setToolTip(Some(&ns(&move_label(placement))));
         self.render_script(true);
     }
 
     pub fn reset_script(&mut self) {
+        self.close_options();
         self.tracker.reset();
         self.render_script(true);
     }
 
     pub fn step_word(&mut self, delta: isize) {
         self.tracker.step_word(delta);
-        self.render_script(false);
+        self.render_script(true);
+        self.update_status();
+    }
+
+    pub fn toggle_options(&mut self) {
+        let open = self.options.isHidden();
+        self.options.setHidden(!open);
+        self.scroll.setHidden(open);
+        self.prev.setHidden(open);
+        self.next.setHidden(open);
+        self.options_btn
+            .setTitle(&ns(if open { "Done" } else { "Options" }));
+        self.last_speaking = None;
+        self.update_status();
+        self.options_btn.setToolTip(Some(&ns(if open {
+            "Return to script"
+        } else {
+            "Script and recording options"
+        })));
+    }
+
+    fn close_options(&mut self) {
+        if !self.options.isHidden() {
+            self.toggle_options();
+        }
+    }
+
+    pub fn set_mic_available(&mut self, available: bool) {
+        if available != self.mic_available {
+            self.mic_available = available;
+            self.last_speaking = None;
+        }
     }
 
     pub fn toggle_auto_scroll(&mut self) -> bool {
+        self.close_options();
         let next = !self.tracker.auto_scroll;
         self.tracker.set_auto_scroll(next);
         self.update_status();
@@ -519,7 +594,11 @@ impl Prompter {
 
     /// Feed live elapsed time, mic RMS, and recording status into the prompter.
     pub fn tick(&mut self, dt: f64, rms: f32, clock: &str, paused: bool, countdown: Option<u64>) {
-        let word_changed = self.tracker.update(dt, rms, paused || countdown.is_some());
+        let word_changed = self.tracker.update(
+            dt,
+            rms,
+            paused || countdown.is_some() || !self.options.isHidden(),
+        );
         if word_changed || self.last_word.is_none() {
             self.render_script(false);
         }
@@ -540,32 +619,23 @@ impl Prompter {
         self.last_word = Some(snap.word_index);
 
         let tip = if snap.auto_scroll {
-            "Switch to manual scrolling"
+            "Use manual scrolling"
         } else {
-            "Switch to voice-activated scrolling"
+            "Use voice scrolling"
         };
+        self.auto_btn.setTitle(&ns(tip));
         self.auto_btn.setToolTip(Some(&ns(tip)));
-        let icon = if snap.auto_scroll {
-            Icon::Waveform
+        self.prev.setEnabled(snap.word_index > 0);
+        self.next.setEnabled(snap.word_index + 1 < snap.total_words);
+        let label = if self.options.isHidden() {
+            cue(
+                &snap,
+                self.last_paused,
+                self.last_countdown.is_some(),
+                self.mic_available,
+            )
         } else {
-            Icon::Hand
-        };
-        if let Some(img) = appkit_icons::image(icon, tip, 16.0) {
-            self.auto_btn.setImage(Some(&img));
-        }
-        let label = if self.last_paused {
-            "Recording paused".to_string()
-        } else if snap.total_words == 0 {
-            "No script".to_string()
-        } else if !snap.auto_scroll {
-            format!("Manual · {} of {}", snap.word_index + 1, snap.total_words)
-        } else {
-            let state = if snap.speaking {
-                "Scrolling"
-            } else {
-                "Listening"
-            };
-            format!("{state} · {} left", format_duration(snap.remaining_secs))
+            "Teleprompter options".into()
         };
         self.status_label.setStringValue(&ns(&label));
     }
@@ -587,34 +657,36 @@ impl Prompter {
             return;
         };
         if let Some(n) = countdown {
+            self.last_speaking = None;
             self.timer.setStringValue(&ns(&format!("Starts in {n}")));
             dot.setBackgroundColor(Some(&cg(&NSColor::systemGrayColor())));
             pulse(&dot, false);
-            for b in [&self.pause_btn, &self.restart_btn, &self.stop_btn] {
-                b.setEnabled(false);
-            }
+            self.pause_btn.setHidden(true);
+            self.stop_btn.setHidden(true);
+            self.restart_btn.setEnabled(false);
+            self.cancel_btn.setHidden(false);
             return;
         }
-        self.timer.setStringValue(&ns(clock));
+        let state = if paused { "Paused" } else { "Recording" };
+        self.timer.setStringValue(&ns(&format!("{state}  {clock}")));
         if was_countdown {
-            for b in [&self.pause_btn, &self.restart_btn, &self.stop_btn] {
-                b.setEnabled(true);
-            }
+            self.pause_btn.setHidden(false);
+            self.stop_btn.setHidden(false);
+            self.restart_btn.setEnabled(true);
+            self.cancel_btn.setHidden(true);
         }
         if was_countdown || paused != was_paused {
             self.last_speaking = None;
-            let (color, icon, tip) = if paused {
-                (NSColor::systemOrangeColor(), Icon::Play, "Resume")
+            let (color, tip) = if paused {
+                (NSColor::systemOrangeColor(), "Resume")
             } else {
-                (NSColor::systemRedColor(), Icon::Pause, "Pause")
+                (NSColor::systemRedColor(), "Pause")
             };
             dot.setBackgroundColor(Some(&cg(&color)));
             pulse(&dot, !paused);
             self.pause_btn
                 .setToolTip(Some(&ns(&format!("{tip}  {}", self.pause_hint))));
-            if let Some(img) = appkit_icons::image(icon, tip, 16.0) {
-                self.pause_btn.setImage(Some(&img));
-            }
+            self.pause_btn.setTitle(&ns(tip));
         }
     }
 
@@ -708,6 +780,23 @@ impl Prompter {
 
 fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()
+}
+
+#[test]
+fn reading_cues_follow_the_recording_and_script() {
+    let mut s = Tracker::new("One two three", 120., true).snapshot();
+    assert_eq!(cue(&s, false, true, true), "Get ready");
+    assert_eq!(cue(&s, true, false, true), "Resume when ready");
+    assert!(cue(&s, false, false, true).starts_with("Speak to scroll"));
+    assert!(cue(&s, false, false, false).contains("Use the arrows"));
+    s.speaking = true;
+    assert!(cue(&s, false, false, true).starts_with("Scrolling"));
+    s.auto_scroll = false;
+    assert_eq!(cue(&s, false, false, false), "Manual · Word 1 of 3");
+    s.word_index = 2;
+    assert_eq!(cue(&s, false, false, false), "Last word");
+    let empty = Tracker::new("", 120., true).snapshot();
+    assert_eq!(cue(&empty, false, false, true), "No script");
 }
 
 impl Drop for Prompter {

@@ -64,6 +64,7 @@ pub enum Cmd {
     Restart,
     Cancel,
     TogglePrompter,
+    PrompterOptions,
     CyclePrompterPlacement,
     PrompterToggleAutoScroll,
     PrompterStepWord(isize),
@@ -789,6 +790,11 @@ impl App {
 
     fn handle(&mut self, el: &ActiveEventLoop, c: Cmd) {
         match c {
+            Cmd::PrompterOptions => {
+                if let Some(p) = &mut self.prompter {
+                    p.toggle_options();
+                }
+            }
             Cmd::TogglePrompter => {
                 if self.recording.is_none() {
                     return;
@@ -971,6 +977,7 @@ impl App {
         let rms = self.prompter_mic.as_ref().map_or(0.0, |m| m.take_rms());
         if let Some(p) = &mut self.prompter {
             let dt = self.prompter_tick.elapsed().as_secs_f64().min(0.25);
+            p.set_mic_available(self.prompter_mic.is_some());
             self.prompter_tick = Instant::now();
             p.tick(dt, rms, &clock, paused, countdown);
         }
