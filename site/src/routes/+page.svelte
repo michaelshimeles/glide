@@ -22,7 +22,7 @@
 	const url = `${origin}/`;
 	const image = `${origin}/og.jpg`;
 	const imageAlt =
-		'Glide’s app icon, the headline “Product videos, in one take.” and a Free for macOS button, beside a dashboard window that Glide framed on a teal and violet wallpaper, with Glide’s recording bar over it.';
+		'Glide’s app icon, the headline “Product videos, in one take.” and a Free for macOS button, beside a dashboard window framed by Glide, with Glide’s recording bar over it.';
 	const app = JSON.stringify({
 		'@context': 'https://schema.org',
 		'@type': 'SoftwareApplication',
@@ -68,7 +68,7 @@
 		},
 		{
 			title: 'Framed for you',
-			body: 'Generated wallpapers, gradients, a solid color or your own image, with padding, rounded corners and a shadow. Add a laptop, phone or tablet frame, and save the look as a preset.',
+			body: 'Gradients, a solid color or your own image, with padding, rounded corners and a shadow. Add a laptop, phone or tablet frame, and save the look as a preset.',
 			Visual: StyleCard
 		},
 		{

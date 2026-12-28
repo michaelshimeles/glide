@@ -132,7 +132,6 @@ pub struct Editor {
     /// Timeline pixels per second.
     pub px_per_sec: f32,
     pub status: Option<String>,
-    pub thumbs: Option<Vec<egui::TextureHandle>>,
     pub close_requested: bool,
     /// Background transcription (word count or error).
     pub transcribing: Option<std::thread::JoinHandle<Result<usize, String>>>,
@@ -208,7 +207,6 @@ impl Editor {
             export: ExportState::default(),
             px_per_sec,
             status: None,
-            thumbs: None,
             close_requested: false,
             transcribing: None,
             speech: Default::default(),

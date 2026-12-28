@@ -16,7 +16,7 @@
 <div class="card-visual app" {@attach clock.observe}>
 	<Fit width={506} height={304}>
 		<div class="canvas">
-			<Canvas width={340} height={250} wallpaper="lagoon" padding={9} resolution={[480, 320]} />
+			<Canvas width={340} height={250} gradient="forest" padding={9} />
 		</div>
 		<div class="sheet">
 			<ExportSheet

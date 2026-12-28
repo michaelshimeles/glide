@@ -41,7 +41,7 @@
 			<Canvas
 				width={466}
 				height={300}
-				wallpaper="graphite"
+				gradient="night"
 				padding={3.3}
 				zoom={1}
 				level={1.7}

@@ -9,19 +9,17 @@
 	import { clamp, lerp } from '#lib/ease.js';
 	import Cursor from './Cursor.svelte';
 	import Dashboard from './Dashboard.svelte';
-	import Wallpaper from './Wallpaper.svelte';
+	import { gradientCss, type GradientId } from './gradient.js';
 	import { SCREEN } from './screen.js';
-	import type { WallpaperId } from './wallpaper.js';
 
 	type Props = {
 		/** The box the output is fitted into, in pixels. */
 		width: number;
 		height: number;
-		wallpaper: WallpaperId;
-		/** Cross-fades from this wallpaper while `fade` goes from 0 to 1. */
-		from?: WallpaperId;
+		gradient: GradientId;
+		/** Cross-fades from this gradient while `fade` goes from 0 to 1. */
+		from?: GradientId;
 		fade?: number;
-		resolution?: [number, number];
 		/** Background padding in percent, as in the inspector. */
 		padding?: number;
 		/** Corner radius in pixels of a 1920-wide recording. */
@@ -46,10 +44,9 @@
 	let {
 		width,
 		height,
-		wallpaper,
+		gradient,
 		from,
 		fade = 1,
-		resolution = [960, 640],
 		padding = 9,
 		roundness = 20,
 		zoom = 0,
@@ -96,11 +93,9 @@
 <div class="canvas" style:width="{out.w * fit}px" style:height="{out.h * fit}px">
 	<div class="output" style:width="{out.w}px" style:height="{out.h}px" style:transform="scale({fit})">
 		{#if from && fade < 1}
-			<Wallpaper id={from} width={resolution[0]} height={resolution[1]} />
+			<div class="layer" style:background={gradientCss(from)}></div>
 		{/if}
-		<div class="layer" style:opacity={from ? fade : 1}>
-			<Wallpaper id={wallpaper} width={resolution[0]} height={resolution[1]} />
-		</div>
+		<div class="layer" style:opacity={from ? fade : 1} style:background={gradientCss(gradient)}></div>
 		<div class="camera" style:transform={camera} style:filter={blur > 0.3 ? `blur(${blur}px)` : null}>
 			<div class="window" style:border-radius="{roundness / 2}px">
 				<Dashboard {pressed} />

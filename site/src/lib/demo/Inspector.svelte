@@ -8,13 +8,13 @@
 	import Icon from '#lib/ui/Icon.svelte';
 	import Rail from './Rail.svelte';
 	import Slider from '#lib/ui/Slider.svelte';
-	import Swatches from '#lib/ui/Swatches.svelte';
-	import type { WallpaperId } from '#lib/ui/wallpaper.js';
+	import GradientSwatches from '#lib/ui/GradientSwatches.svelte';
+	import { GRADIENTS, type GradientId } from '#lib/ui/gradient.js';
 
 	type Props = {
 		tab: Tab;
 		smoothing: Smoothing;
-		wallpaper: WallpaperId;
+		gradient: GradientId;
 		padding: number;
 		roundness: number;
 		/** The control under the pointer's button, if any. */
@@ -22,7 +22,7 @@
 	};
 
 	/** The editor's inspector (`inspector.rs`) with the Canvas and Cursor tabs. */
-	let { tab, smoothing, wallpaper, padding, roundness, pressed = null }: Props = $props();
+	let { tab, smoothing, gradient, padding, roundness, pressed = null }: Props = $props();
 
 	const SMOOTHING = ['Smooth', 'Medium', 'Rapid', 'Off'];
 </script>
@@ -39,12 +39,18 @@
 
 	{#if tab === 'background'}
 		<section>
-			<h5>Background · Wallpaper</h5>
-			<Segmented items={['Gradient', 'Color', 'Image']} selected={-1} stretch />
-			<div class="swatches">
-				<Swatches width={49} height={31} selected={wallpaper} pressed={pressed?.startsWith('wp:') ? (pressed.slice(3) as WallpaperId) : null} />
+			<h5>Background</h5>
+			<Segmented items={['Gradient', 'Color', 'Image']} selected={0} stretch />
+			<GradientSwatches selected={gradient} pressed={pressed?.startsWith('gradient:') ? (pressed.slice(9) as GradientId) : null} />
+			<Slider label="Angle" value={GRADIENTS[gradient].angle / 360} text="{GRADIENTS[gradient].angle}°" />
+			<div class="row">
+				<span>From</span>
+				<span class="color" style:background={GRADIENTS[gradient].from}></span>
 			</div>
-			<Slider label="Blur" value={0} text="0 px" />
+			<div class="row">
+				<span>To</span>
+				<span class="color" style:background={GRADIENTS[gradient].to}></span>
+			</div>
 		</section>
 		<section>
 			<h5>Frame</h5>
@@ -192,6 +198,13 @@
 	.switch.on span {
 		left: 16px;
 		background: var(--on-accent);
+	}
+
+	.color {
+		width: 172px;
+		height: 30px;
+		border-radius: 6px;
+		box-shadow: inset 0 0 0 0.5px var(--control-edge);
 	}
 
 	.combo {

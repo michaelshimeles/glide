@@ -8,7 +8,6 @@ use super::widgets::{self, caption, divided_section, percent, row, section, slid
 use crate::engine::geom::v2;
 use crate::engine::spring::SpringConfig;
 use crate::project::model::*;
-use crate::render::art::WALLPAPERS;
 
 const GRADIENTS: [(&str, [u8; 3], [u8; 3], f64); 6] = [
     ("Dusk", [255, 120, 80], [130, 70, 220], 135.0),
@@ -148,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn wallpaper_is_context_not_a_menu_option() {
+    fn legacy_wallpaper_is_context_not_a_picker() {
         let wallpaper = Background::Wallpaper { id: "aurora".into() };
         assert_eq!(background_title(&wallpaper), "Background · Wallpaper");
         assert!(BACKGROUND_OPTIONS.iter().all(|(kind, _)| *kind != K::Wall));
@@ -157,7 +156,7 @@ mod tests {
     }
 
     #[test]
-    fn wallpaper_changes_only_on_explicit_choice_and_undo_restores() {
+    fn legacy_wallpaper_has_no_thumbnails_and_changes_only_on_explicit_choice() {
         let dir = std::env::temp_dir().join(format!("glide-wallpaper-option-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -165,10 +164,23 @@ mod tests {
         crate::synth::write_package(&path, 1.0, 1280, 800).unwrap();
         let gpu = crate::render::Gpu::headless().unwrap();
         let mut ed = Editor::open(&path, gpu).unwrap();
+        ed.project.style.background = Background::Wallpaper { id: "aurora".into() };
         let ctx = Context::default();
         theme::apply(&ctx);
         let output = render_background(&ctx, &mut ed, vec![]);
         assert!(matches!(&ed.project.style.background, Background::Wallpaper { .. }));
+        fn thumbnail(shape: &egui::Shape) -> bool {
+            match shape {
+                egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => {
+                    let points = mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>();
+                    let rect = egui::Rect::from_points(&points);
+                    rect.width() > 20.0 && rect.height() > 20.0
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().any(thumbnail),
+                _ => false,
+            }
+        }
+        assert!(!output.shapes.iter().any(|shape| thumbnail(&shape.shape)), "legacy wallpaper picker is still visible");
         let pos = output
             .shapes
             .iter()
@@ -243,7 +255,7 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
         if widgets::choice(ui, &mut k, &BACKGROUND_OPTIONS) {
             s.background = match k {
                 K::Wall => s.background.clone(),
-                K::Grad => Background::Gradient { angle: 135.0, stops: vec![(Color::rgb(255, 120, 80), 0.0), (Color::rgb(130, 70, 220), 1.0)] },
+                K::Grad => Background::default(),
                 K::Col => Background::Color { color: Color::rgb(52, 120, 246) },
                 // Ask for the image straight away; cancelling keeps the old background.
                 K::Img => choose_image(ed).map_or_else(|| s.background.clone(), |path| Background::Image { path }),
@@ -251,31 +263,9 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
         }
         widgets::gap(ui, theme::ROW_GAP);
         match &mut s.background {
-            Background::Wallpaper { id } => {
-                let thumbs = ed.thumbs.get_or_insert_with(|| {
-                    WALLPAPERS
-                        .iter()
-                        .map(|w| {
-                            let img = crate::render::art::wallpaper(w.0, 96, 60);
-                            let ci = egui::ColorImage::from_rgba_unmultiplied([96, 60], &img.rgba);
-                            ui.ctx().load_texture(format!("wall-{}", w.0), ci, egui::TextureOptions::LINEAR)
-                        })
-                        .collect()
-                });
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(theme::ROW_GAP, theme::ROW_GAP);
-                    let width = ((ui.available_width() - 4.0 * ui.spacing().item_spacing.x) / 5.0).floor();
-                    for (i, w) in WALLPAPERS.iter().enumerate() {
-                        let tex = thumbs[i].id();
-                        let clicked = swatch(ui, vec2(width, width * 0.625), *id == w.0, |p, r| {
-                            p.image(tex, r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-                        });
-                        if clicked {
-                            *id = w.0.into();
-                        }
-                    }
-                });
-            }
+            // Legacy wallpaper projects keep rendering their saved background.
+            // There is intentionally no picker for replacing one wallpaper with another.
+            Background::Wallpaper { .. } => {}
             Background::Gradient { angle, stops } => {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(theme::ROW_GAP, theme::ROW_GAP);

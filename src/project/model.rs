@@ -52,7 +52,7 @@ impl<'de> Deserialize<'de> for Color {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Background {
-    /// One of the built-in generated wallpapers.
+    /// Legacy built-in artwork, retained so existing projects render unchanged.
     Wallpaper { id: String },
     Gradient { angle: f64, stops: Vec<(Color, f64)> },
     Color { color: Color },
@@ -61,7 +61,10 @@ pub enum Background {
 
 impl Default for Background {
     fn default() -> Self {
-        Background::Wallpaper { id: "aurora".into() }
+        Background::Gradient {
+            angle: 135.0,
+            stops: vec![(Color::rgb(255, 120, 80), 0.0), (Color::rgb(130, 70, 220), 1.0)],
+        }
     }
 }
 
@@ -904,6 +907,26 @@ mod tests {
         let c = Color([1, 0xab, 0xff, 0x80]);
         assert_eq!(Color::parse(&c.hex()), Some(c));
         assert_eq!(Color::parse("#ffffff"), Some(Color::WHITE));
+    }
+
+    #[test]
+    fn new_projects_start_with_the_dusk_gradient() {
+        assert_eq!(
+            Background::default(),
+            Background::Gradient {
+                angle: 135.0,
+                stops: vec![(Color::rgb(255, 120, 80), 0.0), (Color::rgb(130, 70, 220), 1.0)],
+            }
+        );
+    }
+
+    #[test]
+    fn legacy_wallpaper_json_is_not_migrated() {
+        let p: Project = serde_json::from_str(
+            r#"{"name":"Legacy","style":{"background":{"type":"wallpaper","id":"aurora"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(p.style.background, Background::Wallpaper { id: "aurora".into() });
     }
 
     #[test]

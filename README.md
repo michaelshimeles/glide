@@ -111,10 +111,12 @@ separate voice-over, only the narration gets shorter.
   spring physics and motion blur; manual and follow-mouse zooms.
 - **Cursor** re-rendered at high resolution with smoothing, tilt, press
   feedback, idle hiding, click circles/ripples and optional click sounds.
-- **Styling**: generated wallpapers, gradients, colours, your own image or
-  current desktop picture, background blur; padding, roundness, shadow,
-  inset, crop, aspect ratios; laptop/phone/tablet device frames; style
-  presets. Every change shows on the canvas immediately and in the export.
+- **Styling**: gradients (Dusk by default), colours, your own image or
+  current desktop picture, image blur; padding, roundness, shadow, inset,
+  crop, aspect ratios; laptop/phone/tablet device frames; style presets.
+  Legacy generated wallpapers still render in existing projects, without a
+  wallpaper picker. Every change shows on the canvas immediately and in the
+  export.
 - **One window**: Choose a source in the sidebar, then check audio levels,
   set the countdown and start recording below the preview. When you stop,
   the recording opens in the editor. Click the window title to open a recent recording.

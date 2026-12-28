@@ -1,7 +1,7 @@
 import { easeInOut, lerp, span } from '#lib/ease.js';
 import { Recording } from '#lib/ui/recording.js';
 import { button, type Point } from '#lib/ui/screen.js';
-import { WALLPAPER_IDS, type WallpaperId } from '#lib/ui/wallpaper.js';
+import { GRADIENT_IDS, type GradientId } from '#lib/ui/gradient.js';
 import type { Sound } from './sound.js';
 
 /** The scene is laid out at this size and scaled to fit. */
@@ -34,16 +34,16 @@ export const TARGETS = {
 	background: { x: 974, y: 70 },
 	smooth: { x: 1059.8, y: 261 },
 	off: { x: 1272.1, y: 261 },
-	swatches: { x: 1044.5, y: 137.5, step: 57 },
-	padding: { x: 1204, y: 377 },
-	roundness: { x: 1204, y: 415 },
+	gradients: { x: 1037, y: 139, step: 42 },
+	padding: { x: 1204, y: 417 },
+	roundness: { x: 1204, y: 455 },
 	export: { x: 1262, y: 19.5 },
 	go: { x: 786, y: 589 }
 };
 
-const swatch = (id: WallpaperId): Point => {
-	const i = WALLPAPER_IDS.indexOf(id);
-	return { x: TARGETS.swatches.x + (i % 5) * TARGETS.swatches.step, y: TARGETS.swatches.y + Math.floor(i / 5) * 39 };
+const gradientTarget = (id: GradientId): Point => {
+	const i = GRADIENT_IDS.indexOf(id);
+	return { x: TARGETS.gradients.x + i * TARGETS.gradients.step, y: TARGETS.gradients.y };
 };
 /** A slider knob's centre for `value` out of `max`: 96 pt track, 15 pt end inset and a 16×12 capsule. */
 const knob = (at: Point, value: number, max: number): Point => ({ x: at.x + 15 + (value / max) * 66, y: at.y });
@@ -90,7 +90,7 @@ export const T = {
 	off: 13_400,
 	smooth: 14_900,
 	background: 17_400,
-	swatches: [18_050, 18_550, 19_050] as const,
+	gradients: [18_050, 18_550, 19_050] as const,
 	padding: [19_700, 19_750, 20_300],
 	roundness: [20_850, 20_900, 21_400],
 	export: 22_500,
@@ -124,11 +124,11 @@ export const playing = (t: number) =>
 	(t > T.off + 150 && t < T.off + 1050) ||
 	(t > T.smooth + 150 && t < T.smooth + 150 + REC.duration - 1150);
 
-export function wallpaper(t: number): { id: WallpaperId; from?: WallpaperId; fade: number } {
-	const order: WallpaperId[] = ['aurora', 'ocean', 'grape', 'lagoon'];
-	const i = T.swatches.filter((s) => t >= s).length;
-	if (i === 0) return { id: 'aurora', fade: 1 };
-	return { id: order[i], from: order[i - 1], fade: span(t, T.swatches[i - 1], T.swatches[i - 1] + 320) };
+export function gradient(t: number): { id: GradientId; from?: GradientId; fade: number } {
+	const order: GradientId[] = ['dusk', 'ocean', 'candy', 'forest'];
+	const i = T.gradients.filter((s) => t >= s).length;
+	if (i === 0) return { id: 'dusk', fade: 1 };
+	return { id: order[i], from: order[i - 1], fade: span(t, T.gradients[i - 1], T.gradients[i - 1] + 320) };
 }
 
 export const padding = (t: number) => lerp(9, 14, easeInOut(span(t, T.padding[1], T.padding[2])));
@@ -147,9 +147,9 @@ const AFTER: Glide[] = [
 	{ start: 12_950, end: 13_300, to: fromApp(TARGETS.off) },
 	{ start: 14_450, end: 14_800, to: fromApp(TARGETS.smooth) },
 	{ start: 16_950, end: 17_300, to: fromApp(TARGETS.background) },
-	{ start: 17_600, end: 17_950, to: fromApp(swatch('ocean')) },
-	{ start: 18_200, end: 18_450, to: fromApp(swatch('grape')) },
-	{ start: 18_700, end: 18_950, to: fromApp(swatch('lagoon')) },
+	{ start: 17_600, end: 17_950, to: fromApp(gradientTarget('ocean')) },
+	{ start: 18_200, end: 18_450, to: fromApp(gradientTarget('candy')) },
+	{ start: 18_700, end: 18_950, to: fromApp(gradientTarget('forest')) },
 	{ start: 19_250, end: 19_650, to: fromApp(knob(TARGETS.padding, 9, 40)) },
 	{ start: T.padding[1], end: T.padding[2], to: fromApp(knob(TARGETS.padding, 14, 40)), drag: true },
 	{ start: 20_400, end: 20_800, to: fromApp(knob(TARGETS.roundness, 20, 60)) },
@@ -194,9 +194,9 @@ export const CLICKS: { t: number; target: string }[] = [
 	{ t: T.off, target: 'off' },
 	{ t: T.smooth, target: 'smooth' },
 	{ t: T.background, target: 'background' },
-	{ t: T.swatches[0], target: 'wp:ocean' },
-	{ t: T.swatches[1], target: 'wp:grape' },
-	{ t: T.swatches[2], target: 'wp:lagoon' },
+	{ t: T.gradients[0], target: 'gradient:ocean' },
+	{ t: T.gradients[1], target: 'gradient:candy' },
+	{ t: T.gradients[2], target: 'gradient:forest' },
 	{ t: T.export, target: 'export' },
 	{ t: T.go, target: 'go' }
 ];
@@ -229,7 +229,7 @@ export const CAPTIONS = [
 	caption('Click around like you normally would.', 4300, 5900),
 	caption('It zooms in on what you click.', 8700, 9500),
 	caption('Shaky moves come out smooth.', 13_500, 15_300),
-	caption('Pick a background and frame the shot.', 17_500, 19_500),
+	caption('Pick a gradient and frame the shot.', 17_500, 19_500),
 	caption('Then export, faster than real time.', 23_300, 24_700)
 ];
 

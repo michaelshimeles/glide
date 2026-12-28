@@ -4,7 +4,7 @@
 	import Icon from '#lib/ui/Icon.svelte';
 	import Timeline from '#lib/ui/Timeline.svelte';
 	import TrafficLights from '#lib/ui/TrafficLights.svelte';
-	import type { WallpaperId } from '#lib/ui/wallpaper.js';
+	import type { GradientId } from '#lib/ui/gradient.js';
 	import Inspector, { type Smoothing, type Tab } from './Inspector.svelte';
 	import { EDITOR, REC, pressedButton } from './script.js';
 
@@ -13,7 +13,7 @@
 		playing: boolean;
 		tab: Tab;
 		smoothing: Smoothing;
-		wallpaper: { id: WallpaperId; from?: WallpaperId; fade: number };
+		gradient: { id: GradientId; from?: GradientId; fade: number };
 		padding: number;
 		roundness: number;
 		/** How far each automatic zoom has popped onto the timeline. */
@@ -23,7 +23,7 @@
 	};
 
 	/** Glide's editor (`editor.rs`) playing back the recording from the first chapter. */
-	let { r, playing, tab, smoothing, wallpaper, padding, roundness, zooms, pressed, sheet }: Props = $props();
+	let { r, playing, tab, smoothing, gradient, padding, roundness, zooms, pressed, sheet }: Props = $props();
 
 	let raw = $derived(smoothing === 'Off');
 	let camera = $derived(REC.camera(r));
@@ -59,9 +59,9 @@
 		<Canvas
 			width={EDITOR.canvas.w}
 			height={EDITOR.canvas.h}
-			wallpaper={wallpaper.id}
-			from={wallpaper.from}
-			fade={wallpaper.fade}
+			gradient={gradient.id}
+			from={gradient.from}
+			fade={gradient.fade}
 			{padding}
 			{roundness}
 			zoom={camera.zoom}
@@ -77,7 +77,7 @@
 		/>
 	</div>
 
-	<Inspector {tab} {smoothing} wallpaper={wallpaper.id} {padding} {roundness} {pressed} />
+	<Inspector {tab} {smoothing} gradient={gradient.id} {padding} {roundness} {pressed} />
 
 	<div class="timeline">
 		<Timeline

@@ -19,7 +19,7 @@
 		pressed,
 		pressedButton,
 		roundness,
-		wallpaper
+		gradient
 	} from './script.js';
 
 	let { t }: { t: number } = $props();
@@ -38,7 +38,7 @@
 </script>
 
 <div class="scene">
-	<div class="wallpaper"></div>
+	<div class="backdrop"></div>
 
 	<div class="desk" style:left="{DESK.x}px" style:top="{DESK.y}px" style:transform="scale({DESK.scale})">
 		<Dashboard pressed={recording ? pressedButton(t - T.rec) : null} />
@@ -69,7 +69,7 @@
 				playing={playing(t)}
 				tab={t >= T.cursor && t < T.background ? 'cursor' : 'background'}
 				smoothing={t >= T.off && t < T.smooth ? 'Off' : 'Smooth'}
-				wallpaper={wallpaper(t)}
+				gradient={gradient(t)}
 				padding={padding(t)}
 				roundness={roundness(t)}
 				zooms={[easeOutBack(span(t, T.pops[0], T.pops[0] + 320)), easeOutBack(span(t, T.pops[1], T.pops[1] + 320))]}
@@ -134,7 +134,7 @@
 		user-select: none;
 	}
 
-	.wallpaper {
+	.backdrop {
 		position: absolute;
 		inset: 0;
 		background-color: #0b0d18;
