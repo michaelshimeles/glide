@@ -31,7 +31,8 @@
 <div class="start">
 	<div class="toolbar">
 		<TrafficLights />
-		<span class="title">New recording <svg viewBox="0 0 8 5"><path d="M.8.8 4 4 7.2.8" /></svg></span>
+		<span class="title">New recording</span>
+		<span class="recordings">Recordings <svg viewBox="0 0 8 5"><path d="M.8.8 4 4 7.2.8" /></svg></span>
 		<svg class="settings" viewBox="0 0 20 20" aria-hidden="true">
 			<circle cx="10" cy="10" r="2.5" />
 			<circle cx="10" cy="10" r="6.5" />
@@ -93,8 +94,6 @@
 			{@render toggle('Hide desktop icons', false)}
 			{@render toggle('Hide Dock', false)}
 		{/if}
-		<h4>Recent recordings</h4>
-		<div class="row"><span class="button">Open recording…</span><span class="button">Show in Finder</span></div>
 	</aside>
 
 	<div class="controls">
@@ -138,15 +137,20 @@
 	}
 
 	.title {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		padding: 3px 8px;
-		border-radius: 6px;
 		font-weight: 600;
 	}
 
-	.title svg {
+	.recordings {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		height: 30px;
+		margin-left: auto;
+		padding: 0 9px;
+		border-radius: 6px;
+	}
+
+	.recordings svg {
 		width: 8px;
 		height: 5px;
 		fill: none;
@@ -162,7 +166,6 @@
 	}
 
 	.settings {
-		margin-left: auto;
 		width: 30px;
 		height: 18px;
 	}

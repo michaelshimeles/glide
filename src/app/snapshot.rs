@@ -27,7 +27,7 @@ pub struct Shot<'a> {
     pub size: (f32, f32),
     /// Home: show the Window source with the first window chosen.
     pub window: bool,
-    /// Draw the recent-recordings popover under the title.
+    /// Draw the recordings menu under its toolbar button.
     pub recents: bool,
     /// Start view: show a live preview, of the main display ("display") or
     /// of Glide's synthetic demo screen ("synthetic").
@@ -181,14 +181,20 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
                     home::start_view(ui, &mut settings, &mut devices, &projects, &mut thumbs, None, &live, &mut script);
                 }
             }
-            // The popover itself (a menu only opens from a click).
+            // The recordings menu (a menu only opens from a click), under its
+            // toolbar button: left of Settings, with Export added in the editor.
             if shot.recents {
                 let current = editor.as_ref().map(|e| e.package.root.clone());
-                egui::Area::new(egui::Id::new("recents-preview")).fixed_pos(egui::pos2(130.0, 50.0)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        home::recents(ui, &projects, &mut thumbs, current.as_deref(), &settings.dir());
+                let export = if editor.is_some() { 76.0 + theme::ROW_GAP } else { 0.0 };
+                let right = w - f32::from(theme::PANEL_INSET) - theme::CONTROL_H - theme::ROW_GAP - export;
+                egui::Area::new(egui::Id::new("recents-preview")).order(egui::Order::Foreground)
+                    .pivot(egui::Align2::RIGHT_TOP)
+                    .fixed_pos(egui::pos2(right, theme::TOOLBAR_H + 4.0))
+                    .show(ui.ctx(), |ui| {
+                        egui::Frame::popup(ui.style()).show(ui, |ui| {
+                            home::recents(ui, &projects, &mut thumbs, current.as_deref(), &settings.dir());
+                        });
                     });
-                });
             }
             if key_dialog.is_some() {
                 super::key_settings::show(ui, &mut key_dialog, true);

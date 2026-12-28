@@ -867,53 +867,115 @@ fn source_name(k: SourceKind) -> &'static str {
     }
 }
 
+/// Content width of the recordings menu.
+const RECENTS_W: f32 = 352.0;
+
 /// Recent recordings, newest first, with small thumbnails; plus Open… and
-/// the projects folder. Used as the popover off the window title.
+/// Show in Finder for the recordings folder. Opened from the toolbar's
+/// recordings menu in both recording setup and the editor.
 pub fn recents(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, current: Option<&Path>, dir: &Path) -> Action {
-    const WIDTH: f32 = 340.0;
+    const WIDTH: f32 = RECENTS_W;
+    /// Six rows before scrolling; the menu stays usable in a compact window.
+    const LIST_MAX_H: f32 = 322.0;
+    let p = pal(ui);
+    let mut action = Action::None;
     ui.set_width(WIDTH);
-    ui.label(RichText::new("Recent recordings").font(theme::semibold(12.0)).color(pal(ui).secondary));
-    let action = recent_list(ui, projects, thumbs, current, WIDTH, 10);
-    ui.separator();
-    if ui.button("Open…").clicked()
-        && let Some(f) = rfd::FileDialog::new().set_directory(dir).pick_folder()
-    {
-        return Action::Open(f);
+    // Header row at the menu's own width, whatever space the host popup allows.
+    let (row, _) = ui.allocate_exact_size(vec2(WIDTH, 18.0), Sense::hover());
+    let heading = ui.painter().layout_no_wrap("Recent recordings".into(), theme::semibold(theme::CAPTION), p.secondary);
+    ui.painter().galley(egui::pos2(row.left(), row.center().y - heading.size().y / 2.0), heading, p.secondary);
+    if !projects.is_empty() {
+        // A quiet tally so a long library reads as "there is more below".
+        let count_text = format!("{} {}", projects.len(), if projects.len() == 1 { "recording" } else { "recordings" });
+        let count = ui.painter().layout_no_wrap(count_text, egui::FontId::proportional(theme::CAPTION), p.secondary);
+        ui.painter().galley(egui::pos2(row.right() - count.size().x, row.center().y - count.size().y / 2.0), count, p.secondary);
     }
-    if ui.button("Show projects folder").clicked() {
-        super::macos::open_folder(dir);
+    if projects.is_empty() {
+        recordings_empty(ui);
+    } else {
+        egui::ScrollArea::vertical().id_salt("recordings-list").max_height(LIST_MAX_H).auto_shrink([false, true]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            action = recent_list(ui, projects, thumbs, current, WIDTH);
+        });
     }
+    widgets::panel_divider(ui);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
+        let width = (WIDTH - theme::ROW_GAP) / 2.0;
+        if ui.add_sized([width, theme::CONTROL_H], egui::Button::new("Open…")).on_hover_text("Open a recording from disk").clicked()
+            && let Some(f) = rfd::FileDialog::new().set_directory(dir).pick_folder()
+        {
+            action = Action::Open(f);
+        }
+        if ui.add_sized([width, theme::CONTROL_H], egui::Button::new("Show in Finder")).on_hover_text("Show the recordings folder").clicked() {
+            super::macos::open_folder(dir);
+        }
+    });
     action
 }
 
+/// Empty state for the recordings menu: what is missing and what fills it.
+fn recordings_empty(ui: &mut Ui) {
+    let p = pal(ui);
+    ui.allocate_ui_with_layout(vec2(RECENTS_W, 140.0), egui::Layout::top_down(egui::Align::Center), |ui| {
+        ui.add_space(14.0);
+        let (rect, _) = ui.allocate_exact_size(vec2(46.0, 34.0), Sense::hover());
+        ui.painter().rect_filled(rect, CornerRadius::same(8), p.control);
+        ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, p.control_border), egui::StrokeKind::Inside);
+        let c = rect.center();
+        ui.painter().add(egui::Shape::convex_polygon(vec![c + vec2(-3.5, -5.0), c + vec2(5.5, 0.0), c + vec2(-3.5, 5.0)], p.secondary, Stroke::NONE));
+        ui.add_space(10.0);
+        ui.label(RichText::new("No recordings yet").font(theme::semibold(theme::BODY)).color(p.text));
+        ui.add_space(2.0);
+        caption(ui, "Record your screen and it will show up here.");
+    });
+}
+
 /// Rows of recent recordings with thumbnails, newest first.
-fn recent_list(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, current: Option<&Path>, width: f32, max: usize) -> Action {
+fn recent_list(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, current: Option<&Path>, width: f32) -> Action {
     let mut action = Action::None;
     let p = pal(ui);
-    if projects.is_empty() {
-        caption(ui, "Nothing recorded yet.");
-    }
-    for e in projects.iter().take(max) {
+    for e in projects {
         let open = current == Some(e.path.as_path());
-        let (rect, resp) = ui.allocate_exact_size(vec2(width, 46.0), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(vec2(width, 52.0), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &e.name));
+        if resp.has_focus() {
+            ui.painter().rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.5, p.accent_line), egui::StrokeKind::Inside);
+        }
         if resp.hovered() || open {
-            ui.painter().rect_filled(rect, CornerRadius::same(6), if open { p.pressed } else { p.hover });
+            ui.painter().rect_filled(rect, CornerRadius::same(7), if open { p.pressed } else { p.hover });
         }
-        let thumb = egui::Rect::from_min_size(rect.min + vec2(4.0, 5.0), vec2(58.0, 36.0));
-        ui.painter().rect_filled(thumb, CornerRadius::same(4), p.control);
+        let thumb = egui::Rect::from_min_size(rect.min + vec2(8.0, 6.0), vec2(64.0, 40.0));
+        ui.painter().rect_filled(thumb, CornerRadius::same(5), p.control);
         if let Some(tex) = thumbs.get(ui.ctx(), &e.path) {
-            ui.painter().image(tex, thumb, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+            egui::Image::new((tex, thumb.size())).corner_radius(5).paint_at(ui, thumb);
         }
-        let x = thumb.right() + 10.0;
-        let text = ui.painter().with_clip_rect(rect.shrink(2.0));
-        text.text(egui::pos2(x, rect.top() + 7.0), egui::Align2::LEFT_TOP, &e.name, theme::semibold(12.5), p.text);
-        text.text(
-            egui::pos2(x, rect.top() + 25.0),
-            egui::Align2::LEFT_TOP,
+        let x = thumb.right() + 12.0;
+        let right = rect.right() - 10.0;
+        let badge_w = 34.0;
+        if open {
+            let font = egui::FontId::proportional(theme::SECONDARY);
+            let badge = ui.painter().layout_no_wrap("Open".into(), font, p.accent_text);
+            ui.painter().galley(egui::pos2(right - badge.size().x, rect.center().y - badge.size().y / 2.0), badge, p.accent_text);
+        }
+        let text_w = (right - x - if open { badge_w } else { 0.0 }).max(40.0);
+        let mut name_job = egui::text::LayoutJob::simple_singleline(e.name.clone(), theme::semibold(theme::BODY), p.text);
+        name_job.wrap.max_width = text_w;
+        name_job.wrap.max_rows = 1;
+        name_job.wrap.break_anywhere = true;
+        let name = ui.painter().layout_job(name_job);
+        let elided = name.elided;
+        let name_h = name.size().y;
+        let meta = ui.painter().layout_no_wrap(
             format!("{}  ·  {}", widgets::fmt_time(e.duration_ms), ago(e.modified)),
-            egui::FontId::proportional(11.0),
+            egui::FontId::proportional(theme::SECONDARY),
             p.secondary,
         );
+        let gap = 2.0;
+        let top = rect.center().y - (name_h + gap + meta.size().y) / 2.0;
+        ui.painter().galley(egui::pos2(x, top), name, p.text);
+        ui.painter().galley(egui::pos2(x, top + name_h + gap), meta, p.secondary);
+        let resp = if elided { resp.on_hover_text(&e.name) } else { resp };
         if resp.clicked() && !open {
             action = Action::Open(e.path.clone());
         }
@@ -957,31 +1019,40 @@ impl Chrome<'_> {
         }
     }
 
-    /// Back, then the title, which opens recent recordings.
+    /// Back, when a recording is open, then the plain window title. Recent
+    /// recordings live in the persistent toolbar menu instead.
     pub fn title_left(&mut self, ui: &mut Ui, title: &str, open: Option<&Path>) {
         if open.is_some() && widgets::icon_button(ui, widgets::Icon::Back, true).on_hover_text("Back to recording setup").clicked() {
             self.set(Action::Back);
         }
+        // Reserve room for the editing controls after the title and the global
+        // controls on the right at the minimum window width.
+        let reserve = 690.0;
+        let mut job = egui::text::LayoutJob::simple_singleline(title.to_owned(), theme::semibold(theme::BODY), pal(ui).text);
+        job.wrap.max_width = (ui.available_width() - reserve).clamp(120.0, 360.0);
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
+        let galley = ui.fonts_mut(|f| f.layout_job(job));
+        let elided = galley.elided;
+        let response = ui.add(egui::Label::new(galley).selectable(false));
+        if elided {
+            response.on_hover_text(title);
+        }
+    }
+
+    /// Persistent recordings menu, immediately left of Settings in every
+    /// toolbar, so the library stays reachable from recording setup and the
+    /// editor alike.
+    pub fn recordings_menu(&mut self, ui: &mut Ui, open: Option<&Path>) {
         let dir = self.settings.dir();
         let mut a = Action::None;
-        let font = theme::semibold(theme::BODY);
-        let text = if open.is_some() {
-            // Reserve room for editing and recording controls at the minimum window width.
-            let mut job = egui::text::LayoutJob::simple_singleline(title.to_owned(), font, pal(ui).text);
-            job.wrap.max_width = (ui.available_width() - 640.0).clamp(120.0, 360.0);
-            job.wrap.max_rows = 1;
-            job.wrap.break_anywhere = true;
-            let galley = ui.fonts_mut(|f| f.layout_job(job));
-            egui::Button::new((galley, "    ")).frame_when_inactive(false).min_size(vec2(0., theme::CONTROL_H))
-        } else {
-            egui::Button::new(RichText::new(format!("{title}      ")).font(font))
-                .frame_when_inactive(false).min_size(vec2(0., theme::CONTROL_H))
-        };
+        let text = egui::Button::new("Recordings    ").frame_when_inactive(false).min_size(vec2(0., theme::CONTROL_H));
         let (r, _) = egui::containers::menu::MenuButton::from_button(text).ui(ui, |ui| {
             a = recents(ui, self.projects, self.thumbs, open, &dir);
         });
         chevron(ui, &r);
-        r.on_hover_text(if open.is_some() { format!("{title}\nRecent recordings") } else { "Recent recordings".into() });
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Recordings"));
+        r.on_hover_text("Open a recent recording or show the recordings folder");
         self.set(a);
     }
 
@@ -1242,8 +1313,9 @@ fn camera_bubble(ui: &mut Ui, style: &mut crate::project::model::CameraStyle, fr
 
 /// The window with no recording open, laid out like Rec: the selected
 /// source live, filling the canvas (with the camera in a bubble), recording
-/// setup and recent recordings in a sidebar on the right, and a bar along the
-/// bottom with audio levels, countdown and the next recording action.
+/// setup in a sidebar on the right, and a bar along the bottom with audio
+/// levels, countdown and the next recording action. Recent recordings open
+/// from the persistent toolbar menu.
 pub fn start_view(
     ui: &mut Ui,
     s: &mut Settings,
@@ -1265,6 +1337,8 @@ pub fn start_view(
                 chrome.title_left(ui, "New recording", None);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     super::key_settings::request_on_click(widgets::icon_button(ui, widgets::Icon::Settings, true));
+                    ui.add_space(theme::ROW_GAP);
+                    chrome.recordings_menu(ui, None);
                 });
             });
         });
@@ -1284,25 +1358,6 @@ pub fn start_view(
                 }
                 let a = record_settings(ui, chrome.settings, chrome.devices, permission_note);
                 chrome.set(a);
-                widgets::panel_divider(ui);
-                heading_text(ui, "Recent recordings");
-                let dir = chrome.settings.dir();
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
-                    let size = vec2((width - theme::ROW_GAP) / 2.0, theme::CONTROL_H);
-                    if ui.add_sized(size, egui::Button::new("Open recording…")).clicked()
-                        && let Some(f) = rfd::FileDialog::new().set_directory(&dir).pick_folder()
-                    {
-                        chrome.set(Action::Open(f));
-                    }
-                    if ui.add_sized(size, egui::Button::new("Show in Finder")).on_hover_text("Show the recordings folder").clicked() {
-                        super::macos::open_folder(&dir);
-                    }
-                });
-                ui.add_space(4.0);
-                let a = recent_list(ui, chrome.projects, chrome.thumbs, None, width, 12);
-                chrome.set(a);
-                ui.add_space(8.0);
             });
         });
 
@@ -1459,14 +1514,103 @@ mod tests {
                 ui.add_space(220.);
                 let left = ui.cursor().left();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // Export, Settings and divider.
-                    ui.add_space(150.);
+                    // Export, Settings, Recordings, divider and the record controls.
+                    let _ = widgets::primary_sized(ui, "Export", vec2(76., theme::CONTROL_H));
+                    ui.add_space(theme::ROW_GAP);
+                    let _ = widgets::icon_button(ui, widgets::Icon::Settings, true);
+                    ui.add_space(theme::ROW_GAP);
+                    chrome.recordings_menu(ui, Some(Path::new("test.glide")));
+                    let (rect, _) = ui.allocate_exact_size(vec2(24., 18.), Sense::hover());
+                    ui.painter().vline(rect.center().x, rect.y_range(), Stroke::new(1., pal(ui).separator));
                     chrome.record_controls(ui);
                     assert!(ui.cursor().right() >= left, "controls overlap: {} < {left}", ui.cursor().right());
                     assert!(ui.min_rect().height() <= theme::TOOLBAR_H);
                 });
             });
         });
+    }
+
+    /// Rendered text, its position and size, whether it was elided and its
+    /// last rendered glyph.
+    fn text_shapes(output: &egui::FullOutput) -> Vec<(String, egui::Pos2, egui::Vec2, bool, Option<char>)> {
+        output.shapes.iter().filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => {
+                let last = t.galley.rows.last().and_then(|r| r.row.glyphs.last()).map(|g| g.chr);
+                Some((t.galley.text().to_owned(), t.pos, t.galley.size(), t.galley.elided, last))
+            }
+            _ => None,
+        }).collect()
+    }
+
+    #[test]
+    fn recordings_live_in_one_persistent_toolbar_menu() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        theme::apply(&ctx);
+        let mut settings = Settings::default();
+        let mut devices = Devices::default();
+        let mut thumbs = Thumbs::default();
+        for script in [false, true] {
+            let mut show_script = script;
+            let output = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(980., 630.))),
+                ..Default::default()
+            }, |ui| {
+                let _ = start_view(ui, &mut settings, &mut devices, &[], &mut thumbs, None, &LiveView::default(), &mut show_script);
+            });
+            let texts = text_shapes(&output);
+            let trimmed: Vec<&str> = texts.iter().map(|(t, _, _, _, _)| t.trim()).collect();
+            assert_eq!(trimmed.iter().filter(|t| **t == "Recordings").count(), 1, "{trimmed:?}");
+            assert!(!trimmed.iter().any(|t| t.contains("Recent recordings")), "duplicate library section: {trimmed:?}");
+            assert!(trimmed.contains(&"New recording"));
+        }
+    }
+
+    #[test]
+    fn recordings_menu_truncates_long_names_and_has_an_empty_state() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        theme::apply(&ctx);
+        let dir = PathBuf::from("/tmp/glide-recordings-test");
+        let long = "A very long recording name that should end with an ellipsis instead of being clipped".to_string();
+        let projects = vec![ProjectEntry {
+            path: dir.join("long.glide"),
+            name: long.clone(),
+            modified: SystemTime::now(),
+            duration_ms: 6000.,
+        }];
+        let mut thumbs = Thumbs::default();
+        let render = |projects: &[ProjectEntry], thumbs: &mut Thumbs| {
+            let output = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(380., 620.))),
+                ..Default::default()
+            }, |ui| {
+                let mut action = Action::None;
+                ui.allocate_ui(vec2(372., 600.), |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        action = recents(ui, projects, thumbs, None, &dir);
+                    });
+                });
+                assert!(matches!(action, Action::None));
+            });
+            text_shapes(&output)
+        };
+        let texts = render(&projects, &mut thumbs);
+        let labels: Vec<&str> = texts.iter().map(|(t, _, _, _, _)| t.trim()).collect();
+        assert!(labels.contains(&"Recent recordings"));
+        assert!(labels.contains(&"Open…"));
+        assert!(labels.contains(&"Show in Finder"));
+        let name = texts.iter().find(|(t, _, _, _, _)| *t == long).expect("row name");
+        assert!(name.3 && name.4 == Some('…'), "long name is not elided with an ellipsis: {name:?}");
+        assert!(name.2.x <= 260.0, "elided name exceeds its column: {:?}", name.2);
+        let right = texts.iter().map(|(_, pos, size, _, _)| pos.x + size.x).fold(0.0_f32, f32::max);
+        assert!(right <= 380.0, "popover text overflows: {right}");
+        assert!(labels.contains(&"1 recording"), "{labels:?}");
+
+        let empty = render(&[], &mut thumbs);
+        let labels: Vec<&str> = empty.iter().map(|(t, _, _, _, _)| t.trim()).collect();
+        assert!(labels.contains(&"No recordings yet"), "{labels:?}");
+        assert!(labels.contains(&"Record your screen and it will show up here."), "{labels:?}");
     }
 
     #[test]

@@ -32,7 +32,7 @@
 	<div class="toolbar">
 		<TrafficLights />
 		<svg class="back" viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2 5 8l6 6" /></svg>
-		<span class="button title">Product tour <svg viewBox="0 0 8 5"><path d="M.8.8 4 4 7.2.8" /></svg></span>
+		<span class="title">Product tour</span>
 		<span class="divider"></span>
 		<span class="icons">
 			<svg viewBox="0 0 16 16"><path d="M6 4.5 3 7.5l3 3M3.5 7.5h6a3 3 0 0 1 0 6H8" /></svg>
@@ -42,6 +42,7 @@
 		<span class="spacer"></span>
 		<span class="button record"><i></i>Record Window <span><svg viewBox="0 0 8 5"><path d="M.8.8 4 4 7.2.8" /></svg></span></span>
 		<span class="divider"></span>
+		<span class="button recordings">Recordings <svg viewBox="0 0 8 5"><path d="M.8.8 4 4 7.2.8" /></svg></span>
 		<svg class="settings" viewBox="0 0 20 20" aria-hidden="true">
 			<circle cx="10" cy="10" r="2.5" />
 			<circle cx="10" cy="10" r="6.5" />
@@ -145,6 +146,11 @@
 
 	.title {
 		font-weight: 600;
+	}
+
+	.recordings {
+		margin-left: 4px;
+		margin-right: 4px;
 	}
 
 	svg {

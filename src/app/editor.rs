@@ -804,8 +804,7 @@ impl Editor {
     }
 
     /// The editor window. `chrome` draws the app-level title-bar controls
-    /// (Back, the title with recent recordings, Record) and collects their
-    /// action.
+    /// (Back, the title, Recordings, Record) and collects their action.
     pub fn ui(&mut self, ui: &mut Ui, egui_renderer: &mut egui_wgpu::Renderer, chrome: &mut super::home::Chrome) {
         let ctx = ui.ctx().clone();
         self.handle_keys(&ctx);
@@ -841,6 +840,8 @@ impl Editor {
                         ui.add_enabled_ui(self.voice.is_none(), |ui| {
                             super::key_settings::request_on_click(widgets::icon_button(ui, widgets::Icon::Settings, true));
                         });
+                        ui.add_space(theme::ROW_GAP);
+                        chrome.recordings_menu(ui, Some(&self.package.root));
                         divider(ui);
                         chrome.record_controls(ui);
                     });

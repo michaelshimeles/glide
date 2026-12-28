@@ -38,7 +38,7 @@ fn editor_and_home_render_every_panel() {
     let mut thumbs = Thumbs::default();
     let projects = home::scan_projects(&dir);
     assert_eq!(projects.len(), 1);
-    // The editor's frame: its title bar draws Back, the title (recents) and
+    // The editor's frame: its title bar draws Back, the title, Recordings and
     // the record controls from the app's settings.
     let mut actions = vec![];
     let mut editor_frame = |ed: &mut Editor, t: f64| {
@@ -125,7 +125,7 @@ fn editor_and_home_render_every_panel() {
     let root = ed.package.root.clone();
 
     // Start view (no recording open) with this folder as the library, every
-    // source, the recents popover and the permission note.
+    // source, the recordings menu and the permission note.
     // With and without live preview textures (source and camera) and meters.
     let tex = ctx.load_texture("live", egui::ColorImage::new([64, 40], vec![egui::Color32::DARK_GRAY; 64 * 40]), egui::TextureOptions::LINEAR);
     for (source, live) in [

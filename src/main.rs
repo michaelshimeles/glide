@@ -158,7 +158,7 @@ enum Cmd {
         /// Home: show the Window source with the first window chosen.
         #[arg(long)]
         window: bool,
-        /// Also draw the recent-recordings popover.
+        /// Also draw the recordings menu under its toolbar button.
         #[arg(long)]
         recents: bool,
         /// Start view: show a live preview (display or synthetic).
