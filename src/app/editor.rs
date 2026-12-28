@@ -418,16 +418,24 @@ impl Editor {
         self.selection = Selection::None;
     }
 
+    /// At the end of a trimmed recording, a forward range has no visible
+    /// frames. Anchor it to the end of the last kept slice instead.
+    pub(super) fn effect_range(&self, at: f64, length: f64) -> (f64, f64) {
+        let map = &self.preview.scene.map;
+        let start = map.to_source(at);
+        if let Some(last) = map.links.last() && start >= last.src_end {
+            return ((last.src_end - length).max(last.src_start), last.src_end);
+        }
+        (start, (start + length).min(self.rec.meta.duration_ms))
+    }
+
     /// Add a zoom at the playhead.
     pub fn add_zoom(&mut self) {
-        let src = self.source_at_playhead();
-        let end_limit = self.rec.meta.duration_ms;
+        let (start, end) = self.effect_range(self.playhead, 2500.);
         let mut new_id = 0;
         self.edit(|p| {
             let id = p.timeline.new_id();
             new_id = id;
-            let start = src.max(0.0);
-            let end = (start + 2500.0).min(end_limit);
             p.timeline.zooms.push(Zoom { id, start, end, scale: p.style.default_zoom, ..Default::default() });
         });
         self.selection = Selection::Zoom(new_id);
@@ -477,14 +485,11 @@ impl Editor {
 
     /// Add a blur mask at the playhead.
     pub fn add_mask(&mut self) {
-        let src = self.source_at_playhead();
-        let end_limit = self.rec.meta.duration_ms;
+        let (start, end) = self.effect_range(self.playhead, 3000.);
         let mut new_id = 0;
         self.edit(|p| {
             let id = p.timeline.new_id();
             new_id = id;
-            let start = src.max(0.0);
-            let end = (start + 3000.0).min(end_limit);
             p.timeline.masks.push(crate::project::model::Mask { id, start, end, ..Default::default() });
         });
         self.selection = Selection::Mask(new_id);
@@ -1020,16 +1025,15 @@ impl Editor {
     }
 
     pub(super) fn add_camera_layout(&mut self) {
-        let src = self.source_at_playhead();
-        let dur_src = self.rec.meta.duration_ms;
+        let (start, end) = self.effect_range(self.playhead, 3000.);
         let mut new_id = 0;
         self.edit(|p| {
             let id = p.timeline.new_id();
             new_id = id;
             p.timeline.layouts.push(crate::project::model::LayoutRange {
                 id,
-                start: src,
-                end: (src + 3000.0).min(dur_src).max(src),
+                start,
+                end,
                 kind: crate::project::model::LayoutKind::CameraOnly,
                 ..Default::default()
             });

@@ -58,25 +58,33 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
 }
 
 fn selection_actions(ui: &mut Ui, ed: &mut Editor) {
+    if ed.selection == Selection::None { return; }
+    widgets::gap(ui, theme::GROUP_GAP);
+    if panel_action(ui, "Done") {
+        ed.selection = Selection::None;
+        return;
+    }
+    widgets::panel_divider(ui);
+    delete_action(ui, ed);
+}
+
+pub(super) fn delete_action(ui: &mut Ui, ed: &mut Editor) -> bool {
     let label = match ed.selection {
-        Selection::None => return,
+        Selection::None => return false,
         Selection::Slice(_) => "Delete clip",
         Selection::Zoom(_) => "Delete zoom",
         Selection::Mask(_) => "Delete mask",
         Selection::Layout(_) => "Delete camera layout",
     };
     let last_clip = matches!(ed.selection, Selection::Slice(_)) && ed.project.timeline.slices.len() <= 1;
-    widgets::gap(ui, theme::GROUP_GAP);
-    if panel_action(ui, "Done") {
-        ed.selection = Selection::None;
-    }
-    widgets::panel_divider(ui);
     let delete = ui.add_enabled_ui(!last_clip, |ui| {
         widgets::icon_text_button(ui, widgets::Icon::Trash, label, None)
     }).inner;
     if delete.on_hover_text(format!("{label} (⌫)")).on_disabled_hover_text("Keep at least one clip in the timeline.").clicked() {
         ed.delete_selection();
+        return true;
     }
+    false
 }
 
 #[cfg(test)]

@@ -158,6 +158,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let mut drag: Option<Drag> = ui.data(|d| d.get_temp(drag_id));
         let mut hover_cursor = None;
+        let mut hit = None;
         let mut speech_action = None;
         if speech_h > 0.0 {
             use super::speech::Action;
@@ -221,11 +222,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 if near_l || near_r {
                     hover_cursor = Some(egui::CursorIcon::ResizeHorizontal);
                 }
-                if bg.drag_started() && drag.is_none() && (near_l || near_r) {
-                    drag = Some(Drag::SliceEdge { id, left: near_l });
-                } else if bg.clicked() {
-                    ed.selection = Selection::Slice(id);
-                }
+                hit = Some((Selection::Slice(id), (near_l || near_r).then_some(Drag::SliceEdge { id, left: near_l })));
             }
         }
 
@@ -275,12 +272,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 if part != Part::Body {
                     hover_cursor = Some(egui::CursorIcon::ResizeHorizontal);
                 }
-                if bg.drag_started() && drag.is_none() {
-                    drag = Some(Drag::Zoom { id: z.id, part, grab_src: map.to_source(pb_of(pos.x)), orig: (z.start, z.end) });
-                    ed.selection = Selection::Zoom(z.id);
-                } else if bg.clicked() {
-                    ed.selection = Selection::Zoom(z.id);
-                }
+                hit = Some((Selection::Zoom(z.id), Some(Drag::Zoom { id: z.id, part, grab_src: map.to_source(pb_of(pos.x)), orig: (z.start, z.end) })));
             }
         }
         // Double-click empty zoom track to add a zoom there.
@@ -292,20 +284,22 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 pos.x >= x_of(a) && pos.x <= x_of(b)
             })
         {
-            let src = map.to_source(pb_of(pos.x));
+            let (start, end) = ed.effect_range(pb_of(pos.x), 2500.);
             let scale = ed.project.style.default_zoom;
-            let end_limit = ed.rec.meta.duration_ms;
+            let mut new_id = 0;
             ed.edit(|p| {
                 let id = p.timeline.new_id();
-                p.timeline.zooms.push(Zoom { id, start: src, end: (src + 2500.0).min(end_limit), scale, ..Default::default() });
+                new_id = id;
+                p.timeline.zooms.push(Zoom { id, start, end, scale, ..Default::default() });
             });
+            hit = Some((Selection::Zoom(new_id), None));
         }
 
         // Mask track: overlapping masks stack in lanes.
         let masks = ed.project.timeline.masks.clone();
-        let lanes = lanes(&masks.iter().map(|m| (m.start, m.end)).collect::<Vec<_>>());
-        let lane_count = lanes.iter().copied().max().map_or(1, |n| n + 1) as f32;
-        for (m, lane) in masks.iter().zip(&lanes) {
+        let mask_lanes = lanes(&masks.iter().map(|m| (m.start, m.end)).collect::<Vec<_>>());
+        let lane_count = mask_lanes.iter().copied().max().map_or(1, |n| n + 1) as f32;
+        for (m, lane) in masks.iter().zip(&mask_lanes) {
             let (a, b) = (map.to_playback_nearest(m.start), map.to_playback_nearest(m.end));
             if b <= a {
                 continue;
@@ -323,11 +317,11 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 MaskKind::Pixelate => "Pixelate",
                 MaskKind::Highlight => "Highlight",
             };
-            if r.width() > 40.0 {
+            if r.width() > 40.0 && lane_h >= theme::CAPTION_LINE_H {
                 painter.text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, label, theme::semibold(theme::CAPTION), Color32::WHITE);
             }
             if let Some(pos) = pointer
-                && r.expand(2.0).contains(pos)
+                && r.expand2(vec2(2., 0.5)).contains(pos)
             {
                 let part = if (pos.x - r.left()).abs() < EDGE {
                     Part::Left
@@ -339,12 +333,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 if part != Part::Body {
                     hover_cursor = Some(egui::CursorIcon::ResizeHorizontal);
                 }
-                if bg.drag_started() && drag.is_none() {
-                    drag = Some(Drag::Mask { id: m.id, part, grab_src: map.to_source(pb_of(pos.x)), orig: (m.start, m.end) });
-                    ed.selection = Selection::Mask(m.id);
-                } else if bg.clicked() {
-                    ed.selection = Selection::Mask(m.id);
-                }
+                hit = Some((Selection::Mask(m.id), Some(Drag::Mask { id: m.id, part, grab_src: map.to_source(pb_of(pos.x)), orig: (m.start, m.end) })));
             }
         }
         // "Data may be visible": content under a blur/pixelate mask moved.
@@ -382,26 +371,28 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 pos.x >= x_of(a) && pos.x <= x_of(b)
             })
         {
-            let src = map.to_source(pb_of(pos.x));
-            let end_limit = ed.rec.meta.duration_ms;
+            let (start, end) = ed.effect_range(pb_of(pos.x), 3000.);
             let mut new_id = 0;
             ed.edit(|p| {
                 let id = p.timeline.new_id();
                 new_id = id;
-                p.timeline.masks.push(Mask { id, start: src, end: (src + 3000.0).min(end_limit), ..Default::default() });
+                p.timeline.masks.push(Mask { id, start, end, ..Default::default() });
             });
-            ed.selection = Selection::Mask(new_id);
+            hit = Some((Selection::Mask(new_id), None));
         }
 
         // Layout track.
         if has_cam {
             let layouts = ed.project.timeline.layouts.clone();
-            for l in &layouts {
+            let layout_lanes = lanes(&layouts.iter().map(|l| (l.start, l.end)).collect::<Vec<_>>());
+            let lane_h = layout_row.height() / layout_lanes.iter().copied().max().map_or(1, |n| n + 1) as f32;
+            for (l, lane) in layouts.iter().zip(layout_lanes) {
                 let (a, b) = (map.to_playback_nearest(l.start), map.to_playback_nearest(l.end));
                 if b <= a {
                     continue;
                 }
-                let r = Rect::from_min_max(pos2(x_of(a) + 1.0, layout_row.top()), pos2(x_of(b) - 1.0, layout_row.bottom()));
+                let top = layout_row.top() + lane as f32 * lane_h;
+                let r = Rect::from_min_max(pos2(x_of(a) + 1.0, top + 0.5), pos2(x_of(b) - 1.0, top + lane_h - 0.5));
                 let selected = ed.selection == Selection::Layout(l.id);
                 painter.rect_filled(r, CornerRadius::same(6), layout_color().gamma_multiply(if selected { 0.95 } else { 0.7 }));
                 if selected {
@@ -412,9 +403,11 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                     LayoutKind::ScreenOnly => "Screen only",
                     LayoutKind::CameraOnly => "Camera only",
                 };
-                painter.text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, label, theme::semibold(theme::CAPTION), Color32::WHITE);
+                if r.width() > 40. && lane_h >= theme::CAPTION_LINE_H {
+                    painter.with_clip_rect(r).text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, label, theme::semibold(theme::CAPTION), Color32::WHITE);
+                }
                 if let Some(pos) = pointer
-                    && r.expand(2.0).contains(pos)
+                    && r.expand2(vec2(2., 0.5)).contains(pos)
                 {
                     let part = if (pos.x - r.left()).abs() < EDGE {
                         Part::Left
@@ -423,31 +416,44 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                     } else {
                         Part::Body
                     };
-                    if bg.drag_started() && drag.is_none() {
-                        drag = Some(Drag::Layout { id: l.id, part, grab_src: map.to_source(pb_of(pos.x)), orig: (l.start, l.end) });
-                        ed.selection = Selection::Layout(l.id);
-                    } else if bg.clicked() {
-                        ed.selection = Selection::Layout(l.id);
+                    if part != Part::Body {
+                        hover_cursor = Some(egui::CursorIcon::ResizeHorizontal);
                     }
+                    hit = Some((Selection::Layout(l.id), Some(Drag::Layout { id: l.id, part, grab_src: map.to_source(pb_of(pos.x)), orig: (l.start, l.end) })));
                 }
             }
         }
 
-        // Clicking the ruler or empty space moves the playhead.
-        if (bg.clicked() || bg.drag_started())
-            && drag.is_none()
-            && let Some(pos) = pointer
-        {
-            let on_item = clip_row.contains(pos) || ((zoom_row.contains(pos) || mask_row.contains(pos)) && ed.selection != Selection::None);
-            if ruler.contains(pos) || !on_item {
-                ed.seek(pb_of(pos.x));
-                if bg.drag_started() {
-                    drag = Some(Drag::Playhead);
-                }
-                if !ruler.contains(pos) && bg.clicked() && !zoom_row.contains(pos) && !mask_row.contains(pos) && !clip_row.contains(pos) {
-                    ed.selection = Selection::None;
+        // Resolve the actual block once. A selection must never fall through
+        // to the empty-track seek handler in the same frame.
+        if let Some((selection, target)) = hit {
+            if bg.hovered() {
+                hover_cursor.get_or_insert(egui::CursorIcon::PointingHand);
+                if !matches!(selection, Selection::Slice(_) if ed.project.timeline.slices.len() <= 1) {
+                    bg.clone().on_hover_text("Click to edit · Right-click to delete");
                 }
             }
+            if bg.clicked() || bg.secondary_clicked() || bg.drag_started() {
+                ed.selection = selection;
+                ui.ctx().request_repaint();
+            }
+            if bg.drag_started() && drag.is_none() {
+                drag = target;
+            }
+        } else if (bg.clicked() || bg.drag_started()) && drag.is_none() && let Some(pos) = pointer {
+            ed.seek(pb_of(pos.x));
+            if bg.drag_started() {
+                drag = Some(Drag::Playhead);
+            } else if !ruler.contains(pos) {
+                ed.selection = Selection::None;
+            }
+        }
+        if (bg.secondary_clicked() && hit.is_some()) || bg.context_menu_opened() {
+            bg.context_menu(|ui| {
+                if ed.selection == Selection::None || super::inspector::delete_action(ui, ed) {
+                    ui.close();
+                }
+            });
         }
 
         // Apply an ongoing drag.
@@ -567,6 +573,70 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn overlapping_blocks_select_without_seeking_and_delete_from_the_timeline() {
+        use egui::{Event, PointerButton, RawInput};
+        let dir = std::env::temp_dir().join(format!("glide-track-click-{}", std::process::id()));
+        let path = dir.join("Tracks.glide");
+        crate::synth::write_package(&path, 2., 640, 400).unwrap();
+        let mut ed = Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap();
+        ed.rec.meta.camera = Some(ed.rec.meta.screen.clone());
+        ed.px_per_sec = 100.;
+        ed.seek(ed.duration());
+        ed.add_mask();
+        let first_mask = ed.selection;
+        ed.seek(0.);
+        ed.add_mask();
+        let second_mask = ed.selection;
+        ed.add_camera_layout();
+        let first_layout = ed.selection;
+        ed.add_camera_layout();
+        let second_layout = ed.selection;
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let frame = |ed: &mut Editor, events| crate::app::test_frame(&ctx, RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(720., 360.))),
+            events,
+            ..Default::default()
+        }, |panel| ui(panel, ed));
+        let click = |ed: &mut Editor, pos, button| {
+            let event = |pressed| Event::PointerButton { pos, button, pressed, modifiers: egui::Modifiers::NONE };
+            frame(ed, vec![Event::PointerMoved(pos), event(true)]);
+            frame(ed, vec![event(false)]);
+        };
+        frame(&mut ed, vec![]);
+        for (row, lane, expected, label) in [
+            (2, 0, first_mask, "Delete mask"), (2, 1, second_mask, "Delete mask"),
+            (3, 0, first_layout, "Delete camera layout"), (3, 1, second_layout, "Delete camera layout"),
+        ] {
+            let y = RULER_H + 2. + row as f32 * (TRACK_H + GAP) + (lane as f32 + 0.5) * TRACK_H / 2.;
+            let pos = pos2(90., y);
+            ed.selection = Selection::None;
+            click(&mut ed, pos, PointerButton::Primary);
+            assert_eq!(ed.selection, expected);
+            assert_eq!(ed.playhead, 0.);
+            ed.selection = Selection::None;
+            click(&mut ed, pos, PointerButton::Secondary);
+            assert_eq!(ed.selection, expected);
+            let out = frame(&mut ed, vec![]);
+            let delete = out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos + t.galley.size() / 2.),
+                _ => None,
+            }).expect("contextual delete");
+            let before = ed.project.timeline.clone();
+            click(&mut ed, delete, PointerButton::Primary);
+            assert_eq!(ed.selection, Selection::None);
+            assert_ne!(ed.project.timeline, before);
+            ed.undo();
+            assert_eq!(ed.project.timeline, before);
+            frame(&mut ed, vec![]);
+        }
+        drop(ed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn clamp_or_never_panics() {
         assert_eq!(super::clamp_or(5.0, 0.0, 3.0, 9.0), 3.0);

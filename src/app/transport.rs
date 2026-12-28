@@ -19,8 +19,8 @@ enum Command {
 // Use the same commands, names and shortcuts in the row and its compact menu.
 const ADD: &[(Command, Icon, &str, &str)] = &[
     (Command::Zoom, Icon::ZoomIn, "Add zoom effect", "Add a zoom effect at the playhead (Z)"),
-    (Command::Mask, Icon::SquarePlus, "Add mask", "Blur, pixelate or highlight a region (M)"),
-    (Command::Camera, Icon::Columns, "Add camera layout", "Add a camera layout at the playhead"),
+    (Command::Mask, Icon::EyeSlash, "Add mask", "Blur, pixelate or highlight a region (M)"),
+    (Command::Camera, Icon::VideoCamera, "Add camera layout", "Add a camera layout at the playhead"),
 ];
 
 pub(super) fn playback(ui: &mut Ui, ed: &mut Editor) {
