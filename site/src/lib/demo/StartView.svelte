@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Dashboard from '#lib/ui/Dashboard.svelte';
+	import Rail from './Rail.svelte';
 	import TrafficLights from '#lib/ui/TrafficLights.svelte';
 	import { DESK, STAGE } from './script.js';
 
@@ -40,7 +41,7 @@
 
 	<div class="preview">
 		<div class="screen" style:opacity={1 - window}>
-			<div class="desktop" style:transform="scale({968 / STAGE.w})">
+			<div class="desktop" style:transform="scale({916 / STAGE.w})">
 				<div class="desk" style:left="{DESK.x}px" style:top="{DESK.y}px" style:transform="scale({DESK.scale})">
 					<Dashboard />
 				</div>
@@ -51,6 +52,7 @@
 		</div>
 	</div>
 
+	<Rail tab="capture" />
 	<aside class="sidebar">
 		<h4>Capture</h4>
 		<div class="choice">
@@ -75,8 +77,6 @@
 		{@render toggle('Microphone', true)}
 		<div class="device">{@render combo('System default')}</div>
 		{@render toggle('System audio', true)}
-		<h4>Teleprompter</h4>
-		{@render toggle('Show while recording', false)}
 		<h4>Recording</h4>
 		{@render toggle('Record keystrokes', true)}
 		<div class="rate">
@@ -171,7 +171,7 @@
 		position: absolute;
 		top: 40px;
 		left: 0;
-		width: 1000px;
+		width: 948px;
 		height: 688px;
 		background: var(--window);
 	}
@@ -186,7 +186,7 @@
 
 	.desktop {
 		position: absolute;
-		top: calc((656px - 968px * 0.6) / 2);
+		top: calc((656px - 916px * 0.6) / 2);
 		left: 0;
 		width: 1200px;
 		height: 720px;
@@ -210,13 +210,13 @@
 
 	.only {
 		position: absolute;
-		top: 40px;
+		top: 60.5px;
 		left: 30px;
 		width: 960px;
 		height: 600px;
 		overflow: hidden;
 		border-radius: 10px;
-		transform: scale(0.946);
+		transform: scale(0.891667);
 		transform-origin: 0 0;
 	}
 
@@ -365,7 +365,7 @@
 
 	.controls {
 		position: absolute;
-		left: 240px;
+		left: 214px;
 		bottom: 16px;
 		display: flex;
 		align-items: center;

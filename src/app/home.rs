@@ -717,21 +717,30 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
     }
     toggle_row(ui, "System audio", &mut s.system_audio);
 
-    heading(ui, "Teleprompter");
-    toggle_row(ui, "Show while recording", &mut s.teleprompter.enabled);
-    if s.teleprompter.enabled {
-        gap(ui, theme::ROW_GAP);
-        let tp = &mut s.teleprompter;
+    recording_options(ui, s, action)
+}
+
+fn script_settings(ui: &mut Ui, tp: &mut TeleprompterSettings) -> Action {
+    ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
+    heading_text(ui, "Teleprompter");
+    let mut action = Action::None;
+    if toggle_row(ui, "Show while recording", &mut tp.enabled) {
+        action = Action::SaveSettings;
+    }
+    heading(ui, "Script");
+    ui.scope(|ui| {
         let script_edit = egui::TextEdit::multiline(&mut tp.script)
-            .desired_rows(5)
+            .desired_rows(9)
             .desired_width(f32::INFINITY)
             .hint_text("Paste or type your script here…")
             .font(egui::FontId::proportional(theme::BODY));
         egui::ScrollArea::vertical()
             .id_salt("teleprompter-script-scroll")
-            .max_height(140.0)
+            .max_height(200.0)
             .show(ui, |ui| {
-                ui.add(script_edit);
+                if ui.add(script_edit).changed() {
+                    action = Action::SaveSettings;
+                }
             });
         let parsed = crate::engine::prompter::Script::parse(&tp.script);
         let est = crate::engine::prompter::format_duration(parsed.estimated_duration_secs(tp.wpm as f64));
@@ -744,7 +753,7 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
                 }
             });
         });
-        gap(ui, theme::ROW_GAP);
+        widgets::panel_divider(ui);
         let mut place = tp.placement_enum();
         let places: [(crate::engine::prompter::Placement, &str); 6] = [
             (crate::engine::prompter::Placement::Notch, "Notch"),
@@ -769,7 +778,9 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
                 });
         });
         gap(ui, theme::ROW_GAP);
-        toggle_row(ui, "Scroll when speaking", &mut tp.auto_scroll);
+        if toggle_row(ui, "Scroll when speaking", &mut tp.auto_scroll) {
+            action = Action::SaveSettings;
+        }
         widgets::disclosure("Prompter appearance").show(ui, |ui| {
             widgets::control_row(ui, "Pace", theme::CONTROL_H, |ui| {
                 if ui.add_sized([OPTION_W, theme::CONTROL_H], egui::Slider::new(&mut tp.wpm, 80.0..=260.0).suffix(" WPM").step_by(5.0)).changed() {
@@ -790,8 +801,11 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
             });
         });
         caption(ui, "Hidden from screen recordings. Drag to reposition or hide anytime while recording.");
-    }
+    });
+    action
+}
 
+fn recording_options(ui: &mut Ui, s: &mut Settings, mut action: Action) -> Action {
     heading(ui, "Recording");
     toggle_row(ui, "Record keystrokes", &mut s.keys);
     gap(ui, theme::ROW_GAP);
@@ -917,6 +931,11 @@ pub struct Chrome<'a> {
 }
 
 impl Chrome<'_> {
+    pub(super) fn script_panel(&mut self, ui: &mut Ui) {
+        let action = script_settings(ui, &mut self.settings.teleprompter);
+        self.set(action);
+    }
+
     fn set(&mut self, a: Action) {
         if !matches!(a, Action::None) {
             self.action = a;
@@ -1218,6 +1237,7 @@ pub fn start_view(
     thumbs: &mut Thumbs,
     permission_note: Option<&str>,
     live: &LiveView,
+    show_script: &mut bool,
 ) -> Action {
     let mut chrome = Chrome { settings: s, devices: dev, projects, thumbs, action: Action::None };
     let p = pal(ui);
@@ -1239,9 +1259,14 @@ pub fn start_view(
         .resizable(false)
         .frame(egui::Frame::new().fill(p.sidebar).inner_margin(egui::Margin { left: theme::PANEL_INSET, right: 4, top: 0, bottom: 6 }))
         .show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt(("setup", *show_script)).auto_shrink(false).show(ui, |ui| {
                 let width = SIDEBAR_W - 2.0 * f32::from(theme::PANEL_INSET);
                 ui.set_max_width(width);
+                if *show_script {
+                    ui.add_space(f32::from(theme::PANEL_INSET));
+                    chrome.script_panel(ui);
+                    return;
+                }
                 let a = record_settings(ui, chrome.settings, chrome.devices, permission_note);
                 chrome.set(a);
                 widgets::panel_divider(ui);
@@ -1266,6 +1291,7 @@ pub fn start_view(
             });
         });
 
+    super::rail::setup(ui, show_script);
     egui::Panel::bottom("start-controls")
         .exact_size(80.)
         .show_separator_line(false)
@@ -1338,7 +1364,7 @@ mod tests {
         let ctx = egui::Context::default();
         theme::install_fonts(&ctx);
         theme::apply(&ctx);
-        let width = 980. - theme::PANEL_W;
+        let width = 980. - theme::PANEL_W - crate::app::rail::WIDTH;
         let mut settings = Settings { mic: false, system_audio: false, countdown: false, ..Default::default() };
         let render = |s: &mut Settings, events| {
             let mut action = Action::None;
@@ -1360,7 +1386,7 @@ mod tests {
             render(s, vec![egui::Event::PointerMoved(pos), button(true)]);
             render(s, vec![button(false)])
         };
-        for x in [150., 287., 402.] {
+        for x in [125., 261., 376.] {
             assert!(matches!(click(&mut settings, x), Action::SaveSettings));
         }
         assert!(settings.mic && settings.system_audio && settings.countdown);

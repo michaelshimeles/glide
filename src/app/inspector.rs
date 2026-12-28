@@ -21,8 +21,6 @@ const GRADIENTS: [(&str, [u8; 3], [u8; 3], f64); 6] = [
 
 pub fn ui(ui: &mut Ui, ed: &mut Editor) {
     if ed.selection == Selection::None {
-        tabs(ui, &mut ed.tab);
-        widgets::panel_divider(ui);
         if ed.tab == Tab::Transcript {
             super::transcript::panel(ui,ed);
             return;
@@ -43,7 +41,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                     Tab::Camera => camera(ui, &mut draft, ed.rec.meta.camera.is_some()),
                     Tab::Captions => captions(ui, ed, &mut draft),
                     Tab::Audio => audio(ui, ed, &mut draft),
-                    Tab::Transcript => (),
+                    Tab::Transcript | Tab::Teleprompter => (),
                     Tab::Shortcuts => shortcuts(ui, &mut draft, ed.rec.keys.len()),
                     Tab::Animation => animation(ui, ed, &mut draft),
                 }
@@ -63,80 +61,38 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
     });
 }
 
-fn tabs(ui: &mut Ui, tab: &mut Tab) {
-    let p = pal(ui);
-    // Keep white tab labels legible even with a light system accent.
-    let [r, g, b, _] = egui::Rgba::from(theme::accent()).to_array();
-    let scale = (0.18 / (0.2126 * r + 0.7152 * g + 0.0722 * b)).min(1.0);
-    let fill = Color32::from(egui::Rgba::from_rgb(r * scale, g * scale, b * scale));
-    let mut next = *tab;
-    for group in Tab::ALL.chunks_exact(4) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
-            ui.spacing_mut().button_padding.x = 1.0;
-            let size = vec2((ui.available_width() - 3.0 * theme::DETAIL_GAP) / 4.0, theme::CONTROL_H);
-            for &(t, label) in group {
-                let selected = *tab == t;
-                let text = RichText::new(label).size(11.5).color(if selected { Color32::WHITE } else { p.text });
-                let button = egui::Button::new(text).selected(selected)
-                    .fill(if selected { fill } else { p.control })
-                    .stroke(if selected { Stroke::NONE } else { Stroke::new(0.5, p.control_border) })
-                    .corner_radius(6);
-                let resp = ui.add_sized(size, button);
-                if resp.has_focus() {
-                    ui.painter().rect_stroke(resp.rect, 6, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
-                } else if resp.hovered() && !selected {
-                    ui.painter().rect_filled(resp.rect, 6, p.hover);
-                }
-                if resp.clicked() {
-                    next = t;
-                }
-            }
-        });
-    }
-    *tab = next;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Context, Event, PointerButton, Pos2, RawInput, Rect, Shape};
+    use egui::{Context, Event, PointerButton, Pos2, RawInput, Rect};
 
     #[test]
-    fn tab_grid_fits_and_selects_every_panel() {
+    fn icon_rail_selects_every_panel() {
         let ctx = Context::default();
         theme::apply(&ctx);
-        let width = theme::PANEL_W - 2.0 * f32::from(theme::PANEL_INSET);
+        let width = super::super::rail::WIDTH;
         let render = |tab: &mut Tab, events| {
             ctx.run_ui(RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 200.0))),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 600.0))),
                 events,
                 ..Default::default()
             }, |ui| {
-                tabs(ui, tab);
+                if let Some(next) = super::super::rail::editor(ui, Some(*tab)) {
+                    *tab = next;
+                }
                 assert!(ui.min_rect().width() <= width + 0.5);
             })
         };
         let mut tab = Tab::Animation;
         for (i, (expected, label)) in Tab::ALL.iter().enumerate() {
-            let output = render(&mut tab, vec![]);
-            let pos = output.shapes.iter().find_map(|s| match &s.shape {
-                Shape::Text(t) if t.galley.text() == *label => {
-                    assert_eq!(t.galley.rows.len(), 1);
-                    Some(t.pos + t.galley.size() * 0.5)
-                }
-                _ => None,
-            }).unwrap_or_else(|| panic!("missing tab: {label}"));
-            let step = (width + theme::DETAIL_GAP) / 4.0;
-            let x = step * (i % 4) as f32 + (step - theme::DETAIL_GAP) / 2.0;
-            let y = (theme::CONTROL_H + theme::DETAIL_GAP) * (i / 4) as f32 + theme::CONTROL_H / 2.0;
-            assert!((pos.x - x).abs() <= 1.0 && (pos.y - y).abs() <= 1.0, "{label}: {pos:?}");
+            render(&mut tab, vec![]);
+            let pos = Pos2::new(width / 2., 30. + i as f32 * 44.);
             let click = |pressed| Event::PointerButton {
                 pos, button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
             };
             render(&mut tab, vec![Event::PointerMoved(pos), click(true)]);
             render(&mut tab, vec![click(false)]);
-            assert_eq!(tab, *expected);
+            assert_eq!(tab, *expected, "{label}");
         }
     }
 }

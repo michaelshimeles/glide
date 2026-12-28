@@ -234,7 +234,7 @@
 		position: absolute;
 		left: 0;
 		bottom: 0;
-		width: 1000px;
+		width: 948px;
 		height: 236px;
 		padding: 8px 12px;
 		border-top: 1px solid var(--separator);

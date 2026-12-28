@@ -5,6 +5,7 @@
 
 <script lang="ts">
 	import Segmented from '#lib/ui/Segmented.svelte';
+	import Rail from './Rail.svelte';
 	import Slider from '#lib/ui/Slider.svelte';
 	import Swatches from '#lib/ui/Swatches.svelte';
 	import type { WallpaperId } from '#lib/ui/wallpaper.js';
@@ -22,7 +23,6 @@
 	/** The editor's inspector (`inspector.rs`) with the Canvas and Cursor tabs. */
 	let { tab, smoothing, wallpaper, padding, roundness, pressed = null }: Props = $props();
 
-	const TABS = ['Canvas', 'Cursor', 'Camera', 'Motion', 'Audio', 'Captions', 'Transcript', 'Keystrokes'];
 	const SMOOTHING = ['Smooth', 'Medium', 'Rapid', 'Off'];
 </script>
 
@@ -33,13 +33,8 @@
 	</div>
 {/snippet}
 
+<Rail {tab} {pressed} />
 <div class="inspector">
-	<div class="tabs">
-		{#each TABS as label (label)}
-			{@const key = label === 'Canvas' ? 'background' : label.toLowerCase()}
-			<span class={{ selected: key === tab, pressed: key === pressed }} data-target={key}>{label}</span>
-		{/each}
-	</div>
 
 	{#if tab === 'background'}
 		<section>
@@ -121,37 +116,11 @@
 		font-size: 13px;
 	}
 
-	.tabs {
-		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 4px;
-		padding-bottom: 16px;
-		border-bottom: 1px solid var(--separator);
-	}
-
-	.tabs span {
-		display: grid;
-		place-items: center;
-		height: 30px;
-		font-size: 11.5px;
-		border-radius: 6px;
-		background: var(--control);
-		box-shadow: inset 0 0 0 0.5px var(--control-edge);
-	}
-
-	.tabs .selected {
-		background: #006ee7;
-		color: #fff;
-	}
-
-	.tabs .pressed { filter: brightness(0.82); }
-
 	section {
 		display: flex;
 		flex-direction: column;
 		align-items: stretch;
 		gap: 4px;
-		padding-top: 24px;
 	}
 
 	section + section {
@@ -166,7 +135,6 @@
 	}
 
 	section > :global(.segmented span) { flex-basis: auto; }
-	.tabs + section { padding-top: 16px; }
 	.row :global(.segmented) { width: 172px; }
 	.row :global(.segmented span) { flex: 1 0 auto; padding-inline: 3px; text-align: center; }
 	.device :global(.segmented) { width: 230px; }

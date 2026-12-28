@@ -13,6 +13,7 @@ pub mod menubar;
 pub mod player;
 pub mod preview;
 pub mod prompter;
+mod rail;
 pub mod snapshot;
 mod key_settings;
 pub mod speech;
@@ -320,6 +321,7 @@ struct App {
     area: AreaPick,
     view: View,
     settings: Settings,
+    show_script: bool,
     key_settings: Option<key_settings::Dialog>,
     devices: Devices,
     projects: Vec<home::ProjectEntry>,
@@ -389,6 +391,7 @@ impl App {
             view: View::Start,
             devices: Devices::load(),
             settings,
+            show_script: false,
             key_settings: None,
             projects,
             thumbs: Thumbs::default(),
@@ -1350,7 +1353,7 @@ impl App {
         let action = match &mut self.view {
             View::Start => {
                 let live = self.live_view(ui.ctx(), renderer);
-                home::start_view(ui, &mut self.settings, &mut self.devices, &self.projects, &mut self.thumbs, note.as_deref(), &live)
+                home::start_view(ui, &mut self.settings, &mut self.devices, &self.projects, &mut self.thumbs, note.as_deref(), &live, &mut self.show_script)
             }
             View::Editor(ed) => {
                 let mut chrome = home::Chrome {

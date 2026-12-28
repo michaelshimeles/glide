@@ -20,24 +20,24 @@ const toDesk = (p: Point): Point => ({ x: (p.x - DESK.x) / DESK.scale, y: (p.y -
 
 /** Editor regions in window points: preview above the timeline, inspector on the right. */
 export const EDITOR = {
-	preview: { x: 0, y: 40, w: 1000, h: 516 },
-	canvas: { w: 960, h: 480 },
-	timeline: { x: 12, y: 564, w: 972 },
+	preview: { x: 0, y: 40, w: 948, h: 516 },
+	canvas: { w: 908, h: 454 },
+	timeline: { x: 12, y: 564, w: 920 },
 	sheet: { x: 472, y: 132 }
 };
 
 /** Where the pointer clicks, in window points, measured from the rendered views. Slider entries are the track's left edge. */
 export const TARGETS = {
 	window: { x: 1121.5, y: 99 },
-	record: { x: 682, y: 752 },
+	record: { x: 656, y: 752 },
 	play: { x: 28, y: 577 },
-	cursor: { x: 1124.5, y: 69 },
-	background: { x: 1053.5, y: 69 },
-	smooth: { x: 1060.2, y: 340 },
-	off: { x: 1272.8, y: 340 },
-	swatches: { x: 1045.5, y: 229, step: 57 },
-	padding: { x: 1204, y: 386 },
-	roundness: { x: 1204, y: 450 },
+	cursor: { x: 974, y: 114 },
+	background: { x: 974, y: 70 },
+	smooth: { x: 1060.2, y: 243 },
+	off: { x: 1272.8, y: 243 },
+	swatches: { x: 1045.5, y: 132, step: 57 },
+	padding: { x: 1204, y: 289 },
+	roundness: { x: 1204, y: 353 },
 	export: { x: 1262, y: 19.5 },
 	go: { x: 803.7, y: 392 }
 };

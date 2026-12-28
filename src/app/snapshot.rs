@@ -177,7 +177,8 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
                     ed.ui(ui, &mut renderer, &mut chrome);
                 }
                 None => {
-                    home::start_view(ui, &mut settings, &mut devices, &projects, &mut thumbs, None, &live);
+                    let mut script = shot.tab == Some(super::editor::Tab::Teleprompter);
+                    home::start_view(ui, &mut settings, &mut devices, &projects, &mut thumbs, None, &live, &mut script);
                 }
             }
             // The popover itself (a menu only opens from a click).

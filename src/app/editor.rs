@@ -39,10 +39,11 @@ pub enum Tab {
     Transcript,
     Shortcuts,
     Animation,
+    Teleprompter,
 }
 
 impl Tab {
-    pub const ALL: [(Tab, &'static str); 8] = [
+    pub const ALL: [(Tab, &'static str); 9] = [
         (Tab::Background, "Canvas"),
         (Tab::Cursor, "Cursor"),
         (Tab::Camera, "Camera"),
@@ -51,6 +52,7 @@ impl Tab {
         (Tab::Captions, "Captions"),
         (Tab::Transcript, "Transcript"),
         (Tab::Shortcuts, "Keystrokes"),
+        (Tab::Teleprompter, "Teleprompter"),
     ];
 }
 
@@ -851,8 +853,16 @@ impl Editor {
             .resizable(false)
             .frame(egui::Frame::new().fill(p.inspector).inner_margin(egui::Margin::symmetric(theme::PANEL_INSET, 14)))
             .show(ui, |ui| {
-                inspector::ui(ui, self);
+                if self.selection == Selection::None && self.tab == Tab::Teleprompter {
+                    egui::ScrollArea::vertical().id_salt("editor-script").show(ui, |ui| chrome.script_panel(ui));
+                } else {
+                    inspector::ui(ui, self);
+                }
             });
+        if let Some(tab) = super::rail::editor(ui, (self.selection == Selection::None).then_some(self.tab)) {
+            self.selection = Selection::None;
+            self.tab = tab;
+        }
 
         // Timeline.
         egui::Panel::bottom("timeline")
