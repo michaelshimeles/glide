@@ -33,6 +33,10 @@ define_class!(
     pub struct Target;
 
     impl Target {
+        #[unsafe(method(closePreview:))]
+        fn close_preview(&self, _s: Option<&AnyObject>) {
+            super::push(Cmd::ClosePrompterPreview);
+        }
         #[unsafe(method(options:))]
         fn options(&self, _s: Option<&AnyObject>) {
             super::push(Cmd::PrompterOptions);
@@ -211,7 +215,16 @@ fn cue(
     }
 }
 
+fn script_text(script: &str, preview: bool) -> &str {
+    if preview && script.trim().is_empty() {
+        "This is a sample script. Take a breath, look at the camera, and try reading aloud. You can adjust the text size and position as you go."
+    } else {
+        script
+    }
+}
+
 pub struct Prompter {
+    preview: bool,
     panel: Retained<NSPanel>,
     status_label: Retained<NSTextField>,
     options: Retained<NSView>,
@@ -251,6 +264,7 @@ impl Prompter {
         settings: &super::home::TeleprompterSettings,
         stop_hint: &str,
         pause_hint: &str,
+        preview: bool,
     ) -> Prompter {
         let target: Retained<Target> = unsafe { msg_send![Target::alloc(mtm), init] };
         let placement = settings.placement_enum();
@@ -464,10 +478,42 @@ impl Prompter {
         );
         bg.addSubview(&pause_btn);
 
-        let tracker = Tracker::new(&settings.script, settings.wpm as f64, settings.auto_scroll);
-        panel.orderFrontRegardless();
+        if preview {
+            for b in [&pause_btn, &stop_btn, &options_btn] {
+                b.setHidden(true);
+            }
+            rec_dot.setHidden(true);
+            timer.setFrame(rect(14., 19., w - 266., 18.));
+            timer.setStringValue(&ns("Preview · Not recording"));
+            prev.setFrame(top(80.));
+            next.setFrame(top(46.));
+            let reset = button(
+                "Start over",
+                "Return to first word",
+                sel!(resetScript:),
+                &target,
+                rect(w - 236., ctrl_y, 92., 30.),
+                mtm,
+            );
+            let close = button(
+                "Close preview",
+                "Close teleprompter preview",
+                sel!(closePreview:),
+                &target,
+                rect(w - 136., ctrl_y, 120., 30.),
+                mtm,
+            );
+            bg.addSubview(&reset);
+            bg.addSubview(&close);
+        }
+        let tracker = Tracker::new(
+            script_text(&settings.script, preview),
+            settings.wpm as f64,
+            settings.auto_scroll,
+        );
 
         let mut p = Prompter {
+            preview,
             panel,
             status_label,
             options,
@@ -501,7 +547,39 @@ impl Prompter {
         };
         p.render_script(true);
         p.update_status();
+        p.panel.orderFrontRegardless();
         p
+    }
+
+    pub fn is_preview(&self) -> bool {
+        self.preview
+    }
+
+    /// Update an existing rehearsal in place so sliders don't reset the reader.
+    /// Returns whether the microphone meter needs to change.
+    pub fn update_preview(&mut self, settings: &super::home::TeleprompterSettings) -> bool {
+        assert!(self.preview);
+        let changed = self.tracker.auto_scroll != settings.auto_scroll;
+        self.tracker.set_auto_scroll(settings.auto_scroll);
+        self.tracker.set_wpm(settings.wpm.into());
+        let text = script_text(&settings.script, true);
+        if self.tracker.script().text != text {
+            self.tracker.set_script(text);
+            self.tracker.reset();
+        }
+        self.font_size = f64::from(settings.font_size).clamp(14., 34.);
+        if let Some(layer) = self.panel.contentView().and_then(|v| v.layer()) {
+            let alpha = f64::from(settings.opacity).clamp(0.25, 0.95);
+            layer.setBackgroundColor(Some(&cg(&NSColor::colorWithWhite_alpha(0.12, alpha))));
+        }
+        if self.placement != settings.placement_enum() {
+            self.set_placement(settings.placement_enum(), settings.custom_origin);
+        } else {
+            self.render_script(true);
+        }
+        self.last_word = None;
+        self.update_status();
+        changed
     }
 
     pub fn is_visible(&self) -> bool {
@@ -546,6 +624,7 @@ impl Prompter {
         self.close_options();
         self.tracker.reset();
         self.render_script(true);
+        self.update_status();
     }
 
     pub fn step_word(&mut self, delta: isize) {
@@ -555,6 +634,9 @@ impl Prompter {
     }
 
     pub fn toggle_options(&mut self) {
+        if self.preview {
+            return;
+        }
         let open = self.options.isHidden();
         self.options.setHidden(!open);
         self.scroll.setHidden(open);
@@ -602,7 +684,9 @@ impl Prompter {
         if word_changed || self.last_word.is_none() {
             self.render_script(false);
         }
-        self.update_controls(clock, paused, countdown);
+        if !self.preview {
+            self.update_controls(clock, paused, countdown);
+        }
         self.update_status();
     }
 
@@ -780,6 +864,17 @@ impl Prompter {
 
 fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()
+}
+
+#[test]
+fn preview_sample_never_becomes_the_recording_script() {
+    for empty in ["", " \n  "] {
+        assert!(!script_text(empty, true).trim().is_empty());
+        assert_eq!(script_text(empty, false), empty);
+    }
+    for preview in [true, false] {
+        assert_eq!(script_text("My script", preview), "My script");
+    }
 }
 
 #[test]

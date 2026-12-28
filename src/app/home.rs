@@ -445,6 +445,8 @@ fn shortcut_row(ui: &mut Ui, label: &str, combo: &mut Option<Combo>) -> bool {
 
 pub enum Action {
     None,
+    PreviewPrompter,
+    ClosePreview,
     Record,
     SelectArea,
     HotkeysChanged,
@@ -740,6 +742,10 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
     recording_options(ui, s, action)
 }
 
+pub(super) fn preview_id() -> egui::Id {
+    egui::Id::new("teleprompter-preview")
+}
+
 fn script_settings(ui: &mut Ui, tp: &mut TeleprompterSettings) -> Action {
     use crate::engine::prompter::{Placement, Script, format_duration};
     ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
@@ -792,6 +798,16 @@ fn script_settings(ui: &mut Ui, tp: &mut TeleprompterSettings) -> Action {
             });
         }
     });
+    gap(ui, theme::ROW_GAP);
+    let preview = ui.data(|d| d.get_temp::<bool>(preview_id()).unwrap_or(false));
+    let label = if preview { "Close preview" } else { "Preview teleprompter" };
+    let clicked = panel_button(ui, label).clicked();
+    gap(ui, theme::DETAIL_GAP);
+    caption(ui, if tp.auto_scroll {
+        "Preview uses the microphone to scroll. Nothing is recorded."
+    } else {
+        "Rehearse with the arrows. Nothing is recorded."
+    });
     widgets::panel_divider(ui);
     heading_text(ui, "Scrolling");
     changed |= choice(ui, &mut tp.auto_scroll, &[(true, "Voice activated"), (false, "Manual")]);
@@ -833,7 +849,9 @@ fn script_settings(ui: &mut Ui, tp: &mut TeleprompterSettings) -> Action {
         tp.opacity = (opacity / 100.) as f32;
         changed = true;
     }
-    if changed { Action::SaveSettings } else { Action::None }
+    if clicked {
+        if preview { Action::ClosePreview } else { Action::PreviewPrompter }
+    } else if changed { Action::SaveSettings } else { Action::None }
 }
 
 fn recording_options(ui: &mut Ui, s: &mut Settings, mut action: Action) -> Action {
@@ -1469,6 +1487,35 @@ fn ago(t: SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rehearsal_can_open_and_close_without_enabling_recording_overlay() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut tp = TeleprompterSettings::default();
+        let mut render = |events| {
+            let mut action = Action::None;
+            let out = crate::app::test_frame(&ctx, egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(280., 800.))),
+                events,
+                ..Default::default()
+            }, |ui| action = script_settings(ui, &mut tp));
+            (text_shapes(&out), action)
+        };
+        for (open, title) in [(false, "Preview teleprompter"), (true, "Close preview")] {
+            ctx.data_mut(|d| d.insert_temp(preview_id(), open));
+            let (texts, _) = render(vec![]);
+            let label = texts.iter().find(|t| t.0 == title).unwrap();
+            let pos = label.1 + label.2 / 2.;
+            let button = |pressed| egui::Event::PointerButton {
+                pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+            };
+            render(vec![egui::Event::PointerMoved(pos), button(true)]);
+            let action = render(vec![button(false)]).1;
+            assert!(matches!((open, action), (false, Action::PreviewPrompter) | (true, Action::ClosePreview)));
+        }
+        assert_eq!(tp, TeleprompterSettings::default());
+    }
 
     #[test]
     fn script_panel_keeps_long_scripts_and_saved_values_in_both_modes() {

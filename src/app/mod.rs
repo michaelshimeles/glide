@@ -64,6 +64,7 @@ pub enum Cmd {
     Restart,
     Cancel,
     TogglePrompter,
+    ClosePrompterPreview,
     PrompterOptions,
     CyclePrompterPlacement,
     PrompterToggleAutoScroll,
@@ -324,7 +325,7 @@ struct App {
     bar: Option<recbar::RecordBar>,
     /// Where the user last left the bar (screen points, bottom-left).
     bar_origin: Option<objc2_core_foundation::CGPoint>,
-    /// Floating teleprompter overlay (while recording).
+    /// Floating teleprompter during rehearsal or recording.
     prompter: Option<prompter::Prompter>,
     /// Live microphone meter feeding voice-activity detection to the prompter.
     prompter_mic: Option<crate::capture::meter::MicMeter>,
@@ -564,6 +565,7 @@ impl App {
     }
 
     fn open_project(&mut self, el: &ActiveEventLoop, path: PathBuf) {
+        self.close_preview();
         self.show_main(el);
         let Some(gpu) = self.gpu.clone() else { return };
         match Editor::open(&path, gpu) {
@@ -646,6 +648,7 @@ impl App {
         if self.recording.is_some() || self.finishing {
             return;
         }
+        self.close_preview();
         self.error = None;
         if !self.scripted() {
             self.settings.save();
@@ -759,7 +762,7 @@ impl App {
         let hk = &self.settings.hotkeys;
         let display = if matches!(self.settings.source, SourceKind::Display | SourceKind::Area) { self.settings.display } else { 0 };
         let pause = hk.pause.map(|c| c.label()).unwrap_or_default();
-        self.prompter = Some(prompter::Prompter::new(mtm, display, &self.settings.teleprompter, &hk.record_label(), &pause));
+        self.prompter = Some(prompter::Prompter::new(mtm, display, &self.settings.teleprompter, &hk.record_label(), &pause, self.recording.is_none()));
         self.prompter_tick = Instant::now();
         self.set_prompter_meter(self.settings.teleprompter.auto_scroll);
     }
@@ -768,10 +771,21 @@ impl App {
         if !enabled {
             self.prompter_mic = None;
         } else if self.prompter_mic.is_none() {
-            let mic_name = self.settings.mic_id.as_deref();
+            let mic_name = self.settings.mic_id.as_ref()
+                .and_then(|id| self.devices.mics.iter().find(|m| &m.id == id))
+                .map(|m| m.name.as_str());
             match crate::capture::meter::MicMeter::start(mic_name) {
                 Ok(m) => self.prompter_mic = Some(m),
                 Err(e) => eprintln!("glide: teleprompter mic: {e:#}"),
+            }
+        }
+    }
+
+    fn close_preview(&mut self) {
+        if self.prompter.as_ref().is_some_and(|p| p.is_preview()) {
+            self.close_prompter();
+            if let Some(w) = &self.main {
+                w.window.request_redraw();
             }
         }
     }
@@ -790,6 +804,7 @@ impl App {
 
     fn handle(&mut self, el: &ActiveEventLoop, c: Cmd) {
         match c {
+            Cmd::ClosePrompterPreview => self.close_preview(),
             Cmd::PrompterOptions => {
                 if let Some(p) = &mut self.prompter {
                     p.toggle_options();
@@ -877,6 +892,7 @@ impl App {
                 }
             }
             Cmd::SelectArea(record_after) => {
+                self.close_preview();
                 if self.recording.is_some() {
                     return;
                 }
@@ -895,6 +911,7 @@ impl App {
                 self.open_overlays(el, id);
             }
             Cmd::SelectWindow(record_after) => {
+                self.close_preview();
                 if self.recording.is_some() {
                     return;
                 }
@@ -1370,6 +1387,8 @@ impl App {
         }
         let was = home::CAPTURING_SHORTCUT.swap(false, Ordering::Relaxed);
         let note = self.permission_note.clone();
+        let preview = self.prompter.as_ref().is_some_and(|p| p.is_preview());
+        ui.data_mut(|d| d.insert_temp(home::preview_id(), preview));
         let action = match &mut self.view {
             View::Start => {
                 let live = self.live_view(ui.ctx(), renderer);
@@ -1393,6 +1412,9 @@ impl App {
             ed.speech.key_changed();
         }
         self.handle_action(action);
+        if preview != self.prompter.as_ref().is_some_and(|p| p.is_preview()) {
+            ui.ctx().request_repaint();
+        }
         let now = home::CAPTURING_SHORTCUT.load(Ordering::Relaxed);
         if now && !was {
             for slot in 1..=3 {
@@ -1406,6 +1428,12 @@ impl App {
     /// Act on a button in the start view or the editor's title bar.
     fn handle_action(&mut self, action: home::Action) {
         match action {
+            home::Action::PreviewPrompter => {
+                if self.recording.is_none() && !self.finishing && self.prompter.is_none() && !self.scripted() {
+                    self.open_prompter();
+                }
+            }
+            home::Action::ClosePreview => self.close_preview(),
             // Area recordings confirm the region first.
             home::Action::Record if self.settings.source == SourceKind::Area => push(Cmd::SelectArea(true)),
             home::Action::Record if self.settings.source == SourceKind::Window && self.settings.window.is_none() => {
@@ -1419,6 +1447,15 @@ impl App {
                 self.bind_hotkeys();
             }
             home::Action::SaveSettings => {
+                if let Some(p) = self.prompter.as_mut().filter(|p| p.is_preview()) {
+                    let tp = &mut self.settings.teleprompter;
+                    if p.placement() == crate::engine::prompter::Placement::Floating && tp.placement_enum() != p.placement() {
+                        tp.custom_origin = Some(p.origin());
+                    }
+                    if p.update_preview(tp) {
+                        self.set_prompter_meter(self.settings.teleprompter.auto_scroll);
+                    }
+                }
                 if !self.scripted() {
                     self.settings.save();
                 }
@@ -1601,6 +1638,7 @@ impl App {
 
     /// Close the open recording (it saves) and show recording setup.
     fn close_project(&mut self) {
+        self.close_preview();
         if let View::Editor(ed) = &mut self.view {
             ed.save();
             // Its thumbnail re-renders if the project changed.
