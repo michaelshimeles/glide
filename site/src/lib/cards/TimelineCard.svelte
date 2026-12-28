@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { loop } from '#lib/motion.svelte.js';
 	import Timeline from '#lib/ui/Timeline.svelte';
+	import Playback from '#lib/ui/Playback.svelte';
 	import Fit from './Fit.svelte';
 
 	const DURATION = 12_000;
@@ -12,12 +13,12 @@
 <div class="card-visual app" {@attach clock.observe}>
 	<Fit width={506} height={304}>
 		<div class="panel">
+			<Playback currentTime={playhead} duration={DURATION} playing />
 			<Timeline
 				duration={DURATION}
 				width={446}
 				{playhead}
 				step={2000}
-				playing
 				compact
 				clips={[
 					{ start: 0, end: 4200, label: 'Clip' },
@@ -41,6 +42,9 @@
 	}
 
 	.panel {
+		display: flex;
+		flex-direction: column;
+		gap: var(--gap-sibling, 8px);
 		position: absolute;
 		top: 34px;
 		left: 20px;

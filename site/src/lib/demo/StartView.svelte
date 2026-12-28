@@ -142,12 +142,13 @@
 		align-items: center;
 		gap: var(--gap-detail, 4px);
 		height: var(--control-height, 30px);
-		margin-left: auto;
+		margin-left: var(--gap-sibling, 8px);
 		padding: 0 8px;
 		border-radius: 6px;
 	}
 
 	.toolbar :global(.settings) {
+		margin-left: auto;
 		box-sizing: border-box;
 		width: 30px;
 		height: 30px;

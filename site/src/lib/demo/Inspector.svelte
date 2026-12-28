@@ -9,6 +9,7 @@
 	import Rail from './Rail.svelte';
 	import Slider from '#lib/ui/Slider.svelte';
 	import GradientSwatches from '#lib/ui/GradientSwatches.svelte';
+	import ColorWell from '#lib/ui/ColorWell.svelte';
 	import { GRADIENTS, type GradientId } from '#lib/ui/gradient.js';
 
 	type Props = {
@@ -43,13 +44,13 @@
 			<Segmented items={['Gradient', 'Color', 'Image']} selected={0} stretch />
 			<GradientSwatches selected={gradient} pressed={pressed?.startsWith('gradient:') ? (pressed.slice(9) as GradientId) : null} />
 			<Slider label="Angle" value={GRADIENTS[gradient].angle / 360} text="{GRADIENTS[gradient].angle}°" />
-			<div class="row">
+			<div class="row color-row">
 				<span>From</span>
-				<span class="color" style:background={GRADIENTS[gradient].from}></span>
+				<ColorWell color={GRADIENTS[gradient].from} />
 			</div>
-			<div class="row">
+			<div class="row color-row">
 				<span>To</span>
-				<span class="color" style:background={GRADIENTS[gradient].to}></span>
+				<ColorWell color={GRADIENTS[gradient].to} />
 			</div>
 		</section>
 		<section>
@@ -200,11 +201,8 @@
 		background: var(--on-accent);
 	}
 
-	.color {
-		width: 172px;
-		height: 30px;
-		border-radius: 6px;
-		box-shadow: inset 0 0 0 0.5px var(--control-edge);
+	.color-row {
+		min-height: var(--color-tile-size, 40px);
 	}
 
 	.combo {

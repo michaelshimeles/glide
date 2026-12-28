@@ -10,7 +10,8 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter(),
+			// Keep builds reproducible on newer local Node versions; Vercel supports 24.
+			adapter: adapter({ runtime: 'nodejs24.x' }),
 			// A one-page site has nothing to refresh, so don't poll for new deployments.
 			version: { pollInterval: 0 }
 		})

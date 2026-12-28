@@ -81,6 +81,7 @@
 	--gap-task: 32px;
 	--panel-inset: 20px;
 	--control-height: 30px;
+	--color-tile-size: 40px;
 	font-family: var(--ui);
 }
 

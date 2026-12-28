@@ -61,6 +61,7 @@ export const CHUNK_ICONS = {
 	"waveform": [{"tag":"path","d":"M5 1V15H7V1H5Z"},{"tag":"path","d":"M9 6V10H11V6H9Z"},{"tag":"path","d":"M13 12V4H15V12H13Z"},{"tag":"path","d":"M1 3V13H3V3H1Z"}],
 	"x": [{"tag":"path","d":"M6.22 8L1.10889 0H4.66889L8 5.21391L11.3311 0H14.8911L9.78 8L14.8911 16H11.3311L8 10.7861L4.66889 16H1.10889L6.22 8Z"}],
 	"zoom-in": [{"tag":"path","fillRule":"evenodd","clipRule":"evenodd","d":"M11.1922 12.6064C10.0236 13.4816 8.57234 14 7 14C3.13401 14 0 10.866 0 7C0 3.13401 3.13401 0 7 0C10.866 0 14 3.13401 14 7C14 8.57234 13.4816 10.0236 12.6064 11.1922L15.7071 14.2929L14.2929 15.7071L11.1922 12.6064ZM4 6H6L6 4L8 4L8 6L10 6V8L8 8V10H6V8L4 8L4 6Z"}],
+	"zoom-out": [{"tag":"path","fillRule":"evenodd","clipRule":"evenodd","d":"M11.1922 12.6064C10.0236 13.4816 8.57234 14 7 14C3.13401 14 0 10.866 0 7C0 3.13401 3.13401 0 7 0C10.866 0 14 3.13401 14 7C14 8.57234 13.4816 10.0236 12.6064 11.1922L15.7071 14.2929L14.2929 15.7071L11.1922 12.6064ZM4 6H10V8H4V6Z"}],
 } as const satisfies Record<string, readonly ChunkShape[]>;
 
 export type ChunkIcon = keyof typeof CHUNK_ICONS;

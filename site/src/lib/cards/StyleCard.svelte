@@ -46,7 +46,7 @@
 			<h5>Background</h5>
 			<Segmented items={['Gradient', 'Color', 'Image']} selected={0} />
 			<div class="swatches">
-				<GradientSwatches selected={look.gradient} width={32} height={32} gap={6} />
+				<GradientSwatches selected={look.gradient} tileSize={32} gap={6} />
 			</div>
 			<Slider label="Padding" value={padding / 40} text="{padding.toFixed(1)}%" />
 			<Slider label="Roundness" value={roundness / 60} text="{Math.round(roundness)} px" />

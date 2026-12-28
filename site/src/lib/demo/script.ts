@@ -20,23 +20,25 @@ const toDesk = (p: Point): Point => ({ x: (p.x - DESK.x) / DESK.scale, y: (p.y -
 
 /** Editor regions in window points: preview above the timeline, inspector on the right. */
 export const EDITOR = {
-	preview: { x: 0, y: 40, w: 948, h: 516 },
-	canvas: { w: 908, h: 454 },
-	timeline: { x: 12, y: 564, w: 920 }
+	preview: { x: 0, y: 40, w: 948, h: 462 },
+	canvas: { w: 828, h: 414 },
+	playback: { x: 0, y: 502, w: 948, h: 46 },
+	timeline: { x: 12, y: 548, w: 920 }
 };
 
 /** Where the pointer clicks, in window points, measured from the rendered views. Slider entries are the track's left edge. */
 export const TARGETS = {
 	window: { x: 1168.1, y: 99 },
 	record: { x: 656, y: 752 },
-	play: { x: 28, y: 580 },
+	play: { x: 474, y: 517 },
+	recordOptions: { x: 1147, y: 19.5 },
 	cursor: { x: 974, y: 114 },
 	background: { x: 974, y: 70 },
 	smooth: { x: 1059.8, y: 261 },
 	off: { x: 1272.1, y: 261 },
-	gradients: { x: 1037, y: 139, step: 42 },
-	padding: { x: 1204, y: 417 },
-	roundness: { x: 1204, y: 455 },
+	gradients: { x: 1040, y: 142, step: 48 },
+	padding: { x: 1204, y: 443 },
+	roundness: { x: 1204, y: 481 },
 	export: { x: 1262, y: 19.5 },
 	go: { x: 786, y: 589 }
 };
@@ -83,9 +85,11 @@ export const T = {
 	rec: 4000,
 	stop: 6950,
 	editor: 7300,
-	pops: [7950, 8100],
-	play: 8450,
-	playback: 8550,
+	options: 7700,
+	optionsClose: 8900,
+	pops: [9100, 9250],
+	play: 9500,
+	playback: 9600,
 	cursor: 12_700,
 	off: 13_400,
 	smooth: 14_900,
@@ -142,7 +146,8 @@ const BEFORE: Glide[] = [
 	{ start: 2350, end: 3300, to: fromDesk(REST) }
 ];
 const AFTER: Glide[] = [
-	{ start: 7500, end: 8350, to: fromApp(TARGETS.play) },
+	{ start: 7500, end: 7650, to: fromApp(TARGETS.recordOptions) },
+	{ start: 8900, end: 9400, to: fromApp(TARGETS.play) },
 	{ start: 12_100, end: 12_600, to: fromApp(TARGETS.cursor) },
 	{ start: 12_950, end: 13_300, to: fromApp(TARGETS.off) },
 	{ start: 14_450, end: 14_800, to: fromApp(TARGETS.smooth) },
@@ -189,6 +194,7 @@ export const CLICKS: { t: number; target: string }[] = [
 	{ t: T.record, target: 'record' },
 	...REC.clicks.map((c) => ({ t: T.rec + c.t, target: 'desk' })),
 	{ t: T.stop, target: 'stop' },
+	{ t: T.options, target: 'record-options' },
 	{ t: T.play, target: 'play' },
 	{ t: T.cursor, target: 'cursor' },
 	{ t: T.off, target: 'off' },
@@ -227,7 +233,7 @@ function caption(text: string, start: number, end: number): Caption {
 export const CAPTIONS = [
 	caption('Pick a window and press record.', 200, 1500),
 	caption('Click around like you normally would.', 4300, 5900),
-	caption('It zooms in on what you click.', 8700, 9500),
+	caption('It zooms in on what you click.', 9700, 10_500),
 	caption('Shaky moves come out smooth.', 13_500, 15_300),
 	caption('Pick a gradient and frame the shot.', 17_500, 19_500),
 	caption('Then export, faster than real time.', 23_300, 24_700)

@@ -74,6 +74,7 @@
 				roundness={roundness(t)}
 				zooms={[easeOutBack(span(t, T.pops[0], T.pops[0] + 320)), easeOutBack(span(t, T.pops[1], T.pops[1] + 320))]}
 				pressed={held}
+				recordOptions={t >= T.options && t < T.optionsClose}
 				sheet={{
 					shown: easeOut(span(t, T.sheet, T.sheet + 240)),
 					progress: t >= T.progress[0] ? span(t, T.progress[0], T.progress[1]) : null,
