@@ -100,11 +100,11 @@ fn transport(ui: &mut Ui, clock: &str, playing: bool, looping: bool) -> Option<C
 fn tools(ui: &mut Ui, camera: bool, scale: &mut f32) -> Option<Command> {
     let mut command = None;
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
+        ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
         let bar = ui.available_rect_before_wrap();
         let additions = if camera { ADD } else { &ADD[..2] };
-        let split = button_width(ui, "Split", true);
-        let full = additions.iter().map(|(_, _, label, _)| button_width(ui, label, true) + theme::DETAIL_GAP).sum::<f32>();
+        let split = button_width(ui, "Split", true) + theme::ROW_GAP;
+        let full = additions.iter().map(|(_, _, label, _)| button_width(ui, label, true) + theme::ROW_GAP).sum::<f32>();
         let zoom_width = 2.0 * theme::CONTROL_H + theme::DETAIL_GAP;
         let room = bar.width() - split - theme::SECTION_GAP - zoom_width;
         let compact = room < full + theme::TASK_GAP;
@@ -128,6 +128,7 @@ fn tools(ui: &mut Ui, camera: bool, scale: &mut f32) -> Option<Command> {
             add_buttons(ui);
         }
 
+        ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
         ui.add_space((ui.available_width() - zoom_width).max(0.0));
         let size = vec2(theme::CONTROL_H, theme::CONTROL_H);
         let symbol = |ui: &mut Ui, name: &str, increase: bool, enabled: bool| {
@@ -179,6 +180,16 @@ mod tests {
         })
     }
 
+    fn command_edge(out: &FullOutput, name: &str, left: bool) -> Option<f32> {
+        out.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == name && !text.galley.elided => {
+                let button_left = text.pos.x - 28.0;
+                Some(if left { button_left } else { button_left + text.galley.size().x + 36.0 })
+            }
+            _ => None,
+        })
+    }
+
     fn zoom_icons(out: &FullOutput, width: f32) -> Vec<Pos2> {
         let mut centers: Vec<_> = out.shapes.iter().filter_map(|shape| match &shape.shape {
             egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => {
@@ -210,13 +221,30 @@ mod tests {
                 assert!((split.y - minus.y).abs() < 2.0 && (minus.y - plus.y).abs() < 2.0);
                 assert!(split.y - looping.y >= theme::CONTROL_H + theme::GROUP_GAP - 1.0);
                 let compact = label(&out, "Add").is_some();
-                if width == 584.0 && camera { assert!(!compact); }
-                if width >= 640.0 || !camera { assert!(!compact); }
+                if width == 584.0 && camera { assert!(compact); }
+                if width >= 760.0 || !camera { assert!(!compact); }
                 assert_eq!(label(&out, "Add zoom effect").is_some(), !compact);
                 assert_eq!(label(&out, "Add mask").is_some(), !compact);
                 assert_eq!(label(&out, "Add camera layout").is_some(), camera && !compact);
             }
         }
+    }
+
+    #[test]
+    fn editing_commands_have_eight_point_gaps_and_zoom_icons_stay_compact() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let (out, _) = render(&ctx, 1280.0, true, vec![]);
+        let labels = ["Split", "Add zoom effect", "Add mask", "Add camera layout"];
+        for pair in labels.windows(2) {
+            let right = command_edge(&out, pair[0], false).unwrap();
+            let next = command_edge(&out, pair[1], true).unwrap();
+            // Galley bounds can differ fractionally from the allocated button width.
+            assert!((next - right - theme::ROW_GAP).abs() < 0.25, "{} to {}: {}", pair[0], pair[1], next - right);
+        }
+        let icons = zoom_icons(&out, 1280.0);
+        assert_eq!(icons.len(), 2);
+        assert!((icons[1].x - icons[0].x - theme::CONTROL_H - theme::DETAIL_GAP).abs() < 0.01);
     }
 
     #[test]
