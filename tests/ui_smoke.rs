@@ -144,11 +144,18 @@ fn editor_and_home_render_every_panel() {
             note: live.is_none().then(|| "Choose a window to see it here.".into()),
             covered: None,
         };
+        let mut needs_fallback = source == home::SourceKind::Device && !cfg!(feature = "ios-capture");
         for mut script in [false, false, true, true] {
             t += 0.016;
             frame(&ctx, t, |ui| {
                 let a = home::start_view(ui, &mut settings, &mut devices, &projects, &mut thumbs, Some("permission note"), &live, &mut script);
-                assert!(matches!(a, home::Action::None));
+                if needs_fallback {
+                    assert!(matches!(a, home::Action::SaveSettings));
+                    assert_eq!(settings.source, home::SourceKind::Display);
+                    needs_fallback = false;
+                } else {
+                    assert!(matches!(a, home::Action::None));
+                }
             });
         }
     }

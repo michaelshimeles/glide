@@ -153,6 +153,16 @@ The local build uses the bundle name `Glide Clean Speech.app`. Keep it in
 `dist/` if you already have the original Glide installed. For automatic cleanup,
 follow [Set up speech cleanup](#set-up-speech-cleanup) above.
 
+Normal builds hide iPhone/iPad capture. A unique build that needs it can restore
+the existing implementation with:
+
+```sh
+FEATURES=ios-capture scripts/build.sh
+```
+
+If iPhone/iPad was selected previously, a normal build falls back to Display and
+keeps the saved device id and other settings unchanged.
+
 Build output goes to `~/.cache/cargo-target/screenstudio-rs` (override with
 `CARGO_TARGET_DIR`), never into the repository.
 

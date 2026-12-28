@@ -6,6 +6,11 @@ license = "MIT OR Apache-2.0"
 description = "A fast, native macOS screen recorder and editor for polished product videos"
 default-run = "glide"
 
+[features]
+default = []
+# Re-enable iPhone/iPad capture only in a unique build that needs it.
+ios-capture = []
+
 [lib]
 name = "glide"
 path = "src/lib.rs"

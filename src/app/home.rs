@@ -595,9 +595,34 @@ fn panel_button(ui: &mut Ui, label: &str) -> egui::Response {
     ui.add_sized([ui.available_width(), theme::CONTROL_H], egui::Button::new(label))
 }
 
+/// Capture sources shown in normal builds. The device implementation remains
+/// intact for a unique `ios-capture` build.
+fn source_options() -> Vec<(SourceKind, &'static str)> {
+    let mut options = vec![
+        (SourceKind::Display, source_name(SourceKind::Display)),
+        (SourceKind::Window, source_name(SourceKind::Window)),
+        (SourceKind::Area, source_name(SourceKind::Area)),
+    ];
+    if cfg!(feature = "ios-capture") {
+        options.push((SourceKind::Device, source_name(SourceKind::Device)));
+    }
+    options
+}
+
+/// Do not leave an invisible device selected when upgrading from a build that
+/// offered it. Other settings and the saved iOS device id are left untouched.
+fn normalize_source(s: &mut Settings) -> Action {
+    if !cfg!(feature = "ios-capture") && s.source == SourceKind::Device {
+        s.source = SourceKind::Display;
+        Action::SaveSettings
+    } else {
+        Action::None
+    }
+}
+
 /// Recording setup for the sidebar.
 pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permission_note: Option<&str>) -> Action {
-    let mut action = Action::None;
+    let mut action = normalize_source(s);
     ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
     ui.add_space(f32::from(theme::PANEL_INSET));
     if let Some(note) = permission_note {
@@ -615,7 +640,7 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
     }
 
     heading_text(ui, "Capture");
-    choice(ui, &mut s.source, &[SourceKind::Display, SourceKind::Window, SourceKind::Area, SourceKind::Device].map(|kind| (kind, source_name(kind))));
+    choice(ui, &mut s.source, &source_options());
     gap(ui, theme::ROW_GAP);
     match s.source {
         SourceKind::Display => {
@@ -1041,15 +1066,15 @@ impl Chrome<'_> {
     /// The main button records immediately. Its chevron edits the next capture.
     pub fn record_controls(&mut self, ui: &mut Ui) {
         let s = &mut *self.settings;
-        let mut a = Action::None;
+        let mut a = normalize_source(s);
         ui.spacing_mut().item_spacing.x = 1.;
         let source = source_name(s.source);
         let menu = egui::Button::new("").min_size(vec2(30., theme::CONTROL_H))
             .corner_radius(egui::CornerRadius { ne: 7, se: 7, ..Default::default() });
         let (r, _) = egui::containers::menu::MenuButton::from_button(menu).ui(ui, |ui| {
             ui.label(RichText::new("Next recording").font(theme::semibold(theme::BODY)));
-            for k in [SourceKind::Display, SourceKind::Window, SourceKind::Area, SourceKind::Device] {
-                if widgets::menu_item(ui, source_name(k), s.source == k).clicked() {
+            for (k, label) in source_options() {
+                if widgets::menu_item(ui, label, s.source == k).clicked() {
                     s.source = k;
                 }
             }
@@ -1598,6 +1623,31 @@ mod tests {
     }
 
     #[test]
+    fn device_source_follows_the_build_feature_without_losing_saved_settings() {
+        let enabled = cfg!(feature = "ios-capture");
+        let options = source_options();
+        assert_eq!(options.len(), if enabled { 4 } else { 3 });
+        assert_eq!(options.iter().any(|(kind, _)| *kind == SourceKind::Device), enabled);
+
+        let mut settings = Settings {
+            source: SourceKind::Device,
+            ios_device: Some("saved-device".into()),
+            mic: true,
+            ..Default::default()
+        };
+        let action = normalize_source(&mut settings);
+        if enabled {
+            assert!(matches!(action, Action::None));
+            assert_eq!(settings.source, SourceKind::Device);
+        } else {
+            assert!(matches!(action, Action::SaveSettings));
+            assert_eq!(settings.source, SourceKind::Display);
+        }
+        assert_eq!(settings.ios_device.as_deref(), Some("saved-device"));
+        assert!(settings.mic);
+    }
+
+    #[test]
     fn setup_controls_fit_and_follow_the_capture_source() {
         let ctx = egui::Context::default();
         theme::install_fonts(&ctx);
@@ -1627,6 +1677,12 @@ mod tests {
             s.source = source;
             let labels = render(&mut s, &mut dev, vec![]);
             let has = |name| labels.iter().any(|(label, _)| label == name);
+            if source == SourceKind::Device && !cfg!(feature = "ios-capture") {
+                assert!(!has("iPhone/iPad"));
+                assert!(has("Main display"));
+                assert_eq!(s.source, SourceKind::Display);
+                continue;
+            }
             assert_eq!(has("Desktop"), matches!(source, SourceKind::Display | SourceKind::Area));
             assert_eq!(has("Select window…"), source == SourceKind::Window);
             assert_eq!(has("Refresh devices"), source == SourceKind::Device);

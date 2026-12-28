@@ -57,7 +57,7 @@
 			<span class={{ on: !chosen }}>Display</span>
 			<span class={{ on: chosen, pressed: pressed === 'window' }} data-target="window">Window</span>
 			<span>Area</span>
-			<span>iPhone/iPad</span>
+			<!-- Normal builds hide Device; native `FEATURES=ios-capture` restores it. -->
 		</div>
 		<div class="row">
 			{#if chosen}
@@ -264,7 +264,6 @@
 			filter 0.1s;
 	}
 
-	.sidebar > .choice span { font-size: var(--caption-size, 11px); }
 	.rate .choice span { flex-basis: 0; }
 
 	.choice .on {

@@ -2,11 +2,16 @@
 # Build glide, assemble dist/Glide Clean Speech.app with its icon, and code-sign it with a
 # stable identity so macOS privacy grants (screen, mic, camera, speech)
 # survive rebuilds. Usage: scripts/build.sh   (PROFILE=debug for a debug build)
+# FEATURES=ios-capture scripts/build.sh restores iPhone/iPad capture for a unique build.
 set -eu
 cd "$(dirname "$0")/.."
 PROFILE="${PROFILE:-release}"
 . scripts/env.sh
-if [ "$PROFILE" = release ]; then cargo build --release; else cargo build; fi
+if [ "$PROFILE" = release ]; then
+  if [ -n "${FEATURES:-}" ]; then cargo build --release --features "$FEATURES"; else cargo build --release; fi
+else
+  if [ -n "${FEATURES:-}" ]; then cargo build --features "$FEATURES"; else cargo build; fi
+fi
 BIN="$CARGO_TARGET_DIR/$PROFILE/glide"
 APP="dist/Glide Clean Speech.app"
 STAGE="dist/.Glide Clean Speech.app.new"
