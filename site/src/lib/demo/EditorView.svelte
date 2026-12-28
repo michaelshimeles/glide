@@ -97,7 +97,7 @@
 		style:width="{EDITOR.playback.w}px"
 		style:height="{EDITOR.playback.h}px"
 	>
-		<Playback currentTime={r} duration={REC.duration} {playing} />
+		<Playback currentTime={r} duration={REC.duration} {playing} pressed={pressed === 'play'} loopPressed={pressed === 'loop'} />
 	</div>
 
 	<Inspector {tab} {smoothing} gradient={gradient.id} {padding} {roundness} {pressed} />

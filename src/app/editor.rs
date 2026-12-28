@@ -925,7 +925,7 @@ impl Editor {
         // Keep the transport on the preview surface, above the timeline boundary.
         let canvas = if ui.visuals().dark_mode { Color32::from_rgb(0x1c, 0x1c, 0x1e) } else { Color32::from_rgb(0xe4, 0xe4, 0xe7) };
         egui::Panel::bottom("preview-playback")
-            .exact_size(theme::CONTROL_H + theme::GROUP_GAP)
+            .exact_size(super::transport::PLAY_SIZE + theme::GROUP_GAP)
             .resizable(false)
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(canvas).inner_margin(egui::Margin { bottom: theme::GROUP_GAP as i8, ..Default::default() }))

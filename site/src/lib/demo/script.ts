@@ -20,9 +20,9 @@ const toDesk = (p: Point): Point => ({ x: (p.x - DESK.x) / DESK.scale, y: (p.y -
 
 /** Editor regions in window points: preview above the timeline, inspector on the right. */
 export const EDITOR = {
-	preview: { x: 0, y: 40, w: 948, h: 462 },
-	canvas: { w: 828, h: 414 },
-	playback: { x: 0, y: 502, w: 948, h: 46 },
+	preview: { x: 0, y: 40, w: 948, h: 452 },
+	canvas: { w: 808, h: 404 },
+	playback: { x: 0, y: 492, w: 948, h: 56 },
 	timeline: { x: 12, y: 548, w: 920 }
 };
 
@@ -30,7 +30,7 @@ export const EDITOR = {
 export const TARGETS = {
 	window: { x: 1168.1, y: 99 },
 	record: { x: 656, y: 752 },
-	play: { x: 474, y: 517 },
+	play: { x: 474, y: 512 },
 	recordOptions: { x: 1147, y: 19.5 },
 	cursor: { x: 974, y: 114 },
 	background: { x: 974, y: 70 },

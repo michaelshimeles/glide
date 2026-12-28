@@ -167,6 +167,9 @@ enum Cmd {
         /// Draw the recording source and capture menu.
         #[arg(long)]
         record_options: bool,
+        /// Render one transport state without the rest of the editor.
+        #[arg(long, value_parser = ["idle", "hover", "pressed", "selected", "focus", "disabled", "playing"])]
+        transport_state: Option<String>,
         /// Start view: show a live preview (display or synthetic).
         #[arg(long, value_parser = ["display", "synthetic"])]
         live: Option<String>,
@@ -330,7 +333,7 @@ fn main() -> Result<()> {
             println!("{}", output.display());
             Ok(())
         }
-        Some(Cmd::Snapshot { project, tab, select, export_sheet, export_state, key_settings, fresh, light, at, window, recents, record_options, live, output }) => {
+        Some(Cmd::Snapshot { project, tab, select, export_sheet, export_state, key_settings, fresh, light, at, window, recents, record_options, transport_state, live, output }) => {
             use glide::app::editor::Tab;
             let tab = tab.map(|t| {
                 match t.to_ascii_lowercase().as_str() {
@@ -353,6 +356,7 @@ fn main() -> Result<()> {
                 window,
                 recents,
                 record_options,
+                transport_state,
                 live,
             };
             glide::app::snapshot::render(&shot, &output)?;

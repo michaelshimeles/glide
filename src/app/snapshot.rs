@@ -33,6 +33,8 @@ pub struct Shot<'a> {
     pub recents: bool,
     /// Draw the recording source and capture menu.
     pub record_options: bool,
+    /// Render one transport state without the rest of the editor.
+    pub transport_state: Option<String>,
     /// Start view: show a live preview, of the main display ("display") or
     /// of Glide's synthetic demo screen ("synthetic").
     pub live: Option<String>,
@@ -46,7 +48,7 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
     ctx.set_theme(if shot.dark { egui::Theme::Dark } else { egui::Theme::Light });
     theme::apply(&ctx);
     let ppp = 2.0f32;
-    let (w, h) = shot.size;
+    let (w, h) = if shot.transport_state.is_some() { (640.0, 112.0) } else { shot.size };
 
     let mut editor = match shot.project {
         Some(p) => Some(Editor::open(p, gpu.clone())?),
@@ -178,24 +180,44 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
             }
         }
         let mut out = ctx.run_ui(input, |ui| {
-            if shot.recents {
-                egui::Popup::open_id(ui.ctx(), home::recordings_menu_id());
-            }
-            if shot.record_options {
-                egui::Popup::open_id(ui.ctx(), home::record_options_menu_id());
-            }
-            match &mut editor {
-                Some(ed) => {
-                    let mut chrome = home::Chrome { settings: &mut settings, devices: &mut devices, projects: &projects, thumbs: &mut thumbs, action: home::Action::None };
-                    ed.ui(ui, &mut renderer, &mut chrome);
+            if let Some(state) = &shot.transport_state {
+                let background = if ui.visuals().dark_mode {
+                    egui::Color32::from_rgb(0x1c, 0x1c, 0x1e)
+                } else {
+                    egui::Color32::from_rgb(0xe4, 0xe4, 0xe7)
+                };
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::new().fill(background).inner_margin(egui::Margin::same(32)))
+                    .show(ui, |ui| {
+                        super::transport::set_preview(ui, state);
+                        super::transport::transport(
+                            ui,
+                            "0:00.0",
+                            "0:48.7",
+                            state.as_str() == "playing",
+                            state.as_str() == "selected",
+                        );
+                    });
+            } else {
+                if shot.recents {
+                    egui::Popup::open_id(ui.ctx(), home::recordings_menu_id());
                 }
-                None => {
-                    let mut script = shot.tab == Some(super::editor::Tab::Teleprompter);
-                    home::start_view(ui, &mut settings, &mut devices, &projects, &mut thumbs, None, &live, &mut script);
+                if shot.record_options {
+                    egui::Popup::open_id(ui.ctx(), home::record_options_menu_id());
                 }
-            }
-            if key_dialog.is_some() {
-                super::key_settings::show(ui, &mut key_dialog, true);
+                match &mut editor {
+                    Some(ed) => {
+                        let mut chrome = home::Chrome { settings: &mut settings, devices: &mut devices, projects: &projects, thumbs: &mut thumbs, action: home::Action::None };
+                        ed.ui(ui, &mut renderer, &mut chrome);
+                    }
+                    None => {
+                        let mut script = shot.tab == Some(super::editor::Tab::Teleprompter);
+                        home::start_view(ui, &mut settings, &mut devices, &projects, &mut thumbs, None, &live, &mut script);
+                    }
+                }
+                if key_dialog.is_some() {
+                    super::key_settings::show(ui, &mut key_dialog, true);
+                }
             }
         });
 

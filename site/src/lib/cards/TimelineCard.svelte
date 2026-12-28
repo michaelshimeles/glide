@@ -46,7 +46,7 @@
 		flex-direction: column;
 		gap: var(--gap-sibling, 8px);
 		position: absolute;
-		top: 34px;
+		top: 32px;
 		left: 20px;
 		width: 466px;
 		padding: 10px;
