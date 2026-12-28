@@ -14,6 +14,7 @@ use crate::project::model::{Codec, ExportFormat, ExportSettings, Quality};
 
 const WIDTH: f32 = 420.0;
 const FIELD_H: f32 = theme::CAPTION_LINE_H + theme::DETAIL_GAP + theme::CONTROL_H;
+const CODEC_ERROR: &str = "Choose HEVC or reduce resolution (H.264 max: 4096×2304).";
 
 type ExportResult = Result<(PathBuf, Stats), String>;
 
@@ -76,11 +77,15 @@ fn header(ui: &mut Ui, ed: &Editor, open: &mut bool) {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Export").font(theme::semibold(theme::TITLE)).color(p.text));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let close = widgets::icon_button_sized(ui, Icon::X, !running, vec2(theme::CONTROL_H, theme::CONTROL_H));
+                    let close = ui
+                        .add_enabled_ui(!running, |ui| widgets::flat_button(ui, "Close", None, false))
+                        .inner;
                     if close.clicked() {
                         *open = false;
                     }
-                    close.on_hover_text(if running { "Cancel the export before closing" } else { "Close" });
+                    if running {
+                        close.on_hover_text("Cancel the export before closing");
+                    }
                     widgets::gap_x(ui, theme::ROW_GAP);
                     widgets::caption(ui, format_name(ed.project.export.format));
                 });
@@ -104,7 +109,6 @@ enum Field {
     Resolution,
     FrameRate,
     Quality,
-    Codec,
     TargetSize,
 }
 
@@ -114,7 +118,7 @@ fn settings(ui: &mut Ui, ed: &mut Editor) {
     field_pair(ui, &mut s, Field::FrameRate, Field::Quality);
     let width = ui.available_width();
     if s.format == ExportFormat::Mp4 {
-        field(ui, &mut s, Field::Codec, width);
+        codec_field(ui, ed, &mut s, width);
         if s.fits_size() {
             widgets::panel_divider(ui);
             let mut fit = s.target_mb.is_some();
@@ -156,7 +160,6 @@ fn field(ui: &mut Ui, s: &mut ExportSettings, kind: Field, width: f32) {
             Field::Resolution => "Resolution",
             Field::FrameRate => "Frame rate",
             Field::Quality => "Quality",
-            Field::Codec => "Codec",
             Field::TargetSize => "Target size",
         };
         ui.label(
@@ -206,15 +209,48 @@ fn field(ui: &mut Ui, s: &mut ExportSettings, kind: Field, width: f32) {
                     }
                 });
             }
-            Field::Codec => {
-                widgets::choice(ui, &mut s.codec, &[(Codec::H264, "H.264"), (Codec::Hevc, "HEVC"), (Codec::Prores, "ProRes")]);
-            }
             Field::TargetSize => {
                 if let Some(mb) = s.target_mb.as_mut() {
                     let width = ui.available_width();
                     ui.add_sized([width, theme::CONTROL_H], egui::DragValue::new(mb).range(1..=4000).suffix(" MB"));
                 }
             }
+        }
+    });
+}
+
+pub(crate) fn codec_error(ed: &Editor, s: &ExportSettings) -> Option<&'static str> {
+    if s.format != ExportFormat::Mp4 {
+        return None;
+    }
+    let (w, h) = ed.preview.scene.sizes.render_size(s.height);
+    (s.codec_for(w, h) != s.codec).then_some(CODEC_ERROR)
+}
+
+fn codec_field(ui: &mut Ui, ed: &Editor, s: &mut ExportSettings, width: f32) {
+    let error = codec_error(ed, s);
+    let height = FIELD_H + if error.is_some() { theme::CAPTION_LINE_H + theme::DETAIL_GAP } else { 0.0 };
+    ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
+        ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
+        let p = pal(ui);
+        ui.label(
+            RichText::new("Codec")
+                .size(theme::CAPTION)
+                .line_height(Some(theme::CAPTION_LINE_H))
+                .color(p.secondary),
+        );
+        widgets::choice(ui, &mut s.codec, &[(Codec::H264, "H.264"), (Codec::Hevc, "HEVC"), (Codec::Prores, "ProRes")]);
+        if let Some(error) = error {
+            let color = if ui.visuals().dark_mode { Color32::from_rgb(255, 112, 105) } else { Color32::from_rgb(185, 36, 32) };
+            ui.add(
+                egui::Label::new(
+                    RichText::new(error)
+                        .size(theme::CAPTION)
+                        .line_height(Some(theme::CAPTION_LINE_H))
+                        .color(color),
+                )
+                .wrap(),
+            );
         }
     });
 }
@@ -239,9 +275,6 @@ fn summary(ui: &mut Ui, ed: &Editor, s: &ExportSettings) {
             if !ed.project.timeline.speech.is_empty() {
                 let count = ed.project.timeline.speech.len();
                 widgets::caption(ui, &format!("Includes {count} speech {} from the timeline.", if count == 1 { "cut" } else { "cuts" }));
-            }
-            if s.format == ExportFormat::Mp4 && s.codec_for(rw, rh) != s.codec {
-                note(ui, "HEVC will be used at this size (H.264 stops at 4096×2304).");
             }
             if (w, h) != (rw, rh) {
                 note(ui, &format!("This Mac's encoder is limited to {rw}×{rh}; export will be {w}×{h}."));
@@ -393,14 +426,18 @@ fn footer(ui: &mut Ui, ed: &mut Editor, open: &mut bool) {
                 Some(Err(_)) => "Retry".to_string(),
                 None => format!("Export {}", format_name(ed.project.export.format)),
             };
-            let enabled = !ed.speech.busy();
+            let validation = codec_error(ed, &ed.project.export);
+            let speech_busy = ed.speech.busy();
+            let enabled = validation.is_none() && !speech_busy;
             let response = ui
                 .add_enabled_ui(enabled, |ui| widgets::primary_sized(ui, &label, vec2(128.0, theme::CONTROL_H)))
                 .inner;
-            let response = if enabled {
-                response
-            } else {
+            let response = if let Some(error) = validation {
+                response.on_hover_text(error)
+            } else if speech_busy {
                 response.on_hover_text("Analyzing speech… Export will be available when cleanup finishes.")
+            } else {
+                response
             };
             if response.clicked() {
                 ed.start_export();
@@ -456,6 +493,30 @@ mod tests {
         assert_eq!(resolution.x, quality.x);
         assert_eq!(rate.y - format.y, FIELD_H + theme::GROUP_GAP);
         assert_eq!(resolution.x - format.x, (WIDTH - 2.0 * theme::PANEL_INSET as f32 + theme::GROUP_GAP) / 2.0);
+    }
+
+    #[test]
+    fn invalid_h264_is_explicit_and_cannot_start_a_job() {
+        let dir = std::env::temp_dir().join(format!("glide-export-codec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Large.glide");
+        crate::synth::write_package(&path, 1.0, 5120, 2880).unwrap();
+        let gpu = crate::render::Gpu::headless().unwrap();
+        let mut ed = Editor::open(&path, gpu).unwrap();
+        assert_eq!(codec_error(&ed, &ed.project.export), Some(CODEC_ERROR));
+        let before = ed.project.export;
+        ed.start_export();
+        assert!(ed.export.running.is_none());
+        assert_eq!(ed.status.as_deref(), Some(CODEC_ERROR));
+        assert_eq!(ed.project.export, before);
+
+        ed.project.export.codec = Codec::Hevc;
+        assert_eq!(codec_error(&ed, &ed.project.export), None);
+        ed.project.export.codec = Codec::H264;
+        ed.project.export.height = 720;
+        assert_eq!(codec_error(&ed, &ed.project.export), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

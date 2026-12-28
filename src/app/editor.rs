@@ -609,6 +609,11 @@ impl Editor {
     }
 
     pub fn start_export(&mut self) {
+        if let Some(error) = super::export_dialog::codec_error(self, &self.project.export) {
+            self.status = Some(error.into());
+            self.export.open = true;
+            return;
+        }
         let settings = self.project.export;
         let output = export::default_output(&self.package.root, &settings);
         let job = Job {

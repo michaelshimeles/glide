@@ -15,6 +15,7 @@
 		fit?: boolean;
 		target?: number;
 		warning?: string | null;
+		codecError?: string | null;
 		error?: string | null;
 	};
 
@@ -32,6 +33,7 @@
 		fit = false,
 		target = 10,
 		warning = null,
+		codecError = null,
 		error = null
 	}: Props = $props();
 
@@ -71,7 +73,7 @@
 	<div class="head">
 		<span class="title">Export</span>
 		<span class="format">{format}</span>
-		<span class="close"><Icon name="x" size={16} /></span>
+		<span class="close">Close</span>
 	</div>
 	<div class="body">
 		{#if running}
@@ -129,9 +131,10 @@
 				</div>
 			</div>
 			{#if format === 'MP4'}
-				<div class="field">
+				<div class={['field', { 'has-error': codecError }]}>
 					<span class="field-label">Codec</span>
 					<Segmented items={['H.264', 'HEVC', 'ProRes']} selected={['H.264', 'HEVC', 'ProRes'].indexOf(codec)} stretch />
+					{#if codecError}<span class="validation">{codecError}</span>{/if}
 				</div>
 				{#if codec !== 'ProRes'}
 					<div class="divider"></div>
@@ -155,8 +158,9 @@
 			{:else}
 				<span class="button">{done || error ? 'Close' : 'Cancel'}</span>
 				<span
-					class={['primary', { pressed }]}
-					data-target={done || error ? undefined : 'go'}
+					class={['primary', { pressed, disabled: Boolean(codecError) }]}
+					aria-disabled={codecError ? 'true' : undefined}
+					data-target={done || error || codecError ? undefined : 'go'}
 				>{done ? 'Export again' : error ? 'Retry' : `Export ${format}`}</span>
 			{/if}
 		</div>
@@ -197,13 +201,14 @@
 	}
 
 	.close {
-		display: grid;
-		place-items: center;
-		box-sizing: border-box;
-		width: 30px;
-		height: 30px;
-		padding: 7px;
-		color: var(--text);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		height: var(--control-height, 30px);
+		padding: 0 8px;
+		border-radius: 6px;
+		color: var(--secondary);
+		font-size: var(--body-size, 13px);
 	}
 
 	.body {
@@ -224,6 +229,16 @@
 		flex-direction: column;
 		gap: var(--gap-detail, 4px);
 		height: 50px;
+	}
+
+	.field.has-error {
+		height: 70px;
+	}
+
+	.validation {
+		color: var(--record);
+		font-size: var(--caption-size, 11px);
+		line-height: 16px;
 	}
 
 	.field-label {
@@ -409,6 +424,10 @@
 
 	.primary.pressed {
 		filter: brightness(0.82);
+	}
+
+	.primary.disabled {
+		opacity: 0.45;
 	}
 
 	.footer {

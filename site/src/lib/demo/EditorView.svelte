@@ -19,7 +19,7 @@
 		/** How far each automatic zoom has popped onto the timeline. */
 		zooms: [number, number];
 		pressed: string | null;
-		sheet: { shown: number; progress: number | null; done: boolean };
+		sheet: { shown: number; progress: number | null; done: boolean; codecError?: string | null };
 	};
 
 	/** Glide's editor (`editor.rs`) playing back the recording from the first chapter. */
@@ -98,6 +98,7 @@
 			<ExportSheet
 				progress={sheet.progress}
 				done={sheet.done}
+				codecError={sheet.codecError}
 				pressed={pressed === 'go'}
 				seconds={REC.duration / 1000}
 				estimate={2}
