@@ -93,6 +93,7 @@ pub fn control_row(ui: &mut Ui, label: &str, height: f32, add: impl FnOnce(&mut 
 #[derive(Clone, Copy, PartialEq)]
 enum TextButtonKind {
     Flat,
+    Quiet,
     Menu,
     IconText,
 }
@@ -143,6 +144,8 @@ fn text_button(
         p.tertiary
     } else if selected && !menu {
         theme::ON_YELLOW
+    } else if matches!(kind, TextButtonKind::Quiet | TextButtonKind::IconText) {
+        if response.hovered() { p.text } else { p.secondary }
     } else {
         p.text
     };
@@ -188,6 +191,12 @@ fn label_width(ui: &Ui, label: &str) -> f32 {
 pub fn flat_button(ui: &mut Ui, label: &str, icon: Option<Icon>, selected: bool) -> Response {
     let width = label_width(ui, label) + 16.0 + if icon.is_some() { 20.0 } else { 0.0 };
     text_button(ui, label, icon, selected, true, width, theme::CONTROL_H, TextButtonKind::Flat)
+}
+
+/// Tertiary action: discoverable, but quieter than the document and primary action.
+pub fn flat_button_quiet(ui: &mut Ui, label: &str, icon: Option<Icon>, selected: bool) -> Response {
+    let width = label_width(ui, label) + 16.0 + if icon.is_some() { 20.0 } else { 0.0 };
+    text_button(ui, label, icon, selected, true, width, theme::CONTROL_H, TextButtonKind::Quiet)
 }
 
 /// Flat button with fixed bounds, for the precisely laid out recording strip.
@@ -429,6 +438,40 @@ mod tests {
         let menu_idle = render_menu(false);
         let menu_selected = render_menu(true);
         assert_eq!((menu_selected.min, menu_selected.max), (menu_idle.min, menu_idle.max));
+    }
+
+    #[test]
+    fn compact_icon_toggles_keep_their_bounds() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let render = |events, selected| {
+            let mut bounds = None;
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(80.0, 60.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    bounds = Some(icon_toggle_sized(ui, Icon::Waveform, "Speech", selected, true, vec2(30.0, 30.0)).rect);
+                },
+            );
+            bounds.unwrap()
+        };
+        let idle = render(vec![], false);
+        let pos = idle.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let hovered = render(vec![egui::Event::PointerMoved(pos)], false);
+        let pressed = render(vec![egui::Event::PointerMoved(pos), button(true)], false);
+        let selected = render(vec![button(false)], true);
+        assert_eq!((hovered.min, hovered.max), (idle.min, idle.max));
+        assert_eq!((pressed.min, pressed.max), (idle.min, idle.max));
+        assert_eq!((selected.min, selected.max), (idle.min, idle.max));
     }
 
     #[test]
@@ -684,13 +727,29 @@ pub fn fmt_time(ms: f64) -> String {
 
 /// Small borderless button painted with a Chunk interface icon.
 pub fn icon_button(ui: &mut Ui, icon: Icon, enabled: bool) -> Response {
-    let toolbar = matches!(icon, Icon::AngleLeft | Icon::Cog | Icon::ArrowRotateLeft | Icon::ArrowRotateRight);
+    let toolbar = matches!(
+        icon,
+        Icon::AngleLeft | Icon::Cog | Icon::ArrowRotateLeft | Icon::ArrowRotateRight | Icon::ArrowULeftUp | Icon::ArrowURightUp
+    );
     let size = if toolbar { vec2(theme::CONTROL_H, theme::CONTROL_H) } else { vec2(26.0, 22.0) };
-    icon_button_sized(ui, icon, enabled, size)
+    if toolbar {
+        icon_button_quiet_sized(ui, icon, enabled, size)
+    } else {
+        icon_button_sized(ui, icon, enabled, size)
+    }
 }
 
 /// Icon button with explicit stable bounds, used by the compact transport.
 pub fn icon_button_sized(ui: &mut Ui, icon: Icon, enabled: bool, size: egui::Vec2) -> Response {
+    icon_button_tone(ui, icon, enabled, size, false)
+}
+
+/// Tertiary icon action with a softer idle color and a clear hover color.
+pub fn icon_button_quiet_sized(ui: &mut Ui, icon: Icon, enabled: bool, size: egui::Vec2) -> Response {
+    icon_button_tone(ui, icon, enabled, size, true)
+}
+
+fn icon_button_tone(ui: &mut Ui, icon: Icon, enabled: bool, size: egui::Vec2, quiet: bool) -> Response {
     let enabled = enabled && ui.is_enabled();
     let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     let p = pal(ui);
@@ -704,7 +763,43 @@ pub fn icon_button_sized(ui: &mut Ui, icon: Icon, enabled: bool, size: egui::Vec
     if response.has_focus() {
         ui.painter().rect_stroke(rect, 6, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
     }
-    let color = if enabled { p.text } else { p.tertiary };
+    let color = if !enabled {
+        p.tertiary
+    } else if quiet && !response.hovered() {
+        p.secondary
+    } else {
+        p.text
+    };
+    icon.paint(ui, rect.center(), 16.0, color);
+    response
+}
+
+/// Icon-only toggle for compact transports. Selection never changes its bounds.
+pub fn icon_toggle_sized(ui: &mut Ui, icon: Icon, label: &str, selected: bool, enabled: bool, size: egui::Vec2) -> Response {
+    let enabled = enabled && ui.is_enabled();
+    let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+    let p = pal(ui);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled && ui.is_enabled(), selected, label)
+    });
+    if selected {
+        ui.painter().rect_filled(rect, CornerRadius::same(6), theme::accent());
+    } else if enabled && response.hovered() {
+        let fill = if response.is_pointer_button_down_on() { p.pressed } else { p.hover };
+        ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(rect, 6, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
+    }
+    let color = if !enabled {
+        p.tertiary
+    } else if selected {
+        theme::ON_YELLOW
+    } else if response.hovered() {
+        p.text
+    } else {
+        p.secondary
+    };
     icon.paint(ui, rect.center(), 16.0, color);
     response
 }

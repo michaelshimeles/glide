@@ -137,6 +137,7 @@
 	}
 
 	.recordings {
+		color: var(--secondary);
 		display: flex;
 		align-items: center;
 		gap: var(--gap-detail, 4px);
@@ -151,7 +152,7 @@
 		width: 30px;
 		height: 30px;
 		padding: 7px;
-		color: var(--text);
+		color: var(--secondary);
 	}
 
 	.preview {

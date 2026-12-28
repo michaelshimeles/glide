@@ -1054,7 +1054,7 @@ impl Chrome<'_> {
     pub fn recordings_menu(&mut self, ui: &mut Ui, open: Option<&Path>) {
         let dir = self.settings.dir();
         let mut a = Action::None;
-        let r = widgets::flat_button(ui, "Recordings", Some(widgets::Icon::AngleDown), false);
+        let r = widgets::flat_button_quiet(ui, "Recordings", Some(widgets::Icon::AngleDown), false);
         egui::Popup::menu(&r).show(|ui| {
             a = recents(ui, self.projects, self.thumbs, open, &dir);
         });
@@ -1069,9 +1069,53 @@ impl Chrome<'_> {
         let mut a = normalize_source(s);
         ui.spacing_mut().item_spacing.x = 1.;
         let source = source_name(s.source);
-        let menu = egui::Button::new("").min_size(vec2(30., theme::CONTROL_H))
-            .corner_radius(egui::CornerRadius { ne: 7, se: 7, ..Default::default() });
-        let (r, _) = egui::containers::menu::MenuButton::from_button(menu).ui(ui, |ui| {
+        let label = format!("Record {source}");
+        let p = pal(ui);
+        let text_width = ui
+            .painter()
+            .layout_no_wrap(label.clone(), theme::semibold(theme::BODY), p.text)
+            .size()
+            .x;
+        let main_w = text_width + 32.0;
+        let menu_w = 30.0;
+        let gap = theme::DETAIL_GAP;
+        let (group, _) = ui.allocate_exact_size(vec2(main_w + gap + menu_w, theme::CONTROL_H), Sense::hover());
+        let main_rect = egui::Rect::from_min_size(group.min, vec2(main_w, theme::CONTROL_H));
+        let menu_rect = egui::Rect::from_min_size(egui::pos2(main_rect.right() + gap, group.top()), vec2(menu_w, theme::CONTROL_H));
+        let main = ui.interact(main_rect, ui.id().with("record-main"), Sense::click());
+        let menu = ui.interact(menu_rect, ui.id().with("record-options"), Sense::click());
+        main.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Record {source}")));
+        menu.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Recording options"));
+
+        let painter = ui.painter();
+        painter.rect_filled(group, CornerRadius::same(7), p.control);
+        let main_corners = CornerRadius { nw: 7, sw: 7, ..Default::default() };
+        let menu_corners = CornerRadius { ne: 7, se: 7, ..Default::default() };
+        for (rect, response, corners) in [(main_rect, &main, main_corners), (menu_rect, &menu, menu_corners)] {
+            if response.hovered() {
+                let fill = if response.is_pointer_button_down_on() { p.pressed } else { p.hover };
+                painter.rect_filled(rect, corners, fill);
+            }
+        }
+        // One outer stroke, never an internal vertical divider.
+        painter.rect_stroke(group, CornerRadius::same(7), Stroke::new(1.0, p.control_border), egui::StrokeKind::Inside);
+        if main.has_focus() {
+            painter.rect_stroke(main_rect, main_corners, Stroke::new(1.5, p.accent_line), egui::StrokeKind::Inside);
+        }
+        if menu.has_focus() {
+            painter.rect_stroke(menu_rect, menu_corners, Stroke::new(1.5, p.accent_line), egui::StrokeKind::Inside);
+        }
+        painter.circle_filled(egui::pos2(main_rect.left() + 10.0, main_rect.center().y), 4.0, RED);
+        painter.text(
+            egui::pos2(main_rect.left() + 22.0, main_rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            label,
+            theme::semibold(theme::BODY),
+            p.text,
+        );
+        widgets::Icon::AngleDown.paint(ui, menu_rect.center(), 12.0, p.secondary);
+
+        egui::Popup::menu(&menu).show(|ui| {
             ui.label(RichText::new("Next recording").font(theme::semibold(theme::BODY)));
             for (k, label) in source_options() {
                 if widgets::menu_item(ui, label, s.source == k).clicked() {
@@ -1087,14 +1131,7 @@ impl Chrome<'_> {
                 a = Action::Back;
             }
         });
-        widgets::Icon::AngleDown.paint(ui, r.rect.center(), 12.0, pal(ui).secondary);
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Recording options"));
-        r.on_hover_text("Recording options");
-        let rec = egui::Button::new(format!("     Record {source}")).min_size(vec2(0., theme::CONTROL_H))
-            .corner_radius(egui::CornerRadius { nw: 7, sw: 7, ..Default::default() });
-        let response = ui.add(rec);
-        ui.painter().circle_filled(response.rect.left_center() + vec2(12., 0.), 4., RED);
-        if response.on_hover_text(format!("{}  ({})", source_summary(s, self.devices), s.hotkeys.record_label())).clicked() {
+        if main.on_hover_text(format!("{}  ({})", source_summary(s, self.devices), s.hotkeys.record_label())).clicked() {
             a = Action::Record;
         }
         self.set(a);
@@ -1500,6 +1537,54 @@ mod tests {
 
     fn win(id: u32, label: &str) -> WindowEntry {
         WindowEntry { id, label: label.into(), size: (800.0, 600.0), display: (1440.0, 900.0) }
+    }
+
+    #[test]
+    fn record_split_control_records_and_opens_its_menu() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut settings = Settings::default();
+        let mut devices = Devices::default();
+        let mut thumbs = Thumbs::default();
+        let mut chrome = Chrome { settings: &mut settings, devices: &mut devices, projects: &[], thumbs: &mut thumbs, action: Action::None };
+        let mut main_w = 0.0;
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            main_w = ui
+                .painter()
+                .layout_no_wrap("Record Display".into(), theme::semibold(theme::BODY), pal(ui).text)
+                .size()
+                .x
+                + 32.0;
+        });
+        let mut render = |events| {
+            let output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 40.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| chrome.record_controls(ui),
+            );
+            (output, std::mem::replace(&mut chrome.action, Action::None))
+        };
+        render(vec![]);
+        {
+            let mut click = |x| {
+                let pos = egui::pos2(x, 15.0);
+                let button = |pressed| egui::Event::PointerButton {
+                    pos,
+                    pressed,
+                    button: egui::PointerButton::Primary,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                render(vec![egui::Event::PointerMoved(pos), button(true)]);
+                render(vec![button(false)])
+            };
+            assert!(matches!(click(main_w / 2.0).1, Action::Record));
+            click(main_w + theme::DETAIL_GAP + 15.0);
+        }
+        let (output, _) = render(vec![]);
+        assert!(text_shapes(&output).iter().any(|(text, _, _, _, _)| text == "Next recording"));
     }
 
     #[test]

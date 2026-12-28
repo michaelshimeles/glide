@@ -35,12 +35,15 @@
 		<Icon name="angle-left" size={16} class="back" />
 		<span class="title">Product tour</span>
 		<span class="icons">
-			<Icon name="arrow-rotate-left" size={16} />
-			<Icon name="arrow-rotate-right" size={16} />
+			<Icon name="arrow-u-left-up" size={16} />
+			<Icon name="arrow-u-right-up" size={16} />
 		</span>
 		<span class="button">Presets <Icon name="angle-down" size={12} class="chevron" /></span>
 		<span class="spacer"></span>
-		<span class="button record"><Icon name="circle" size={8} class="record-dot" />Record Window <Icon name="angle-down" size={12} class="chevron" /></span>
+		<span class="record-group">
+			<span class="record-main"><Icon name="circle" size={8} class="record-dot" />Record Window</span>
+			<span class="record-menu"><Icon name="angle-down" size={12} class="chevron" /></span>
+		</span>
 		<span class="button recordings">Recordings <Icon name="angle-down" size={12} class="chevron" /></span>
 		<Icon name="cog" size={16} class="settings" />
 		<span class={['primary', { pressed: pressed === 'export' }]} data-target="export">Export</span>
@@ -140,6 +143,10 @@
 		white-space: nowrap;
 	}
 
+	.button {
+		color: var(--secondary);
+	}
+
 	.title {
 		font-size: var(--body-size, 13px);
 		font-weight: 600;
@@ -160,14 +167,38 @@
 		width: 30px;
 		height: 30px;
 		padding: 7px;
-		color: var(--text);
+		color: var(--secondary);
 	}
 
-	.record {
+	.record-group {
+		display: flex;
+		align-items: center;
+		gap: var(--gap-detail, 4px);
+		height: var(--control-height, 30px);
+		border-radius: 7px;
 		background: var(--control);
+		box-shadow: inset 0 0 0 0.5px var(--control-edge);
 	}
 
-	.record :global(.record-dot) {
+	.record-main {
+		display: flex;
+		align-items: center;
+		gap: var(--gap-sibling, 8px);
+		padding: 0 10px 0 6px;
+		color: var(--text);
+		font-weight: 600;
+		white-space: nowrap;
+	}
+
+	.record-menu {
+		display: grid;
+		place-items: center;
+		width: 30px;
+		height: 30px;
+		color: var(--secondary);
+	}
+
+	.record-group :global(.record-dot) {
 		color: var(--record);
 	}
 
@@ -176,7 +207,7 @@
 		gap: var(--gap-detail, 4px);
 		margin-left: calc(var(--gap-section, 24px) - var(--gap-detail, 4px));
 		margin-right: var(--gap-detail, 4px);
-		color: var(--tertiary);
+		color: var(--secondary);
 	}
 
 	.icons :global(svg) {

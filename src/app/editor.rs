@@ -780,7 +780,7 @@ impl Editor {
 
     fn presets_menu(&mut self, ui: &mut Ui) {
         use crate::project::presets;
-        let response = widgets::flat_button(ui, "Presets", Some(widgets::Icon::AngleDown), false);
+        let response = widgets::flat_button_quiet(ui, "Presets", Some(widgets::Icon::AngleDown), false);
         egui::Popup::menu(&response).show(|ui| {
             ui.set_min_width(220.0);
             let list = presets::list();
@@ -862,10 +862,10 @@ impl Editor {
                     ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
                     chrome.title_left(ui, &self.project.name, Some(&self.package.root));
                     widgets::gap_x(ui, theme::SECTION_GAP);
-                    if widgets::icon_button(ui, widgets::Icon::ArrowRotateLeft, !self.undo.is_empty()).on_hover_text("Undo ⌘Z").clicked() {
+                    if widgets::icon_button(ui, widgets::Icon::ArrowULeftUp, !self.undo.is_empty()).on_hover_text("Undo ⌘Z").clicked() {
                         self.undo();
                     }
-                    if widgets::icon_button(ui, widgets::Icon::ArrowRotateRight, !self.redo.is_empty()).on_hover_text("Redo ⇧⌘Z").clicked() {
+                    if widgets::icon_button(ui, widgets::Icon::ArrowURightUp, !self.redo.is_empty()).on_hover_text("Redo ⇧⌘Z").clicked() {
                         self.redo();
                     }
                     widgets::gap_x(ui, theme::ROW_GAP);
@@ -1002,6 +1002,8 @@ impl Editor {
     }
 
     fn transport(&mut self, ui: &mut Ui) {
+        let compact = ui.available_width() < 760.0;
+        let p = pal(ui);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
             let play_icon = if self.is_playing() { widgets::Icon::Pause } else { widgets::Icon::Play };
@@ -1010,34 +1012,26 @@ impl Editor {
             if play.on_hover_text("Play/Pause (Space)").clicked() {
                 self.toggle_play();
             }
-            ui.label(RichText::new(format!("{} / {}", fmt_time(self.playhead), fmt_time(self.duration()))).size(theme::CAPTION));
-            if widgets::icon_text_button(ui, widgets::Icon::ArrowsRotateClockwise, "Loop", true, self.looping)
-                .on_hover_text("Loop playback (L)")
-                .clicked()
-            {
+            ui.label(
+                RichText::new(format!("{} / {}", fmt_time(self.playhead), fmt_time(self.duration())))
+                    .size(theme::CAPTION)
+                    .color(p.secondary),
+            );
+            if transport_toggle(ui, widgets::Icon::ArrowsRotateClockwise, "Loop", "Loop playback (L)", self.looping, compact).clicked() {
                 self.looping = !self.looping;
             }
-            widgets::gap_x(ui, theme::ROW_GAP);
-            if widgets::icon_text_button(ui, widgets::Icon::Scissors, "Split", true, false)
-                .on_hover_text("Split at playhead (S)")
-                .clicked()
-            {
+            widgets::gap_x(ui, theme::GROUP_GAP);
+            if transport_icon(ui, widgets::Icon::Scissors, "Split", "Split at playhead (S)", true).clicked() {
                 self.split();
             }
-            if widgets::icon_text_button(ui, widgets::Icon::ZoomIn, "Zoom", true, false)
-                .on_hover_text("Add zoom at playhead (Z)")
-                .clicked()
-            {
+            if transport_icon(ui, widgets::Icon::ZoomIn, "Add zoom", "Add zoom at playhead (Z)", true).clicked() {
                 self.add_zoom();
             }
-            if widgets::icon_text_button(ui, widgets::Icon::SquarePlus, "Mask", true, false)
-                .on_hover_text("Blur, pixelate or highlight a region (M)")
-                .clicked()
-            {
+            if transport_icon(ui, widgets::Icon::SquarePlus, "Add mask", "Blur, pixelate or highlight a region (M)", true).clicked() {
                 self.add_mask();
             }
             if self.rec.meta.camera.is_some()
-                && widgets::icon_text_button(ui, widgets::Icon::Columns, "Layout", true, false).clicked()
+                && transport_icon(ui, widgets::Icon::Columns, "Add camera layout", "Add camera layout", true).clicked()
             {
                 let src = self.source_at_playhead();
                 let dur_src = self.rec.meta.duration_ms;
@@ -1052,24 +1046,33 @@ impl Editor {
                     });
                 });
             }
-            if widgets::icon_text_button(ui, widgets::Icon::Trash, "Delete", self.selection != Selection::None, false).clicked() {
+            if transport_icon(
+                ui,
+                widgets::Icon::Trash,
+                "Delete selection",
+                "Delete selection (⌫)",
+                self.selection != Selection::None,
+            )
+            .clicked()
+            {
                 self.delete_selection();
             }
+            widgets::gap_x(ui, theme::GROUP_GAP);
             if ui.available_width() > 250.0 && (self.rec.meta.mic.is_some() || !self.project.timeline.voiceovers.is_empty()) {
                 let label = if self.speech.busy() { "Analyzing…" } else { "Speech" };
                 let selected = matches!(self.tab, Tab::Audio | Tab::Transcript) && self.selection == Selection::None;
-                if widgets::icon_text_button(ui, widgets::Icon::Waveform, label, true, selected)
-                    .on_hover_text("Open speech cleanup and transcript")
-                    .clicked()
-                {
+                if transport_toggle(ui, widgets::Icon::Waveform, label, "Open speech cleanup and transcript", selected, compact).clicked() {
                     self.tab = Tab::Transcript;
                     self.selection = Selection::None;
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.visuals_mut().selection.bg_fill = pal(ui).accent_line;
+                ui.visuals_mut().selection.bg_fill = p.accent_line;
+                ui.spacing_mut().slider_width = if compact { 86.0 } else { 120.0 };
                 ui.add(egui::Slider::new(&mut self.px_per_sec, 20.0..=400.0).logarithmic(true).show_value(false));
-                widgets::caption(ui, "Zoom");
+                if !compact {
+                    widgets::caption(ui, "Timeline zoom");
+                }
             });
         });
     }
@@ -1077,6 +1080,21 @@ impl Editor {
     fn export_sheet(&mut self, ctx: &egui::Context) {
         super::export_dialog::show(ctx, self);
     }
+}
+
+pub(crate) fn transport_icon(ui: &mut Ui, icon: widgets::Icon, label: &str, tip: &str, enabled: bool) -> egui::Response {
+    let response = widgets::icon_button_quiet_sized(ui, icon, enabled, vec2(theme::CONTROL_H, theme::PROPERTY_H));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled && ui.is_enabled(), label));
+    response.on_hover_text(tip)
+}
+
+pub(crate) fn transport_toggle(ui: &mut Ui, icon: widgets::Icon, label: &str, tip: &str, selected: bool, compact: bool) -> egui::Response {
+    let response = if compact {
+        widgets::icon_toggle_sized(ui, icon, label, selected, true, vec2(theme::CONTROL_H, theme::PROPERTY_H))
+    } else {
+        widgets::icon_text_button(ui, icon, label, true, selected)
+    };
+    response.on_hover_text(tip)
 }
 
 pub(crate) fn res_label(h: u32) -> String {

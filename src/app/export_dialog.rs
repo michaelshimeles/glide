@@ -78,7 +78,7 @@ fn header(ui: &mut Ui, ed: &Editor, open: &mut bool) {
                 ui.label(RichText::new("Export").font(theme::semibold(theme::TITLE)).color(p.text));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let close = ui
-                        .add_enabled_ui(!running, |ui| widgets::flat_button(ui, "Close", None, false))
+                        .add_enabled_ui(!running, |ui| widgets::flat_button_quiet(ui, "Close", None, false))
                         .inner;
                     if close.clicked() {
                         *open = false;

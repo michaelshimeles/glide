@@ -26,6 +26,10 @@
 		playing?: boolean;
 		/** Leaves out the Delete button, for narrow timelines. */
 		compact?: boolean;
+		camera?: boolean;
+		speech?: boolean;
+		looping?: boolean;
+		speechActive?: boolean;
 	};
 
 	let {
@@ -39,8 +43,14 @@
 		voiceovers = [],
 		transport = true,
 		playing = false,
-		compact = false
+		compact = false,
+		camera = false,
+		speech = false,
+		looping = false,
+		speechActive = false
 	}: Props = $props();
+
+	let dense = $derived(compact);
 
 	const x = (ms: number) => (clamp(ms, 0, duration) / duration) * width;
 	let ticks = $derived(Array.from({ length: Math.floor(duration / step) + 1 }, (_, i) => i * step));
@@ -54,15 +64,36 @@
 <div class="timeline" style:width="{width}px">
 	{#if transport}
 		<div class="transport">
-			<span class="button play" data-target="play">
+			<span class="button play" data-target="play" title="Play/Pause (Space)" aria-label="Play or pause">
 				<Icon name={playing ? 'pause' : 'play'} size={16} />
 			</span>
 			<span class="clock">{time(playhead)} / {time(duration)}</span>
-			<span class="plain"><Icon name="arrows-rotate-clockwise" size={16} />Loop</span>
-			<span class="button"><Icon name="scissors" size={16} />Split</span>
-			<span class="button"><Icon name="zoom-in" size={16} />Zoom</span>
-			<span class="button"><Icon name="square-plus" size={16} />Mask</span>
-			{#if !compact}<span class="button off"><Icon name="trash" size={16} />Delete</span>{/if}
+			{#if dense}
+				<span class={['button', 'icon', { on: looping }]} title="Loop playback (L)" aria-label="Loop playback"><Icon name="arrows-rotate-clockwise" size={16} /></span>
+			{:else}
+				<span class={['plain', 'loop', { on: looping }]} title="Loop playback (L)"><Icon name="arrows-rotate-clockwise" size={16} />Loop</span>
+			{/if}
+			<span class="group-gap"></span>
+			<span class="button icon" title="Split at playhead (S)" aria-label="Split"><Icon name="scissors" size={16} /></span>
+			<span class="button icon" title="Add zoom at playhead (Z)" aria-label="Add zoom"><Icon name="zoom-in" size={16} /></span>
+			<span class="button icon" title="Blur, pixelate or highlight a region (M)" aria-label="Add mask"><Icon name="square-plus" size={16} /></span>
+			{#if camera}<span class="button icon" title="Add camera layout" aria-label="Add camera layout"><Icon name="columns" size={16} /></span>{/if}
+			{#if !compact}<span class="button icon off" title="Delete selection (⌫)" aria-label="Delete selection"><Icon name="trash" size={16} /></span>{/if}
+			{#if speech}
+				<span class="group-gap"></span>
+				{#if dense}
+					<span class={['button', 'icon', { on: speechActive }]} title="Open speech cleanup and transcript" aria-label="Speech"><Icon name="waveform" size={16} /></span>
+				{:else}
+					<span class={['plain', 'speech', { on: speechActive }]} title="Open speech cleanup and transcript"><Icon name="waveform" size={16} />Speech</span>
+				{/if}
+			{/if}
+			<span class="spacer"></span>
+			{#if !dense}<span class="timeline-zoom">Timeline zoom</span>{/if}
+			<span class={['zoom-slider', { dense }]} aria-hidden="true">
+				<span class="zoom-track"></span>
+				<span class="zoom-fill"></span>
+				<span class="zoom-knob"></span>
+			</span>
 		</div>
 	{/if}
 	<div class="tracks">
@@ -125,7 +156,14 @@
 		height: var(--control-height, 30px);
 		padding: 0 8px;
 		border-radius: 6px;
+		color: var(--secondary);
 		white-space: nowrap;
+	}
+
+	.button.icon {
+		justify-content: center;
+		width: 30px;
+		padding: 0;
 	}
 
 	.button.off {
@@ -136,9 +174,11 @@
 		justify-content: center;
 		width: 32px;
 		padding: 0;
+		color: var(--text);
 	}
 
 	.clock {
+		color: var(--secondary);
 		font: var(--caption-size, 11px) var(--ui);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
@@ -150,7 +190,73 @@
 		gap: var(--gap-detail, 4px);
 		height: var(--control-height, 30px);
 		padding: 0 8px;
-		margin-right: var(--gap-detail, 4px);
+		border-radius: 6px;
+		color: var(--secondary);
+	}
+
+	.plain.on,
+	.button.on {
+		background: var(--accent);
+		color: var(--on-accent);
+	}
+
+	.group-gap {
+		flex-shrink: 0;
+		width: var(--gap-subgroup, 16px);
+	}
+
+	.spacer {
+		flex: 1;
+	}
+
+	.timeline-zoom {
+		margin-right: var(--gap-sibling, 8px);
+		color: var(--secondary);
+		font-size: var(--caption-size, 11px);
+		white-space: nowrap;
+	}
+
+	.zoom-slider {
+		position: relative;
+		flex-shrink: 0;
+		width: 120px;
+		height: var(--control-height, 30px);
+	}
+
+	.zoom-slider.dense {
+		width: 86px;
+	}
+
+	.zoom-track,
+	.zoom-fill {
+		position: absolute;
+		top: 13px;
+		left: 0;
+		height: 4px;
+		border-radius: 2px;
+	}
+
+	.zoom-track {
+		right: 0;
+		background: var(--separator);
+	}
+
+	.zoom-fill {
+		width: 46%;
+		background: var(--accent-line);
+	}
+
+	.zoom-knob {
+		position: absolute;
+		top: 8px;
+		left: calc(46% - 7px);
+		width: 14px;
+		height: 14px;
+		border-radius: 50%;
+		background: var(--knob);
+		box-shadow:
+			0 1px 2px rgba(0, 0, 0, 0.4),
+			0 0 0 0.5px rgba(0, 0, 0, 0.12);
 	}
 
 	.tracks {
