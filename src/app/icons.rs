@@ -172,15 +172,9 @@ impl Icon {
     }
 
     fn texture(self, ctx: &egui::Context) -> TextureHandle {
-        let id = Id::new(("chunk-icon", self.slug()));
-        if let Some(tex) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
-            return tex;
-        }
-        let img = image::load_from_memory(self.png()).expect("embedded Chunk icon").to_rgba8();
-        let data = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
-        let tex = ctx.load_texture(format!("chunk-icon/{}", self.slug()), data, TextureOptions::LINEAR);
-        ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
-        tex
+        cached_texture(ctx, self.slug(), || {
+            image::load_from_memory(self.png()).expect("embedded Chunk icon").to_rgba8()
+        })
     }
 
     /// Paint the icon centred in `rect` at `size` points.
@@ -215,9 +209,65 @@ impl Icon {
     }
 }
 
+fn cached_texture(ctx: &egui::Context, slug: &str, image: impl FnOnce() -> image::RgbaImage) -> TextureHandle {
+    let id = Id::new(("chunk-icon", slug));
+    if let Some(tex) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return tex;
+    }
+    let img = image();
+    let data = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+    let tex = ctx.load_texture(format!("chunk-icon/{slug}"), data, TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    tex
+}
+
+/// The source magnifier has a transparent plus cut into a solid 64px mask.
+/// Fill only its vertical stem to derive a matching minus without adding a
+/// 48th source icon or introducing a different shape language.
+fn zoom_out_image() -> image::RgbaImage {
+    let mut img = image::load_from_memory(Icon::ZoomIn.png()).expect("embedded Chunk zoom icon").to_rgba8();
+    for y in 16..40 {
+        if (24..32).contains(&y) {
+            continue; // Preserve the horizontal stroke of the plus.
+        }
+        for x in 24..32 {
+            img.put_pixel(x, y, image::Rgba([255, 255, 255, 255]));
+        }
+    }
+    img
+}
+
+/// Magnifier with a plus or minus, used only for timeline view scale.
+pub fn zoom_icon(ui: &Ui, center: Pos2, size: f32, tint: Color32, increase: bool) {
+    let tex = if increase {
+        Icon::ZoomIn.texture(ui.ctx())
+    } else {
+        cached_texture(ui.ctx(), "zoom-out-derived", zoom_out_image)
+    };
+    let rect = Rect::from_center_size(center, Vec2::splat(size));
+    ui.painter().image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn derived_zoom_out_preserves_the_magnifier_and_horizontal_stroke() {
+        let plus = image::load_from_memory(Icon::ZoomIn.png()).unwrap().to_rgba8();
+        let minus = zoom_out_image();
+        assert_eq!(minus.dimensions(), plus.dimensions());
+        for (x, y, pixel) in minus.enumerate_pixels() {
+            let vertical_stem = (24..32).contains(&x) && (16..40).contains(&y) && !(24..32).contains(&y);
+            if vertical_stem {
+                assert_eq!(*pixel, image::Rgba([255, 255, 255, 255]), "vertical stem was not filled at {x},{y}");
+            } else {
+                assert_eq!(*pixel, *plus.get_pixel(x, y), "unexpected change at {x},{y}");
+            }
+        }
+        assert_eq!(minus.get_pixel(24, 16).0[3], 255);
+        assert_eq!(minus.get_pixel(16, 24).0[3], 0);
+    }
 
     #[test]
     fn every_icon_decodes_to_a_64_pixel_mask() {

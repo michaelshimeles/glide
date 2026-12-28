@@ -2,7 +2,7 @@
 use egui::{FontId, Sense, Stroke, Ui, vec2};
 
 use super::editor::Editor;
-use super::icons::Icon;
+use super::icons::{self, Icon};
 use super::theme::{self, pal};
 use super::widgets::{self, button_width, fmt_time};
 
@@ -130,18 +130,18 @@ fn tools(ui: &mut Ui, camera: bool, scale: &mut f32) -> Option<Command> {
 
         ui.add_space((ui.available_width() - zoom_width).max(0.0));
         let size = vec2(theme::CONTROL_H, theme::CONTROL_H);
-        let symbol = |ui: &mut Ui, name: &str, text: &str, enabled: bool| {
+        let symbol = |ui: &mut Ui, name: &str, increase: bool, enabled: bool| {
             widgets::symbol_button(ui, name, enabled, size, true, |ui, center, color| {
-                ui.painter().text(center, egui::Align2::CENTER_CENTER, text, theme::semibold(theme::TITLE), color);
+                icons::zoom_icon(ui, center, 16.0, color, increase);
             })
         };
-        if symbol(ui, "Zoom out timeline view", "−", *scale > 20.0)
+        if symbol(ui, "Zoom out timeline view", false, *scale > 20.0)
             .on_hover_text("Zoom out the timeline view").clicked()
         {
             *scale = (*scale / 1.25).max(20.0);
         }
         widgets::gap_x(ui, theme::DETAIL_GAP);
-        if symbol(ui, "Zoom in timeline view", "+", *scale < 400.0)
+        if symbol(ui, "Zoom in timeline view", true, *scale < 400.0)
             .on_hover_text("Zoom in the timeline view").clicked()
         {
             *scale = (*scale * 1.25).min(400.0);
@@ -179,6 +179,18 @@ mod tests {
         })
     }
 
+    fn zoom_icons(out: &FullOutput, width: f32) -> Vec<Pos2> {
+        let mut centers: Vec<_> = out.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => {
+                let rect = Rect::from_points(&mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>());
+                (rect.width() == 16.0 && rect.height() == 16.0 && rect.center().x > width - 80.0).then_some(rect.center())
+            }
+            _ => None,
+        }).collect();
+        centers.sort_by(|a, b| a.x.total_cmp(&b.x));
+        centers
+    }
+
     #[test]
     fn transport_preserves_labels_and_fits_the_timeline() {
         let ctx = Context::default();
@@ -189,8 +201,9 @@ mod tests {
                 let clock = label(&out, "125:34.5 / 167:12.0").unwrap();
                 let looping = label(&out, "Loop").unwrap();
                 let split = label(&out, "Split").unwrap();
-                let minus = label(&out, "−").unwrap();
-                let plus = label(&out, "+").unwrap();
+                let icons = zoom_icons(&out, width);
+                assert_eq!(icons.len(), 2, "missing timeline zoom icons at {width}");
+                let (minus, plus) = (icons[0], icons[1]);
                 assert!(clock.x < width / 2.0 && looping.x > width / 2.0);
                 assert!(split.x < 80.0 && minus.x > width - 80.0 && plus.x > width - 40.0);
                 assert!((clock.y - looping.y).abs() < 2.0);
@@ -237,8 +250,10 @@ mod tests {
                 ..Default::default()
             }, |ui| { tools(ui, false, scale); })
         }
-        fn click(ctx: &Context, scale: &mut f32, name: &str) {
-            let pos = label(&frame(ctx, scale, vec![]), name).unwrap();
+        fn click(ctx: &Context, scale: &mut f32, increase: bool) {
+            let icons = zoom_icons(&frame(ctx, scale, vec![]), 924.0);
+            assert_eq!(icons.len(), 2);
+            let pos = icons[usize::from(increase)];
             let button = |pressed| Event::PointerButton {
                 pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
             };
@@ -248,15 +263,15 @@ mod tests {
         let ctx = Context::default();
         theme::apply(&ctx);
         let mut scale = 80.0;
-        click(&ctx, &mut scale, "+");
+        click(&ctx, &mut scale, true);
         assert_eq!(scale, 100.0);
-        click(&ctx, &mut scale, "−");
+        click(&ctx, &mut scale, false);
         assert_eq!(scale, 80.0);
         scale = 400.0;
-        click(&ctx, &mut scale, "+");
+        click(&ctx, &mut scale, true);
         assert_eq!(scale, 400.0);
         scale = 20.0;
-        click(&ctx, &mut scale, "−");
+        click(&ctx, &mut scale, false);
         assert_eq!(scale, 20.0);
     }
 
