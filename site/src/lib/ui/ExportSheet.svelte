@@ -10,108 +10,231 @@
 		estimate?: number;
 		size?: number;
 		speed?: number;
+		format?: 'MP4' | 'GIF';
+		codec?: 'H.264' | 'HEVC' | 'ProRes';
+		fit?: boolean;
+		target?: number;
+		warning?: string | null;
+		error?: string | null;
 	};
 
-	/**
-	 * The editor's Export window: settings, then progress, then the result. The defaults match a
-	 * 1080p H.264 export of the synthetic demo, which PERFORMANCE.md measures at about 4× real time.
-	 */
-	let { progress = null, done = false, pressed = false, seconds = 3.3, estimate = 2, size = 1.7, speed = 3.9 }: Props =
-		$props();
+	/** The editor's Export window: settings, progress, result, or failure. */
+	let {
+		progress = null,
+		done = false,
+		pressed = false,
+		seconds = 3.3,
+		estimate = 2,
+		size = 1.7,
+		speed = 3.9,
+		format = 'MP4',
+		codec = 'H.264',
+		fit = false,
+		target = 10,
+		warning = null,
+		error = null
+	}: Props = $props();
+
+	let running = $derived(progress !== null && !done);
+	let resolution = $derived(format === 'GIF' ? '480p' : '1080p');
+	let frameRate = $derived(format === 'GIF' ? '15 fps' : '60 fps');
+	let quality = $derived(format === 'GIF' ? 'Studio' : 'Social media');
 </script>
 
-{#snippet menu(value: string, width: number)}
-	<span class="menu" style:width="{width}px">
+{#snippet menu(value: string, numeric = false)}
+	<span class={['menu', { numeric }]}>
 		{value}
-		<Icon name="angle-down" size={12} class="chevron" />
+		{#if !numeric}<Icon name="angle-down" size={12} class="chevron" />{/if}
 	</span>
+{/snippet}
+
+{#snippet toggle(label: string, on: boolean)}
+	<div class="toggle-row">
+		<span>{label}</span>
+		<span class={['toggle', { on }]}><span></span></span>
+	</div>
+{/snippet}
+
+{#snippet summary()}
+	<div class="summary">
+		<span class="estimate">1604×1080 • {seconds.toFixed(1)} s • about {estimate} MB</span>
+		{#if warning}
+			<div class="note">
+				<Icon name="triangle-exclamation" size={16} />
+				<span>{warning}</span>
+			</div>
+		{/if}
+	</div>
 {/snippet}
 
 <div class="sheet">
 	<div class="head">
-		Export
-		<Icon name="x" size={16} class="close" />
+		<span class="title">Export</span>
+		<span class="format">{format}</span>
+		<span class="close"><Icon name="x" size={16} /></span>
 	</div>
 	<div class="body">
-		<div class="row"><span>Format</span><Segmented items={['GIF', 'MP4']} selected={1} /></div>
-		<div class="row"><span>Resolution</span>{@render menu('1080p', 172)}</div>
-		<div class="row"><span>Frame rate</span>{@render menu('60 fps', 172)}</div>
-		<div class="row"><span>Quality</span>{@render menu('Social media', 172)}</div>
-		<div class="row"><span>Codec</span><Segmented items={['H.264', 'HEVC', 'ProRes']} selected={0} /></div>
-		<div class="row">
-			<span>Fit to file size</span>
-			<span class="toggle"><span></span></span>
-		</div>
-		<p class="caption">1604×1080 • {seconds.toFixed(1)} s • about {estimate} MB</p>
-
-		{#if progress !== null && !done}
-			<div class="progress">
-				<span class="track"><span class="fill" style:width="{progress * 100}%"></span></span>
-				<span class="percent">{Math.round(progress * 100)}%</span>
+		{#if running}
+			{@const p = progress ?? 0}
+			{@render summary()}
+			<div class="progress-head">
+				<span>Exporting {format}</span>
+				<span class="caption">{Math.round(p * 100)}%</span>
 			</div>
+			<div class="progress-track"><span class="progress-fill" style:width="{p * 100}%"></span></div>
 			<p class="caption">
-				{progress > 0.02 ? `${Math.max(1, Math.ceil(((1 - progress) * seconds) / speed))} s left` : '\u00a0'}
+				{p > 0.02 ? `About ${Math.max(1, Math.ceil(((1 - p) * seconds) / speed))} s left` : 'Preparing the encoder…'}
 			</p>
-			<div class="actions"><span class="button">Cancel</span></div>
-		{:else}
-			{#if done}
-				<div class="done">
-					<span class="ok"><Icon name="checkmark" size={16} />Exported</span>
-					<p class="caption">Product tour.mp4 • 1604×1080 • {size.toFixed(1)} MB • {speed.toFixed(1)}× real time</p>
-					<div class="actions start">
-						<span class="button">Show in Finder</span>
-						<span class="button">Copy</span>
-						<span class="button">Open</span>
-					</div>
+		{:else if done}
+			<div class="summary">
+				<div class="result-title">
+					<Icon name="checkmark" size={16} class="success" />
+					<span>Export complete</span>
 				</div>
+				<span class="caption">Product tour.mp4</span>
+				<span class="caption">1604×1080 • {size.toFixed(1)} MB • {speed.toFixed(1)}× real time</span>
+			</div>
+			<div class="result-actions">
+				<span class="button">Show in Finder</span>
+				<span class="button">Copy</span>
+				<span class="button">Open</span>
+			</div>
+		{:else if error}
+			<div class="summary">
+				<div class="result-title">
+					<Icon name="triangle-exclamation" size={16} class="error" />
+					<span>Export failed</span>
+				</div>
+				<span class="error-text">{error}</span>
+			</div>
+		{:else}
+			<div class="pair">
+				<div class="field">
+					<span class="field-label">Format</span>
+					<Segmented items={['GIF', 'MP4']} selected={format === 'GIF' ? 0 : 1} stretch />
+				</div>
+				<div class="field">
+					<span class="field-label">Resolution</span>
+					{@render menu(resolution)}
+				</div>
+			</div>
+			<div class="pair">
+				<div class="field">
+					<span class="field-label">Frame rate</span>
+					{@render menu(frameRate)}
+				</div>
+				<div class="field">
+					<span class="field-label">Quality</span>
+					{@render menu(quality)}
+				</div>
+			</div>
+			{#if format === 'MP4'}
+				<div class="field">
+					<span class="field-label">Codec</span>
+					<Segmented items={['H.264', 'HEVC', 'ProRes']} selected={['H.264', 'HEVC', 'ProRes'].indexOf(codec)} stretch />
+				</div>
+				{#if codec !== 'ProRes'}
+					<div class="divider"></div>
+					{@render toggle('Fit to file size', fit)}
+					{#if fit}
+						<div class="field">
+							<span class="field-label">Target size</span>
+							{@render menu(`${target} MB`, true)}
+						</div>
+					{/if}
+				{/if}
+			{:else}
+				<div class="divider"></div>
+				{@render toggle('Loop GIF', true)}
 			{/if}
-			<div class="actions"><span class={['primary', { pressed }]} data-target="go">Export</span></div>
+			{@render summary()}
 		{/if}
+		<div class={['footer', { running }]}>
+			{#if running}
+				<span class="button">Cancel</span>
+			{:else}
+				<span class="button">{done || error ? 'Close' : 'Cancel'}</span>
+				<span
+					class={['primary', { pressed }]}
+					data-target={done || error ? undefined : 'go'}
+				>{done ? 'Export again' : error ? 'Retry' : `Export ${format}`}</span>
+			{/if}
+		</div>
 	</div>
 </div>
 
 <style>
 	.sheet {
-		width: 380px;
+		width: 420px;
 		overflow: hidden;
-		border-radius: 12px;
+		border-radius: 14px;
 		background: var(--popover);
 		box-shadow:
 			0 0 0 1px var(--control-edge),
-			0 24px 60px var(--drop);
+			0 16px 48px var(--drop);
 		color: var(--text);
 		font-size: var(--body-size, 13px);
 	}
 
 	.head {
-		position: relative;
-		display: grid;
-		place-items: center;
-		height: 34px;
-		background: var(--popover-head);
-		font-size: var(--body-size, 13px);
+		display: flex;
+		align-items: center;
+		height: 46px;
+		padding: 8px 16px 8px 20px;
+	}
+
+	.title {
+		font-size: 17px;
 		font-weight: 600;
 	}
 
-	.head :global(.close) {
-		position: absolute;
-		top: 9px;
-		right: 12px;
+	.format {
+		margin-left: auto;
+		margin-right: 8px;
+		color: var(--secondary);
+		font-size: var(--caption-size, 11px);
+		line-height: 16px;
+	}
+
+	.close {
+		display: grid;
+		place-items: center;
+		box-sizing: border-box;
+		width: 30px;
+		height: 30px;
+		padding: 7px;
 		color: var(--text);
 	}
 
 	.body {
 		display: flex;
 		flex-direction: column;
-		gap: var(--gap-sibling, 8px);
-		padding: var(--panel-inset, 20px);
+		gap: var(--gap-subgroup, 16px);
+		padding: var(--gap-subgroup, 16px) var(--panel-inset, 20px) var(--panel-inset, 20px);
 	}
 
-	.row {
+	.pair {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--gap-subgroup, 16px);
+	}
+
+	.field {
 		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		min-height: var(--control-height, 30px);
+		flex-direction: column;
+		gap: var(--gap-detail, 4px);
+		height: 50px;
+	}
+
+	.field-label {
+		color: var(--secondary);
+		font-size: var(--caption-size, 11px);
+		line-height: 16px;
+	}
+
+	.field :global(.segmented),
+	.menu {
+		width: 100%;
 	}
 
 	.menu {
@@ -126,11 +249,27 @@
 		font-size: var(--body-size, 13px);
 	}
 
+	.menu.numeric {
+		justify-content: center;
+	}
+
+	.divider {
+		height: 1px;
+		background: var(--separator);
+	}
+
+	.toggle-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		height: var(--control-height, 30px);
+	}
+
 	.toggle {
 		position: relative;
-		width: 32px;
-		height: 18px;
-		border-radius: 9px;
+		width: 34px;
+		height: 20px;
+		border-radius: 10px;
 		background: var(--separator);
 	}
 
@@ -138,74 +277,103 @@
 		position: absolute;
 		top: 2px;
 		left: 2px;
-		width: 14px;
-		height: 14px;
+		width: 16px;
+		height: 16px;
 		border-radius: 50%;
 		background: #fff;
 		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 	}
 
-	.caption {
+	.toggle.on {
+		background: var(--accent);
+		box-shadow: inset 0 0 0 1px var(--accent-line);
+	}
+
+	.toggle.on span {
+		transform: translateX(14px);
+		background: var(--on-accent);
+	}
+
+	.summary {
+		display: flex;
+		flex-direction: column;
+		gap: var(--gap-detail, 4px);
+		padding: var(--gap-subgroup, 16px);
+		border-radius: 8px;
+		background: var(--field);
+	}
+
+	.estimate {
+		line-height: 18px;
+	}
+
+	.caption,
+	.error-text {
 		margin: 0;
 		color: var(--secondary);
 		font-size: var(--caption-size, 11px);
 		line-height: 16px;
 	}
 
-	.progress {
+	.note,
+	.result-title {
 		display: flex;
 		align-items: center;
 		gap: var(--gap-sibling, 8px);
-		margin-top: var(--gap-sibling, 8px);
 	}
 
-	.track {
-		flex: 1;
-		height: 16px;
-		overflow: hidden;
-		border-radius: 5px;
-		background: var(--field);
-		box-shadow: inset 0 0 0 0.5px var(--control-edge);
-	}
-
-	.fill {
-		display: block;
-		height: 100%;
-		background: var(--accent-line);
-	}
-
-	.percent {
-		width: 34px;
-		color: var(--secondary);
+	.note {
+		align-items: flex-start;
+		color: var(--accent-line);
 		font-size: var(--caption-size, 11px);
-		text-align: right;
-		font-variant-numeric: tabular-nums;
+		line-height: 16px;
 	}
 
-	.done {
-		display: flex;
-		flex-direction: column;
-		gap: var(--gap-sibling, 8px);
-		margin-top: var(--gap-sibling, 8px);
+	.note span {
+		color: var(--text);
 	}
 
-	.ok {
-		display: flex;
-		align-items: center;
-		gap: var(--gap-detail, 4px);
-		color: var(--done);
+	.result-title {
 		font-weight: 600;
 	}
 
-	.actions {
-		display: flex;
-		justify-content: flex-end;
-		gap: var(--gap-sibling, 8px);
-		margin-top: var(--gap-sibling, 8px);
+	.result-title :global(.success) {
+		color: var(--done);
 	}
 
-	.actions.start {
-		justify-content: flex-start;
+	.result-title :global(.error) {
+		color: #ff453a;
+	}
+
+	.error-text {
+		color: var(--text);
+	}
+
+	.progress-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		font-weight: 600;
+	}
+
+	.progress-track {
+		height: 8px;
+		overflow: hidden;
+		border-radius: 4px;
+		background: var(--field);
+	}
+
+	.progress-fill {
+		display: block;
+		height: 100%;
+		border-radius: 4px;
+		background: var(--accent-line);
+	}
+
+	.result-actions {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: var(--gap-sibling, 8px);
 	}
 
 	.button,
@@ -213,18 +381,25 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		min-height: var(--control-height, 30px);
-		padding: 4px 10px;
+		box-sizing: border-box;
+		min-width: 96px;
+		height: var(--control-height, 30px);
+		padding: 0 12px;
 		border-radius: 6px;
 		background: var(--control);
 		box-shadow: inset 0 0 0 0.5px var(--control-edge);
 		font-size: var(--body-size, 13px);
-		line-height: 16px;
 		white-space: nowrap;
 	}
 
+	.result-actions .button {
+		min-width: 0;
+		width: 100%;
+		padding: 0 8px;
+	}
+
 	.primary {
-		padding: 4px 16px;
+		min-width: 128px;
 		background: var(--accent);
 		box-shadow: inset 0 0 0 1px var(--accent-line);
 		color: var(--on-accent);
@@ -234,5 +409,17 @@
 
 	.primary.pressed {
 		filter: brightness(0.82);
+	}
+
+	.footer {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding-top: var(--gap-subgroup, 16px);
+		border-top: 1px solid var(--separator);
+	}
+
+	.footer.running {
+		justify-content: flex-end;
 	}
 </style>

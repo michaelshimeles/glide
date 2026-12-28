@@ -90,10 +90,10 @@
 	{#if sheet.shown > 0}
 		<div
 			class="sheet"
-			style:left="{EDITOR.sheet.x}px"
-			style:top="{EDITOR.sheet.y}px"
+			style:left="50%"
+			style:top="50%"
 			style:opacity={sheet.shown}
-			style:transform="scale({0.96 + 0.04 * sheet.shown})"
+			style:transform="translate(-50%, -50%) scale({0.96 + 0.04 * sheet.shown})"
 		>
 			<ExportSheet
 				progress={sheet.progress}
@@ -220,6 +220,6 @@
 
 	.sheet {
 		position: absolute;
-		transform-origin: 50% 0;
+		transform-origin: 50% 50%;
 	}
 </style>

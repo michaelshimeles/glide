@@ -673,7 +673,7 @@ pub fn singleline_text_edit<'t>(text: &'t mut dyn egui::TextBuffer) -> egui::Tex
 
 /// Small secondary caption text.
 pub fn caption(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).size(theme::CAPTION).line_height(Some(16.0)).color(pal(ui).secondary));
+    ui.label(RichText::new(text).size(theme::CAPTION).line_height(Some(theme::CAPTION_LINE_H)).color(pal(ui).secondary));
 }
 
 /// Format milliseconds as m:ss.t

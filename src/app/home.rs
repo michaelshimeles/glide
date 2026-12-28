@@ -631,7 +631,7 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
             .corner_radius(CornerRadius::same(8))
             .inner_margin(egui::Margin::same(12))
             .show(ui, |ui| {
-                ui.label(RichText::new(note).size(theme::CAPTION).line_height(Some(16.0)));
+                ui.label(RichText::new(note).size(theme::CAPTION).line_height(Some(theme::CAPTION_LINE_H)));
                 if panel_button(ui, "Request access").clicked() {
                     action = Action::RequestPermissions;
                 }

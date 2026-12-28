@@ -15,7 +15,7 @@ use super::theme::{self, pal};
 use super::widgets::{self, fmt_time};
 use super::{inspector, timeline};
 use crate::export::{self, Job, Source, Stats};
-use crate::project::model::{Codec, ExportFormat, ExportSettings, Project, Quality, Slice, Zoom};
+use crate::project::model::{ExportSettings, Project, Slice, Zoom};
 use crate::project::recording::Recording;
 use crate::project::Package;
 use crate::render::Gpu;
@@ -79,11 +79,11 @@ pub enum Deferred {
 }
 
 pub struct ExportRun {
-    progress: Arc<AtomicU64>,
-    cancel: Arc<AtomicBool>,
+    pub(crate) progress: Arc<AtomicU64>,
+    pub(crate) cancel: Arc<AtomicBool>,
     handle: Option<JoinHandle<Result<Stats>>>,
     pub output: PathBuf,
-    started: Instant,
+    pub(crate) started: Instant,
 }
 
 impl ExportRun {
@@ -570,6 +570,44 @@ impl Editor {
         let _ = v2;
     }
 
+    /// Credential-free export dialog states for headless snapshot review.
+    pub(crate) fn preview_export(&mut self, state: &str) {
+        self.export.open = true;
+        self.export.running = None;
+        self.export.result = None;
+        match state {
+            "settings" => {}
+            "gif" => {
+                self.project.export = ExportSettings::gif_default();
+            }
+            "fit" => {
+                self.project.export.target_mb = Some(10);
+            }
+            "prores" => {
+                self.project.export.codec = crate::project::model::Codec::Prores;
+            }
+            "progress" => {
+                self.export.running = Some(ExportRun {
+                    progress: Arc::new(AtomicU64::new(0.42f64.to_bits())),
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    handle: None,
+                    output: self.package.root.join("Product tour.mp4"),
+                    started: Instant::now() - Duration::from_secs(2),
+                });
+            }
+            "done" => {
+                self.export.result = Some(Ok((
+                    self.package.root.join("Product tour.mp4"),
+                    Stats { frames: 498, width: 4020, height: 2732, seconds: 2.1, video_seconds: 8.3, bytes: 21_000_000 },
+                )));
+            }
+            "error" => {
+                self.export.result = Some(Err("The encoder couldn't open the output file.".into()));
+            }
+            _ => panic!("unknown export preview state: {state}"),
+        }
+    }
+
     pub fn start_export(&mut self) {
         let settings = self.project.export;
         let output = export::default_output(&self.package.root, &settings);
@@ -1032,156 +1070,11 @@ impl Editor {
     }
 
     fn export_sheet(&mut self, ctx: &egui::Context) {
-        let mut open = true;
-        egui::Window::new("Export")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-            .fixed_size(vec2(380.0, 0.0))
-            .open(&mut open)
-            .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing.y = theme::ROW_GAP;
-                let mut s = self.project.export;
-                let running = self.export.running.is_some();
-                ui.add_enabled_ui(!running, |ui| {
-                    widgets::row(ui, "Format", |ui| {
-                        let before = s.format;
-                        widgets::segmented(ui, &mut s.format, &[(ExportFormat::Gif, "GIF"), (ExportFormat::Mp4, "MP4")]);
-                        if s.format != before {
-                            s = if s.format == ExportFormat::Gif { ExportSettings::gif_default() } else { ExportSettings::default() };
-                        }
-                    });
-                    let (heights, fpss): (&[u32], &[u32]) = match s.format {
-                        ExportFormat::Mp4 => (&ExportSettings::MP4_HEIGHTS, &ExportSettings::MP4_FPS),
-                        ExportFormat::Gif => (&ExportSettings::GIF_HEIGHTS, &ExportSettings::GIF_FPS),
-                    };
-                    widgets::row(ui, "Resolution", |ui| {
-                        widgets::combo_box("res", theme::PROPERTY_W, res_label(s.height)).show_ui(ui, |ui| {
-                            for h in heights {
-                                widgets::selectable_value(ui, &mut s.height, *h, &res_label(*h));
-                            }
-                        });
-                    });
-                    widgets::row(ui, "Frame rate", |ui| {
-                        widgets::combo_box("fps", theme::PROPERTY_W, format!("{} fps", s.fps)).show_ui(ui, |ui| {
-                            for f in fpss {
-                                widgets::selectable_value(ui, &mut s.fps, *f, &format!("{f} fps"));
-                            }
-                        });
-                    });
-                    widgets::row(ui, "Quality", |ui| {
-                        widgets::combo_box("q", theme::PROPERTY_W, s.quality.label()).show_ui(ui, |ui| {
-                            let qs: &[Quality] = if s.format == ExportFormat::Gif { &[Quality::Studio, Quality::Social] } else { &Quality::ALL };
-                            for q in qs {
-                                widgets::selectable_value(ui, &mut s.quality, *q, q.label());
-                            }
-                        });
-                    });
-                    if s.format == ExportFormat::Mp4 {
-                        widgets::row(ui, "Codec", |ui| {
-                            widgets::segmented(ui, &mut s.codec, &[(Codec::H264, "H.264"), (Codec::Hevc, "HEVC"), (Codec::Prores, "ProRes")]);
-                        });
-                        let fits = s.fits_size();
-                        let mut fit = s.target_mb.is_some();
-                        if fits && widgets::toggle_row(ui, "Fit to file size", &mut fit) {
-                            s.target_mb = fit.then_some(10);
-                        }
-                        if let Some(mb) = s.target_mb.as_mut().filter(|_| fits) {
-                            widgets::row(ui, "Target size", |ui| {
-                                ui.add(egui::DragValue::new(mb).range(1..=4000).suffix(" MB"));
-                            });
-                        }
-                    } else {
-                        widgets::toggle_row(ui, "Loop", &mut s.gif_loop);
-                    }
-                    let (rw, rh) = self.preview.scene.sizes.render_size(s.height);
-                    let (w, h) = crate::export::output_size(&self.preview.scene.sizes, &s);
-                    let secs = self.duration() / 1000.0;
-                    let mb = s.estimate_mb(w, h, secs);
-                    widgets::caption(ui, &format!("{w}×{h} • {:.1} s • about {:.0} MB", secs, mb.max(0.1)));
-                    if !self.project.timeline.speech.is_empty() {
-                        let count = self.project.timeline.speech.len();
-                        widgets::caption(ui, &format!("Includes {count} speech {} from the timeline.", if count == 1 { "cut" } else { "cuts" }));
-                    }
-                    if s.format == ExportFormat::Mp4 && s.codec_for(rw, rh) != s.codec {
-                        widgets::caption(ui, "HEVC at this size (H.264 stops at 4096×2304)");
-                    }
-                    if (w, h) != (rw, rh) {
-                        widgets::caption(ui, &format!("This Mac's video encoder can't take {rw}×{rh}, so it exports at {w}×{h}"));
-                    }
-                });
-                if s != self.project.export {
-                    let mut d = self.project.clone();
-                    d.export = s;
-                    self.commit(d);
-                }
-                widgets::gap(ui, theme::GROUP_GAP);
-                if self.speech.busy() {
-                    widgets::caption(ui, "Analyzing speech… Export will be available when cleanup finishes.");
-                } else if let Some(run) = &self.export.running {
-                    let f = run.progress();
-                    ui.horizontal(|ui| {
-                        let width = (ui.available_width() - 52.).max(1.);
-                        ui.add(egui::ProgressBar::new(f as f32).fill(pal(ui).accent_line).desired_width(width));
-                        widgets::caption(ui, &format!("{:.0}%", f * 100.));
-                    });
-                    let el = run.started.elapsed().as_secs_f64();
-                    if f > 0.02 {
-                        widgets::caption(ui, &format!("{:.0} s left", el / f - el));
-                    }
-                    if ui.button("Cancel").clicked() {
-                        run.cancel.store(true, Ordering::SeqCst);
-                    }
-                } else {
-                    match &self.export.result {
-                        Some(Ok((path, stats))) => {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
-                                let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-                                widgets::Icon::Checkmark.paint(ui, rect.center(), 16.0, Color32::from_rgb(52, 199, 89));
-                                ui.label(RichText::new("Exported").color(Color32::from_rgb(52, 199, 89)));
-                            });
-                            widgets::caption(ui, &format!(
-                                "{} • {}×{} • {:.1} MB • {:.1}× real time",
-                                path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                                stats.width,
-                                stats.height,
-                                stats.bytes as f64 / 1e6,
-                                stats.speed()
-                            ));
-                            let path = path.clone();
-                            ui.horizontal(|ui| {
-                                if ui.button("Show in Finder").clicked() {
-                                    super::macos::reveal(&path);
-                                }
-                                if ui.button("Copy").on_hover_text("Copy the file to the clipboard").clicked() {
-                                    super::macos::copy_file(&path);
-                                }
-                                if ui.button("Open").clicked() {
-                                    super::macos::open(&path);
-                                }
-                            });
-                        }
-                        Some(Err(e)) => {
-                            ui.colored_label(Color32::from_rgb(255, 69, 58), e);
-                        }
-                        None => {}
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if widgets::primary(ui, "Export").clicked() {
-                            self.start_export();
-                        }
-                    });
-                }
-                let _ = Stroke::NONE;
-            });
-        if !open && self.export.running.is_none() {
-            self.export.open = false;
-        }
+        super::export_dialog::show(ctx, self);
     }
 }
 
-fn res_label(h: u32) -> String {
+pub(crate) fn res_label(h: u32) -> String {
     match h {
         ExportSettings::NATIVE => "Native".into(),
         2160 => "4K".into(),

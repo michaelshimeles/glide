@@ -22,8 +22,7 @@ const toDesk = (p: Point): Point => ({ x: (p.x - DESK.x) / DESK.scale, y: (p.y -
 export const EDITOR = {
 	preview: { x: 0, y: 40, w: 948, h: 516 },
 	canvas: { w: 908, h: 454 },
-	timeline: { x: 12, y: 564, w: 920 },
-	sheet: { x: 472, y: 132 }
+	timeline: { x: 12, y: 564, w: 920 }
 };
 
 /** Where the pointer clicks, in window points, measured from the rendered views. Slider entries are the track's left edge. */
@@ -39,7 +38,7 @@ export const TARGETS = {
 	padding: { x: 1204, y: 377 },
 	roundness: { x: 1204, y: 415 },
 	export: { x: 1262, y: 19.5 },
-	go: { x: 795.4, y: 461 }
+	go: { x: 786, y: 589 }
 };
 
 const swatch = (id: WallpaperId): Point => {

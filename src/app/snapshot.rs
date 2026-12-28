@@ -18,6 +18,8 @@ pub struct Shot<'a> {
     /// Select the first "zoom", "mask" or "slice".
     pub select: Option<String>,
     pub export_sheet: bool,
+    /// Preview export settings, progress, success or failure without running a job.
+    pub export_state: Option<String>,
     /// Preview a credential-free Mistral key dialog state.
     pub key_settings: Option<String>,
     /// Show the just-recorded banner.
@@ -59,7 +61,10 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
             Some("slice") => tl.slices.first().map_or(Selection::None, |s| Selection::Slice(s.id)),
             _ => Selection::None,
         };
-        ed.export.open = shot.export_sheet;
+        ed.export.open = shot.export_sheet || shot.export_state.is_some();
+        if let Some(state) = &shot.export_state {
+            ed.preview_export(state);
+        }
         ed.fresh = shot.fresh;
         ed.seek(shot.playhead_ms);
     }

@@ -20,6 +20,8 @@ pub const ON_YELLOW: Color32 = Color32::from_rgb(0x21, 0x1c, 0x09);
 pub const TITLE: f32 = 17.0;
 pub const BODY: f32 = 13.0;
 pub const CAPTION: f32 = 11.0;
+/// Comfortable line height for small, wrapping text.
+pub const CAPTION_LINE_H: f32 = 16.0;
 /// Kept as a name for quiet metadata; same size as captions.
 pub const SECONDARY: f32 = CAPTION;
 pub const PANEL_INSET: i8 = 20;

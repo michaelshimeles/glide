@@ -6,6 +6,7 @@
 mod appkit_font;
 mod appkit_icons;
 pub mod editor;
+mod export_dialog;
 pub mod maskwatch;
 pub mod home;
 pub mod hotkey;
