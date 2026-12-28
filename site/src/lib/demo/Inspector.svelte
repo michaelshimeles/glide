@@ -39,8 +39,8 @@
 
 	{#if tab === 'background'}
 		<section>
-			<h5>Background</h5>
-			<Segmented items={['Wallpaper', 'Gradient', 'Color', 'Image']} selected={0} stretch />
+			<h5>Background · Wallpaper</h5>
+			<Segmented items={['Gradient', 'Color', 'Image']} selected={-1} stretch />
 			<div class="swatches">
 				<Swatches width={49} height={31} selected={wallpaper} pressed={pressed?.startsWith('wp:') ? (pressed.slice(3) as WallpaperId) : null} />
 			</div>

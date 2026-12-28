@@ -65,6 +65,23 @@ mod tests {
     use super::*;
     use egui::{Context, Event, PointerButton, Pos2, RawInput, Rect};
 
+    fn render_background(ctx: &Context, ed: &mut Editor, events: Vec<Event>) -> egui::FullOutput {
+        let mut draft = ed.project.clone();
+        let output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 800.0))),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                ui.spacing_mut().item_spacing.y = theme::ROW_GAP;
+                background(ui, ed, &mut draft);
+            },
+        );
+        ed.commit(draft);
+        output
+    }
+
     #[test]
     fn icon_rail_selects_every_panel() {
         let ctx = Context::default();
@@ -129,6 +146,50 @@ mod tests {
             assert!((actual - expected).abs() < 0.01, "uneven row gap: {actual} instead of {expected}");
         }
     }
+
+    #[test]
+    fn wallpaper_is_context_not_a_menu_option() {
+        let wallpaper = Background::Wallpaper { id: "aurora".into() };
+        assert_eq!(background_title(&wallpaper), "Background · Wallpaper");
+        assert!(BACKGROUND_OPTIONS.iter().all(|(kind, _)| *kind != K::Wall));
+        let color = Background::Color { color: Color::rgb(52, 120, 246) };
+        assert_eq!(background_title(&color), "Background");
+    }
+
+    #[test]
+    fn wallpaper_changes_only_on_explicit_choice_and_undo_restores() {
+        let dir = std::env::temp_dir().join(format!("glide-wallpaper-option-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Wallpaper.glide");
+        crate::synth::write_package(&path, 1.0, 1280, 800).unwrap();
+        let gpu = crate::render::Gpu::headless().unwrap();
+        let mut ed = Editor::open(&path, gpu).unwrap();
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let output = render_background(&ctx, &mut ed, vec![]);
+        assert!(matches!(&ed.project.style.background, Background::Wallpaper { .. }));
+        let pos = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == "Gradient" => Some(text.pos + text.galley.size() * 0.5),
+                _ => None,
+            })
+            .expect("Gradient option");
+        let button = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        render_background(&ctx, &mut ed, vec![Event::PointerMoved(pos), button(true)]);
+        render_background(&ctx, &mut ed, vec![button(false)]);
+        assert!(matches!(&ed.project.style.background, Background::Gradient { .. }));
+        ed.undo();
+        assert!(matches!(&ed.project.style.background, Background::Wallpaper { id } if id == "aurora"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// Ask for a PNG or JPEG, check it decodes, and copy it into the package.
@@ -151,19 +212,27 @@ fn swatch(ui: &mut Ui, size: egui::Vec2, selected: bool, paint: impl FnOnce(&egu
     resp.clicked()
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum K {
+    Wall,
+    Grad,
+    Col,
+    Img,
+}
+
+const BACKGROUND_OPTIONS: [(K, &str); 3] = [(K::Grad, "Gradient"), (K::Col, "Color"), (K::Img, "Image")];
+
+fn background_title(background: &Background) -> &'static str {
+    if matches!(background, Background::Wallpaper { .. }) { "Background · Wallpaper" } else { "Background" }
+}
+
 fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
     let before = d.style.clone();
     let s = &mut d.style;
-    section(ui, "Background", |ui| {
+    let title = background_title(&s.background);
+    section(ui, title, |ui| {
         if s.padding <= 0.0 && s.device == DeviceFrame::None {
             caption(ui, "Choose a background or increase padding to make it visible.");
-        }
-        #[derive(Clone, Copy, PartialEq)]
-        enum K {
-            Wall,
-            Grad,
-            Col,
-            Img,
         }
         let mut k = match s.background {
             Background::Wallpaper { .. } => K::Wall,
@@ -171,9 +240,9 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
             Background::Color { .. } => K::Col,
             Background::Image { .. } => K::Img,
         };
-        if widgets::choice(ui, &mut k, &[(K::Wall, "Wallpaper"), (K::Grad, "Gradient"), (K::Col, "Color"), (K::Img, "Image")]) {
+        if widgets::choice(ui, &mut k, &BACKGROUND_OPTIONS) {
             s.background = match k {
-                K::Wall => Background::Wallpaper { id: "aurora".into() },
+                K::Wall => s.background.clone(),
                 K::Grad => Background::Gradient { angle: 135.0, stops: vec![(Color::rgb(255, 120, 80), 0.0), (Color::rgb(130, 70, 220), 1.0)] },
                 K::Col => Background::Color { color: Color::rgb(52, 120, 246) },
                 // Ask for the image straight away; cancelling keeps the old background.

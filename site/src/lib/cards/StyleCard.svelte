@@ -44,8 +44,8 @@
 			/>
 		</div>
 		<div class="panel">
-			<h5>Background</h5>
-			<Segmented items={['Wallpaper', 'Gradient', 'Color', 'Image']} selected={0} />
+			<h5>Background · Wallpaper</h5>
+			<Segmented items={['Gradient', 'Color', 'Image']} selected={-1} />
 			<div class="swatches">
 				<Swatches selected={look.wallpaper} width={34} height={22} gap={6} />
 			</div>
