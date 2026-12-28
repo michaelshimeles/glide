@@ -1,4 +1,4 @@
-//! macOS-flavoured egui look shared with paper-rs: Inter font, system accent,
+//! Glide's egui theme: Inter font, yellow accent,
 //! light/dark palettes that follow the system appearance.
 
 use egui::{
@@ -6,14 +6,14 @@ use egui::{
     vec2,
 };
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 pub static INTER_REGULAR: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
 pub static INTER_MEDIUM: &[u8] = include_bytes!("../../assets/fonts/Inter-Medium.ttf");
 pub static INTER_SEMIBOLD: &[u8] = include_bytes!("../../assets/fonts/Inter-SemiBold.ttf");
 
-/// macOS system blue, used when the system accent can't be read.
-pub const MAC_BLUE: Color32 = Color32::from_rgb(0x00, 0x7a, 0xff);
+/// Filled controls and highlights always use dark foregrounds.
+pub const YELLOW: Color32 = Color32::from_rgb(0xff, 0xda, 0x33);
+pub const ON_YELLOW: Color32 = Color32::from_rgb(0x21, 0x1c, 0x09);
 
 /// Body text (13pt) and secondary text (11pt), as in AppKit.
 pub const BODY: f32 = 13.0;
@@ -50,49 +50,15 @@ pub fn toolbar_left() -> i8 {
     if FULLSCREEN.load(std::sync::atomic::Ordering::Relaxed) { 16 } else { TRAFFIC_LIGHTS_W as i8 }
 }
 
-static ACCENT: AtomicU32 = AtomicU32::new(u32::from_be_bytes([0x00, 0x7a, 0xff, 0xff]));
-
 pub fn accent() -> Color32 {
-    let [r, g, b, _] = ACCENT.load(Ordering::Relaxed).to_be_bytes();
-    Color32::from_rgb(r, g, b)
-}
-
-pub fn set_accent(c: Color32) {
-    ACCENT.store(
-        u32::from_be_bytes([c.r(), c.g(), c.b(), 0xff]),
-        Ordering::Relaxed,
-    );
-}
-
-/// The user's accent colour from System Settings › Appearance (falls back to system blue).
-pub fn system_accent() -> Color32 {
-    #[cfg(target_os = "macos")]
-    {
-        // `AppleAccentColor` is absent for the default (blue) and multicolour settings.
-        let out = std::process::Command::new("/usr/bin/defaults")
-            .args(["read", "-g", "AppleAccentColor"])
-            .output();
-        if let Ok(o) = out
-            && o.status.success()
-        {
-            return match String::from_utf8_lossy(&o.stdout).trim() {
-                "-1" => Color32::from_rgb(0x8c, 0x8c, 0x8c),
-                "0" => Color32::from_rgb(0xff, 0x3b, 0x30),
-                "1" => Color32::from_rgb(0xff, 0x95, 0x00),
-                "2" => Color32::from_rgb(0xff, 0xcc, 0x00),
-                "3" => Color32::from_rgb(0x28, 0xcd, 0x41),
-                "5" => Color32::from_rgb(0xaf, 0x52, 0xde),
-                "6" => Color32::from_rgb(0xff, 0x2d, 0x55),
-                _ => MAC_BLUE,
-            };
-        }
-    }
-    MAC_BLUE
+    YELLOW
 }
 
 /// Colours for one appearance, loosely after AppKit's semantic colours.
 #[derive(Clone, Copy)]
 pub struct Palette {
+    pub accent_line: Color32,
+    pub accent_text: Color32,
     pub window: Color32,
     pub sidebar: Color32,
     pub inspector: Color32,
@@ -111,6 +77,8 @@ pub struct Palette {
 pub fn palette(dark: bool) -> Palette {
     if dark {
         Palette {
+            accent_line: YELLOW,
+            accent_text: YELLOW,
             window: Color32::from_rgb(0x2b, 0x2b, 0x2d),
             sidebar: Color32::from_rgb(0x26, 0x26, 0x28),
             inspector: Color32::from_rgb(0x25, 0x25, 0x27),
@@ -127,6 +95,8 @@ pub fn palette(dark: bool) -> Palette {
         }
     } else {
         Palette {
+            accent_line: Color32::from_rgb(0x92, 0x6c, 0x00),
+            accent_text: Color32::from_rgb(0x76, 0x57, 0x00),
             window: Color32::from_rgb(0xf6, 0xf6, 0xf6),
             sidebar: Color32::from_rgb(0xee, 0xee, 0xf0),
             inspector: Color32::from_rgb(0xf6, 0xf6, 0xf6),
@@ -192,7 +162,6 @@ pub fn semibold(size: f32) -> FontId {
 fn style_for(s: &mut egui::Style, dark: bool) {
     use egui::TextStyle as T;
     let p = palette(dark);
-    let acc = accent();
     s.visuals = if dark {
         egui::Visuals::dark()
     } else {
@@ -221,7 +190,10 @@ fn style_for(s: &mut egui::Style, dark: bool) {
     let v = &mut s.visuals;
     v.override_text_color = None;
     v.weak_text_color = Some(p.secondary);
-    v.hyperlink_color = acc;
+    v.hyperlink_color = p.accent_text;
+    v.text_cursor.stroke.color = p.accent_line;
+    v.ime_composition.active_underline_stroke.color = p.accent_line;
+    v.ime_composition.inactive_underline_stroke.color = p.accent_line.linear_multiply(0.5);
     v.panel_fill = p.inspector;
     v.window_fill = p.popover;
     v.faint_bg_color = if dark {
@@ -246,8 +218,8 @@ fn style_for(s: &mut egui::Style, dark: bool) {
         spread: 0,
         color: Color32::from_black_alpha(if dark { 90 } else { 30 }),
     };
-    v.selection.bg_fill = acc;
-    v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
+    v.selection.bg_fill = YELLOW;
+    v.selection.stroke = Stroke::new(1.0, ON_YELLOW);
     v.slider_trailing_fill = true;
     v.handle_shape = egui::style::HandleShape::Circle;
     v.indent_has_left_vline = false;

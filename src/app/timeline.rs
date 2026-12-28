@@ -187,9 +187,9 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                     .on_hover_text(format!("{} · {:.2} s\nClick to listen · Right-click to restore",mark.words,mark.saved_ms(tl)/1000.));
                 let active = ed.speech.focus == Some(i) || resp.hovered();
                 let color = theme::accent();
-                painter.line_segment([pos2(x,row.bottom()), pos2(x,clip_row.bottom())], Stroke::new(2.,color));
+                painter.line_segment([pos2(x,row.bottom()), pos2(x,clip_row.bottom())], Stroke::new(2.,p.accent_line));
                 painter.rect_filled(r,CornerRadius::same(5),if active {color} else {color.gamma_multiply(0.25)});
-                let ink = if active {Color32::WHITE} else {p.text};
+                let ink = if active {theme::ON_YELLOW} else {p.text};
                 painter.text(pos2(r.left()+10.,r.center().y),egui::Align2::CENTER_CENTER,format!("{}",i+1),theme::semibold(11.),ink);
                 if w >= 45. {
                     let label = mark.words.split_whitespace().next().unwrap_or("");
@@ -245,7 +245,8 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             let b = (a + vo.playback_ms()).min(map.duration());
             if b > a {
                 let r = Rect::from_min_max(pos2(x_of(a) + 2.0, clip_row.bottom() - 7.0), pos2(x_of(b) - 2.0, clip_row.bottom() - 3.0));
-                painter.rect_filled(r, CornerRadius::same(2), Color32::from_rgb(0x06, 0xb6, 0xd4));
+                painter.rect_filled(r.expand(1.), 3, theme::ON_YELLOW);
+                painter.rect_filled(r, CornerRadius::same(2), theme::YELLOW);
             }
         }
 
@@ -562,11 +563,13 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             }
         }
         let x = x_of(ed.playhead);
-        painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(2.0, theme::accent()));
+        let line = [pos2(x, rect.top()), pos2(x, rect.bottom())];
+        painter.line_segment(line, Stroke::new(4., theme::ON_YELLOW));
+        painter.line_segment(line, Stroke::new(2., theme::YELLOW));
         painter.add(egui::Shape::convex_polygon(
             vec![Pos2::new(x - 6.0, rect.top()), Pos2::new(x + 6.0, rect.top()), Pos2::new(x, rect.top() + 8.0)],
-            theme::accent(),
-            Stroke::NONE,
+            theme::YELLOW,
+            Stroke::new(1., theme::ON_YELLOW),
         ));
         if let Some(action)=speech_action { super::speech::perform(ed,action); }
         if ed.is_playing() || ed.speech.scroll_timeline {

@@ -92,7 +92,8 @@
 	}
 
 	.smooth {
-		background: #0a84ff;
+		background: var(--accent);
+		color: var(--on-accent);
 	}
 
 	.row {

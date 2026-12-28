@@ -352,8 +352,8 @@
 		background: white;
 	}
 
-	.box.on { background: var(--accent); }
-	.box.on::after { transform: translateX(14px); }
+	.box.on { background: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+	.box.on::after { transform: translateX(14px); background: var(--on-accent); }
 
 	.rate {
 		display: flex;

@@ -176,11 +176,11 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                                 text = text.strikethrough().color(red);
                                 edit = Some(Action::Restore(index));
                             } else if !clean && let Some(index) = w.phrase {
-                                text = text.underline().color(theme::accent());
+                                text = text.underline().color(colors.accent_text);
                                 edit = Some(Action::Remove(track, index));
                             }
                             if active {
-                                text = text.background_color(theme::accent()).color(Color32::WHITE);
+                                text = text.background_color(theme::YELLOW).color(theme::ON_YELLOW);
                             }
                             let resp = ui
                                 .add(

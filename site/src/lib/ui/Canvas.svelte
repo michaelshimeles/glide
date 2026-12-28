@@ -196,7 +196,7 @@
 	}
 
 	.smooth {
-		stroke: #0a84ff;
+		stroke: var(--accent-line);
 		stroke-width: 4;
 	}
 

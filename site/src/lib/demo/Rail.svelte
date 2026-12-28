@@ -46,8 +46,12 @@
 		stroke-linejoin: round;
 		border-radius: 9px;
 	}
-	.selected, .pressed {
+	.pressed {
 		stroke: var(--text);
 		background: color-mix(in srgb, var(--text) 12%, transparent);
+	}
+	.selected {
+		stroke: var(--on-accent);
+		background: var(--accent);
 	}
 </style>

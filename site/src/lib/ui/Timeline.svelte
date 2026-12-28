@@ -247,7 +247,8 @@
 		bottom: 3px;
 		height: 4px;
 		border-radius: 2px;
-		background: #06b6d4;
+		background: var(--accent);
+		box-shadow: 0 0 0 1px var(--on-accent);
 	}
 
 	.playhead {
@@ -257,6 +258,7 @@
 		width: 2px;
 		margin-left: -1px;
 		background: var(--accent);
+		box-shadow: 0 0 0 1px var(--on-accent);
 	}
 
 	.playhead::before {

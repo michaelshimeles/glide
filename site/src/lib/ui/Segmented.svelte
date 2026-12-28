@@ -1,5 +1,5 @@
 <script lang="ts">
-	/** Glide's segmented control. `accent` fills the selected segment with blue, as in recording setup. */
+	/** Glide's segmented control with an optional accent for the selected segment. */
 	let {
 		items,
 		selected,
@@ -54,7 +54,7 @@
 
 	.accent .on {
 		background: var(--accent);
-		color: #fff;
+		color: var(--on-accent);
 	}
 
 	.pressed {

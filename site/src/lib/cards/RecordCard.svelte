@@ -75,7 +75,7 @@
 		width: 403px;
 		height: 252px;
 		border-radius: 8px;
-		background: rgba(10, 132, 255, 0.16);
+		background: color-mix(in srgb, var(--accent) 16%, transparent);
 		box-shadow: inset 0 0 0 2.5px var(--accent);
 	}
 

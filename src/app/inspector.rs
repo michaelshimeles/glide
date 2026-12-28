@@ -111,7 +111,7 @@ fn choose_image(ed: &mut Editor) -> Option<String> {
 fn swatch(ui: &mut Ui, size: egui::Vec2, selected: bool, paint: impl FnOnce(&egui::Painter, egui::Rect)) -> bool {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     paint(ui.painter(), rect);
-    let stroke = if selected { Stroke::new(2.5, theme::accent()) } else { Stroke::new(1.0, pal(ui).control_border) };
+    let stroke = if selected { Stroke::new(2.5, pal(ui).accent_line) } else { Stroke::new(1.0, pal(ui).control_border) };
     ui.painter().rect_stroke(rect, CornerRadius::same(6), stroke, egui::StrokeKind::Outside);
     resp.clicked()
 }

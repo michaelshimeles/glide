@@ -523,8 +523,11 @@ impl Prompter {
         let regular_font = NSFont::systemFontOfSize_weight(self.font_size, unsafe { NSFontWeightRegular });
         let upcoming_color = NSColor::colorWithWhite_alpha(1.0, 0.90);
         let past_color = NSColor::colorWithWhite_alpha(1.0, 0.56);
-        let active_color = NSColor::whiteColor();
-        let active_bg = NSColor::colorWithCalibratedRed_green_blue_alpha(0.0, 0.38, 0.85, 0.9);
+        let native = |color: egui::Color32| NSColor::colorWithSRGBRed_green_blue_alpha(
+            f64::from(color.r()) / 255., f64::from(color.g()) / 255., f64::from(color.b()) / 255., 1.,
+        );
+        let active_color = native(super::theme::ON_YELLOW);
+        let active_bg = native(super::theme::YELLOW);
 
         let style = NSMutableParagraphStyle::new();
         style.setLineSpacing(6.0);

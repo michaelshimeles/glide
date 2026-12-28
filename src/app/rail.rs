@@ -42,7 +42,9 @@ fn button(ui: &mut Ui, tab: Option<Tab>, label: &str, selected: bool) -> bool {
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label));
     let p = pal(ui);
     let painter = ui.painter();
-    if selected || response.is_pointer_button_down_on() {
+    if selected {
+        painter.rect_filled(rect, 9, super::theme::YELLOW);
+    } else if response.is_pointer_button_down_on() {
         painter.rect_filled(rect, 9, p.pressed);
     } else if response.hovered() {
         painter.rect_filled(rect, 9, p.hover);
@@ -50,7 +52,7 @@ fn button(ui: &mut Ui, tab: Option<Tab>, label: &str, selected: bool) -> bool {
     if response.has_focus() {
         painter.rect_stroke(rect, 9, Stroke::new(1.5, p.text), StrokeKind::Inside);
     }
-    let color = if selected || response.hovered() { p.text } else { p.secondary };
+    let color = if selected { super::theme::ON_YELLOW } else if response.hovered() { p.text } else { p.secondary };
     let stroke = Stroke::new(1.65, color);
     let at = |x, y| rect.center() + vec2(x, y);
     let line = |points: &[(f32, f32)]| {

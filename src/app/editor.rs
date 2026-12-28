@@ -1008,6 +1008,7 @@ impl Editor {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.visuals_mut().selection.bg_fill = pal(ui).accent_line;
                 ui.add(egui::Slider::new(&mut self.px_per_sec, 20.0..=400.0).logarithmic(true).show_value(false));
                 widgets::caption(ui, "Zoom");
             });
@@ -1102,7 +1103,11 @@ impl Editor {
                     widgets::caption(ui, "Analyzing speech… Export will be available when cleanup finishes.");
                 } else if let Some(run) = &self.export.running {
                     let f = run.progress();
-                    ui.add(egui::ProgressBar::new(f as f32).show_percentage());
+                    ui.horizontal(|ui| {
+                        let width = (ui.available_width() - 52.).max(1.);
+                        ui.add(egui::ProgressBar::new(f as f32).fill(pal(ui).accent_line).desired_width(width));
+                        widgets::caption(ui, &format!("{:.0}%", f * 100.));
+                    });
                     let el = run.started.elapsed().as_secs_f64();
                     if f > 0.02 {
                         widgets::caption(ui, &format!("{:.0} s left", el / f - el));

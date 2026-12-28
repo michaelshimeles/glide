@@ -8,7 +8,7 @@ export const CARD = { w: 250, h: 150 };
 
 export const card = (col: number, row: number) => ({ x: 182 + col * 270, y: 50 + row * 172 });
 
-/** Centre of a card's blue button. */
+/** Centre of a card's button. */
 export function button(col: number, row: number) {
 	const c = card(col, row);
 	return { x: c.x + 44, y: c.y + 126 };

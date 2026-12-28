@@ -86,6 +86,12 @@ pub fn stepped_slider(ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::Ra
         spacing.slider_width = width - theme::VALUE_W - theme::ROW_GAP;
         spacing.button_padding.x = theme::DETAIL_GAP;
         // Opening a panel must preserve values between slider increments.
+        let line = pal(ui).accent_line;
+        let selection = &mut ui.visuals_mut().selection;
+        selection.bg_fill = line;
+        if line != theme::YELLOW {
+            selection.stroke.color = Color32::WHITE;
+        }
         let slider = egui::Slider::new(v, range).clamping(egui::SliderClamping::Edits);
         let r = ui.add(
             (if step > 0. { slider.step_by(step) } else { slider })
@@ -113,12 +119,13 @@ pub fn switch(ui: &mut Ui, label: &str, on: &mut bool) -> Response {
     let off = if ui.visuals().dark_mode { Color32::from_rgb(0x4a, 0x4a, 0x4d) } else { Color32::from_rgb(0xd9, 0xd9, 0xdc) };
     let bg = lerp_color(off, theme::accent(), t);
     ui.painter().rect_filled(rect, 10, bg);
-    ui.painter().rect_stroke(rect, 10, Stroke::new(1.0, p.control_border), egui::StrokeKind::Inside);
+    let edge = if *on && !ui.visuals().dark_mode { p.accent_line } else { p.control_border };
+    ui.painter().rect_stroke(rect, 10, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
     if resp.has_focus() {
         ui.painter().rect_stroke(rect.expand(2.0), 12, Stroke::new(1.5, p.text), egui::StrokeKind::Outside);
     }
     let x = egui::lerp(rect.left() + 10.0..=rect.right() - 10.0, t);
-    ui.painter().circle(egui::pos2(x, rect.center().y), 8.0, Color32::WHITE, Stroke::new(0.5, p.control_border));
+    ui.painter().circle(egui::pos2(x, rect.center().y), 8.0, lerp_color(Color32::WHITE, theme::ON_YELLOW, t), Stroke::new(0.5, p.control_border));
     resp
 }
 
@@ -181,14 +188,20 @@ mod tests {
         }
         for dark in [false, true] {
             let p = theme::palette(dark);
-            for background in [p.sidebar, p.inspector, p.popover] {
-                for text in [p.text, p.secondary] {
+            if !dark {
+                assert!(1.05 / (luminance(p.accent_line) + 0.05) >= 4.5);
+            }
+            for background in [p.sidebar, p.inspector, p.popover, p.window, p.field] {
+                for text in [p.text, p.secondary, p.accent_text] {
                     let a = luminance(text);
                     let b = luminance(background);
                     assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5);
                 }
+                let (a, b) = (luminance(p.accent_line), luminance(background));
+                assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 3.);
             }
         }
+        assert!((luminance(theme::YELLOW) + 0.05) / (luminance(theme::ON_YELLOW) + 0.05) >= 7.);
     }
 
     #[test]
@@ -288,9 +301,9 @@ pub fn primary(ui: &mut Ui, text: &str) -> Response {
 
 pub fn primary_sized(ui: &mut Ui, text: &str, size: egui::Vec2) -> Response {
     ui.add(
-        egui::Button::new(RichText::new(text).color(Color32::WHITE).font(theme::semibold(theme::BODY)))
+        egui::Button::new(RichText::new(text).color(theme::ON_YELLOW).font(theme::semibold(theme::BODY)))
             .fill(theme::accent())
-            .stroke(Stroke::NONE)
+            .stroke(Stroke::new(1., pal(ui).accent_line))
             .corner_radius(CornerRadius::same(7))
             .min_size(size),
     )
@@ -483,7 +496,7 @@ pub fn camera_look(ui: &mut Ui, c: &mut crate::project::model::CameraStyle) -> b
             resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, shape.label()));
             let fill = if sel { theme::accent() } else if resp.hovered() { p.hover } else { p.control };
             ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
-            shape_icon(ui, rect, &CameraStyle { shape, ..*c }, if sel { Color32::WHITE } else { p.text });
+            shape_icon(ui, rect, &CameraStyle { shape, ..*c }, if sel { theme::ON_YELLOW } else { p.text });
             if resp.has_focus() {
                 ui.painter().rect_stroke(rect, 6, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
             }

@@ -34,7 +34,7 @@ pub fn screen_bgra(w: u32, h: u32, t_ms: f64) -> Vec<u8> {
     fill(&mut px, Rect::new(0.0, 52.0, 260.0, 1028.0), [236, 236, 240]);
     for i in 0..12 {
         let sel = (i as f64 - (t_ms / 1500.0).floor()).rem_euclid(12.0) == 0.0;
-        let c = if sel { [0, 122, 255] } else { [200, 200, 208] };
+        let c = if sel { [255, 218, 51] } else { [200, 200, 208] };
         fill(&mut px, Rect::new(20.0, 80.0 + i as f64 * 44.0, 200.0, 22.0), c);
     }
     // Content: cards with "text" lines.
@@ -51,7 +51,7 @@ pub fn screen_bgra(w: u32, h: u32, t_ms: f64) -> Vec<u8> {
                 let len = 300.0 + ((row * 3 + col + l) % 4) as f64 * 30.0;
                 fill(&mut px, Rect::new(x + 24.0, y + 76.0 + l as f64 * 32.0, len, 14.0), [170, 170, 180]);
             }
-            fill(&mut px, Rect::new(x + 24.0, y + 236.0, 120.0, 32.0), [0, 122, 255]);
+            fill(&mut px, Rect::new(x + 24.0, y + 236.0, 120.0, 32.0), [255, 218, 51]);
         }
     }
     // A progress bar that moves, so frames visibly change.

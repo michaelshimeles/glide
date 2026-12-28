@@ -78,7 +78,7 @@
 	}
 
 	.sidebar .on {
-		background: #007aff;
+		background: var(--accent);
 	}
 
 	.card {
@@ -106,7 +106,7 @@
 		width: 56px;
 		height: 16px;
 		margin-top: auto;
-		background: #007aff;
+		background: var(--accent);
 		transition: filter 0.08s;
 	}
 

@@ -2112,7 +2112,6 @@ impl ApplicationHandler for App {
                 win.window.request_redraw();
             }
             WindowEvent::ThemeChanged(_) => {
-                theme::set_accent(theme::system_accent());
                 theme::apply(&win.ctx);
                 win.window.request_redraw();
             }
@@ -2202,7 +2201,6 @@ impl ApplicationHandler for App {
 
 /// Run the app (blocks until quit). `open` = a project to open at launch.
 pub fn run(open: Option<PathBuf>) -> Result<()> {
-    theme::set_accent(theme::system_accent());
     // Let connected iPhones/iPads appear as recordable devices.
     crate::capture::camera::enable_screen_capture_devices();
     std::thread::spawn(player::sweep_stale);

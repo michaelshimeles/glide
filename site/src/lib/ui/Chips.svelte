@@ -1,5 +1,5 @@
 <script lang="ts">
-	/** Glide's selectable labels, like the inspector tabs and the Smoothing choices: blue when selected. */
+	/** Glide's selectable labels. */
 	let {
 		items,
 		selected,
@@ -38,7 +38,7 @@
 	.on {
 		background: var(--accent);
 		box-shadow: none;
-		color: #fff;
+		color: var(--on-accent);
 	}
 
 	.pressed {

@@ -213,8 +213,8 @@
 		width: 76px;
 		justify-content: center;
 		background: var(--accent);
-		box-shadow: none;
-		color: #fff;
+		box-shadow: inset 0 0 0 1px var(--accent-line);
+		color: var(--on-accent);
 		font-weight: 600;
 		transition: filter 0.1s;
 	}

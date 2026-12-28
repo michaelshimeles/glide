@@ -121,7 +121,7 @@ impl Dialog {
                     self.focus = false;
                 }
                 let border = if field.response.has_focus() {
-                    Stroke::new(1.5, theme::accent())
+                    Stroke::new(1.5, theme::pal(ui).accent_line)
                 } else {
                     Stroke::new(1., theme::pal(ui).control_border)
                 };

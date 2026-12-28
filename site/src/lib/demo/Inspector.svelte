@@ -193,10 +193,12 @@
 
 	.switch.on {
 		background: var(--accent);
+		box-shadow: inset 0 0 0 1px var(--accent-line);
 	}
 
 	.switch.on span {
 		left: 16px;
+		background: var(--on-accent);
 	}
 
 	.combo {

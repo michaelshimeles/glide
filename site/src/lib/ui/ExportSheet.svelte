@@ -179,7 +179,7 @@
 	.fill {
 		display: block;
 		height: 100%;
-		background: var(--accent);
+		background: var(--accent-line);
 	}
 
 	.percent {
@@ -228,8 +228,8 @@
 	.primary {
 		padding: 4px 16px;
 		background: var(--accent);
-		box-shadow: none;
-		color: #fff;
+		box-shadow: inset 0 0 0 1px var(--accent-line);
+		color: var(--on-accent);
 		font-weight: 600;
 		transition: filter 0.1s;
 	}

@@ -42,7 +42,7 @@
 	}
 
 	.on {
-		box-shadow: 0 0 0 2.5px var(--accent);
+		box-shadow: 0 0 0 2.5px var(--accent-line);
 	}
 
 	.pressed {

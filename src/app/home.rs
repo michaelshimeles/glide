@@ -747,7 +747,7 @@ fn script_settings(ui: &mut Ui, tp: &mut TeleprompterSettings) -> Action {
             response.has_focus()
         }).inner
     });
-    let stroke = if field.inner { Stroke::new(1.5, theme::accent()) } else { Stroke::new(1., p.control_border) };
+    let stroke = if field.inner { Stroke::new(1.5, p.accent_line) } else { Stroke::new(1., p.control_border) };
     ui.painter().set(border, egui::Shape::rect_filled(field.response.rect, 8, p.field));
     ui.painter().rect_stroke(field.response.rect, 8, stroke, egui::StrokeKind::Inside);
     let script = Script::parse(&tp.script);
@@ -1054,7 +1054,7 @@ fn audio_control(ui: &mut Ui, rect: egui::Rect, label: &str, on: &mut bool, leve
         painter.rect_filled(rect, 7, if response.is_pointer_button_down_on() { p.pressed } else { p.hover });
     }
     if response.has_focus() {
-        painter.rect_stroke(rect, 7, Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
+        painter.rect_stroke(rect, 7, Stroke::new(1.5, p.accent_line), egui::StrokeKind::Inside);
     }
     let fg = if *on { p.text } else { p.secondary };
     painter.text(rect.left_center() + vec2(10., 0.), egui::Align2::LEFT_CENTER, label,
@@ -1125,7 +1125,7 @@ fn capture_strip(ui: &mut Ui, s: &mut Settings, dev: &Devices, live: &LiveView) 
     let width = painter.layout_no_wrap(title.to_owned(), theme::semibold(theme::BODY), p.window).size().x;
     painter.circle_filled(center - vec2(width / 2. + 4., 0.), 4.5, RED);
     if response.has_focus() {
-        painter.rect_stroke(record.expand(2.), 10, Stroke::new(1.5, theme::accent()), egui::StrokeKind::Outside);
+        painter.rect_stroke(record.expand(2.), 10, Stroke::new(1.5, p.accent_line), egui::StrokeKind::Outside);
     }
     if response.hovered() {
         painter.rect_filled(record, 8, if response.is_pointer_button_down_on() { p.pressed } else { p.hover });

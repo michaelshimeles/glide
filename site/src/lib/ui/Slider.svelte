@@ -62,7 +62,7 @@
 	}
 
 	.fill {
-		background: var(--accent);
+		background: var(--accent-line);
 	}
 
 	.knob {
