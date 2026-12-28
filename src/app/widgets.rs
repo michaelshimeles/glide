@@ -85,7 +85,8 @@ pub fn stepped_slider(ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::Ra
         spacing.item_spacing.x = theme::ROW_GAP;
         spacing.slider_width = width - theme::VALUE_W - theme::ROW_GAP;
         spacing.button_padding.x = theme::DETAIL_GAP;
-        let slider = egui::Slider::new(v, range);
+        // Opening a panel must preserve values between slider increments.
+        let slider = egui::Slider::new(v, range).clamping(egui::SliderClamping::Edits);
         let r = ui.add(
             (if step > 0. { slider.step_by(step) } else { slider })
                 .suffix(suffix)
