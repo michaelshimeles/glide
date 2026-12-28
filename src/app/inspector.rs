@@ -253,7 +253,14 @@ mod tests {
             _ => None,
         }).collect();
         assert_eq!(swatches.len(), GRADIENTS.len());
-        assert!(swatches.iter().all(|(rect, rounded)| rect.size() == vec2(32.0, 28.0) && *rounded), "{swatches:?}");
+        assert!(swatches.iter().all(|(rect, rounded)| rect.size() == vec2(38.0, 38.0) && *rounded), "{swatches:?}");
+        let first = swatches.first().unwrap().0;
+        assert!((first.left() - 1.0).abs() < 0.01);
+        assert!(swatches.iter().all(|(rect, _)| (rect.center().y - first.center().y).abs() < 0.01), "tiles wrapped: {swatches:?}");
+        assert!((swatches.last().unwrap().0.right() - 279.0).abs() < 0.01, "tiles do not fill the 280 pt row: {swatches:?}");
+        for pair in swatches.windows(2) {
+            assert!((pair[1].0.left() - pair[0].0.right() - theme::ROW_GAP - 2.0).abs() < 0.01);
+        }
         drop(ed);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -319,11 +326,15 @@ fn choose_image(ed: &mut Editor) -> Option<String> {
     }
 }
 
-const SWATCH_SIZE: egui::Vec2 = vec2(34.0, 30.0);
 const SWATCH_RADIUS: u8 = 6;
 
-fn swatch(ui: &mut Ui, selected: bool, name: &str, paint: impl FnOnce(&egui::Painter, egui::Rect)) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(SWATCH_SIZE, Sense::click());
+fn gradient_tile_side(ui: &Ui) -> f32 {
+    let columns = GRADIENTS.len() as f32;
+    (ui.available_width() - (columns - 1.0) * theme::ROW_GAP) / columns
+}
+
+fn swatch(ui: &mut Ui, side: f32, selected: bool, name: &str, paint: impl FnOnce(&egui::Painter, egui::Rect)) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(side), Sense::click());
     paint(ui.painter(), rect);
     let stroke = if selected { Stroke::new(2.0, pal(ui).accent_line) } else { Stroke::new(1.0, pal(ui).control_border) };
     ui.painter().rect_stroke(rect.shrink(1.0), CornerRadius::same(SWATCH_RADIUS), stroke, egui::StrokeKind::Inside);
@@ -389,12 +400,18 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
             // There is intentionally no picker for replacing one wallpaper with another.
             Background::Wallpaper { .. } => {}
             Background::Gradient { angle, stops } => {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(theme::ROW_GAP, theme::ROW_GAP);
-                    for (name, a, b, ang) in GRADIENTS {
+                let side = gradient_tile_side(ui);
+                ui.horizontal(|ui| {
+                    // No trailing automatic gap: six squares and five explicit
+                    // gaps consume exactly the parent's available width.
+                    ui.spacing_mut().item_spacing = vec2(0.0, theme::ROW_GAP);
+                    for (index, (name, a, b, ang)) in GRADIENTS.into_iter().enumerate() {
+                        if index > 0 {
+                            ui.add_space(theme::ROW_GAP);
+                        }
                         let (ca, cb) = (Color32::from_rgb(a[0], a[1], a[2]), Color32::from_rgb(b[0], b[1], b[2]));
                         let sel = stops.first().map(|s| s.0) == Some(Color::rgb(a[0], a[1], a[2]));
-                        if swatch(ui, sel, name, |p, r| gradient_swatch(p, r, ca, cb)) {
+                        if swatch(ui, side, sel, name, |p, r| gradient_swatch(p, r, ca, cb)) {
                             *angle = ang;
                             *stops = vec![(Color::rgb(a[0], a[1], a[2]), 0.0), (Color::rgb(b[0], b[1], b[2]), 1.0)];
                         }
@@ -402,13 +419,13 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
                 });
                 slider(ui, "Angle", angle, 0.0..=360.0, "°");
                 for (i, (c, _)) in stops.iter_mut().enumerate() {
-                    row(ui, if i == 0 { "From" } else { "To" }, |ui| {
+                    widgets::control_row(ui, if i == 0 { "From" } else { "To" }, theme::COLOR_TILE_SIDE, |ui| {
                         widgets::color_edit(ui, c);
                     });
                 }
             }
             Background::Color { color } => {
-                row(ui, "Color", |ui| {
+                widgets::control_row(ui, "Color", theme::COLOR_TILE_SIDE, |ui| {
                     widgets::color_edit(ui, color);
                 });
             }
@@ -459,7 +476,7 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
         }
         slider(ui, "Inset", &mut s.inset.padding, 0.0..=60.0, " px");
         if s.inset.padding > 0.0 {
-            row(ui, "Inset color", |ui| {
+            widgets::control_row(ui, "Inset color", theme::COLOR_TILE_SIDE, |ui| {
                 widgets::color_edit(ui, &mut s.inset.color);
             });
             percent(ui, "Inset opacity", &mut s.inset.alpha, 0.0..=1.0);

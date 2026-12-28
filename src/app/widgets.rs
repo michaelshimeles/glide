@@ -730,15 +730,15 @@ mod tests {
         let mut color = crate::project::model::Color::rgb(255, 120, 80);
         let before = frame(&ctx, &mut color, vec![]);
         let wells: Vec<_> = before.shapes.iter().filter_map(|shape| match &shape.shape {
-            egui::Shape::Rect(rect) if rect.rect.size() == vec2(32.0, 28.0) => Some(rect),
+            egui::Shape::Rect(rect) if rect.rect.size() == vec2(38.0, 38.0) => Some(rect),
             _ => None,
         }).collect();
         assert!(wells.len() >= 2, "missing color well fill or border");
         assert!(wells.iter().all(|rect| rect.corner_radius == CornerRadius::same(6)));
         let button = |pressed| egui::Event::PointerButton {
-            pos: egui::pos2(17.0, 15.0), pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+            pos: egui::pos2(20.0, 20.0), pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
         };
-        frame(&ctx, &mut color, vec![egui::Event::PointerMoved(egui::pos2(17.0, 15.0)), button(true)]);
+        frame(&ctx, &mut color, vec![egui::Event::PointerMoved(egui::pos2(20.0, 20.0)), button(true)]);
         frame(&ctx, &mut color, vec![button(false)]);
         let open = frame(&ctx, &mut color, vec![]);
         assert!(open.shapes.iter().any(|shape| matches!(&shape.shape,
@@ -917,8 +917,9 @@ pub fn color_edit(ui: &mut Ui, c: &mut crate::project::model::Color) -> bool {
     let mut hsva = egui::ecolor::Hsva::from_srgba_unmultiplied(col.to_srgba_unmultiplied());
     let popup_id = ui.auto_id_with("color-picker");
     let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-    let mut response = symbol_button(ui, "Edit color", true, vec2(34.0, 30.0), false, |ui, center, _color| {
-        let rect = egui::Rect::from_center_size(center, vec2(34.0, 30.0)).shrink(1.0);
+    let side = vec2(theme::COLOR_TILE_SIDE, theme::COLOR_TILE_SIDE);
+    let mut response = symbol_button(ui, "Edit color", true, side, false, |ui, center, _color| {
+        let rect = egui::Rect::from_center_size(center, side).shrink(1.0);
         ui.painter().rect_filled(rect, 6, col);
         let p = pal(ui);
         let stroke = if open { Stroke::new(2.0, p.accent_line) } else { Stroke::new(1.0, p.control_border) };
@@ -1153,7 +1154,7 @@ pub fn camera_look(ui: &mut Ui, c: &mut crate::project::model::CameraStyle) -> b
     divided_section(ui, "Effects", |ui| {
         stepped_slider(ui, "Border width", &mut c.border, 0.0..=20.0, " px", 1.);
         if c.border > 0. {
-            row(ui, "Border color", |ui| {
+            control_row(ui, "Border color", theme::COLOR_TILE_SIDE, |ui| {
                 color_edit(ui, &mut c.border_color);
             });
         }
