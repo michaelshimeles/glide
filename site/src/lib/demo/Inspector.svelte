@@ -5,6 +5,7 @@
 
 <script lang="ts">
 	import Segmented from '#lib/ui/Segmented.svelte';
+	import Icon from '#lib/ui/Icon.svelte';
 	import Rail from './Rail.svelte';
 	import Slider from '#lib/ui/Slider.svelte';
 	import Swatches from '#lib/ui/Swatches.svelte';
@@ -41,7 +42,7 @@
 			<h5>Background</h5>
 			<Segmented items={['Wallpaper', 'Gradient', 'Color', 'Image']} selected={0} stretch />
 			<div class="swatches">
-				<Swatches width={51} height={32} selected={wallpaper} pressed={pressed?.startsWith('wp:') ? (pressed.slice(3) as WallpaperId) : null} />
+				<Swatches width={49} height={31} selected={wallpaper} pressed={pressed?.startsWith('wp:') ? (pressed.slice(3) as WallpaperId) : null} />
 			</div>
 			<Slider label="Blur" value={0} text="0 px" />
 		</section>
@@ -49,11 +50,11 @@
 			<h5>Frame</h5>
 			<div class="row">
 				<span>Aspect ratio</span>
-				<span class="combo">Auto <svg viewBox="0 0 8 5"><path d="M0 0h8L4 5z" /></svg></span>
+				<span class="combo">Auto <Icon name="angle-down" size={12} class="chevron" /></span>
 			</div>
 			<div class="row">
 				<span>Device</span>
-				<span class="combo">None <svg viewBox="0 0 8 5"><path d="M0 0h8L4 5z" /></svg></span>
+				<span class="combo">None <Icon name="angle-down" size={12} class="chevron" /></span>
 			</div>
 			<div data-target="padding">
 				<Slider label="Padding" value={padding / 40} text="{Number(padding.toFixed(1))}%" active={pressed === 'padding'} />
@@ -88,7 +89,7 @@
 		<section>
 			<h5>Movement</h5>
 			<Segmented items={SMOOTHING} stretch selected={SMOOTHING.indexOf(smoothing)} pressed={SMOOTHING.findIndex((l) => l.toLowerCase() === pressed)} />
-			{#if smoothing !== 'Off'}<span class="label">Customize</span>{/if}
+			{#if smoothing !== 'Off'}<span class="label"><Icon name="angle-right" size={12} class="chevron" />Customize</span>{/if}
 			<Slider label="Tilt" value={0.5} text="50%" />
 		</section>
 		<section>
@@ -113,39 +114,39 @@
 		bottom: 0;
 		width: 320px;
 		overflow: hidden;
-		padding: 20px;
+		padding: var(--panel-inset, 20px);
 		background: var(--inspector);
 		color: var(--text);
-		font-size: 13px;
+		font-size: var(--body-size, 13px);
 	}
 
 	section {
 		display: flex;
 		flex-direction: column;
 		align-items: stretch;
-		gap: 8px;
+		gap: var(--gap-sibling, 8px);
 	}
 
 	section + section {
-		margin-top: 16px;
+		margin-top: var(--gap-subgroup, 16px);
 		box-shadow: inset 0 1px var(--separator);
-		padding-top: 16px;
+		padding-top: var(--gap-subgroup, 16px);
 	}
 
 	section :global(.segmented span) {
-		line-height: 22px;
+		line-height: 16px;
 		padding-inline: 5px;
 	}
 
 	section > :global(.segmented span) { flex-basis: auto; }
 	.row :global(.segmented) { width: 172px; }
 	.row :global(.segmented span) { flex: 1 0 auto; padding-inline: 3px; text-align: center; }
-	section :global(.field) { width: 68px; line-height: 22px; }
-	section :global(.row:has(.slider)) { height: 26px; }
+	section :global(.field) { width: 68px; line-height: 16px; }
+	section :global(.row:has(.slider)) { height: var(--control-height, 30px); }
 
 	h5 {
 		margin: 0;
-		font-size: 13px;
+		font-size: var(--body-size, 13px);
 		font-weight: 600;
 		line-height: 16px;
 	}
@@ -154,22 +155,14 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		min-height: 30px;
+		min-height: var(--control-height, 30px);
 	}
 
 	.label {
-		line-height: 20px;
-	}
-
-	.label::before {
-		content: '';
-		display: inline-block;
-		width: 6px;
-		height: 6px;
-		border: solid var(--secondary);
-		border-width: 1.7px 1.7px 0 0;
-		transform: rotate(45deg);
-		margin: 0 10px 1px 5px;
+		display: flex;
+		align-items: center;
+		gap: var(--gap-detail, 4px);
+		min-height: var(--control-height, 30px);
 	}
 
 	.switch {
@@ -211,12 +204,6 @@
 		border-radius: 6px;
 		background: var(--control);
 		box-shadow: inset 0 0 0 0.5px var(--control-edge);
-		font-size: 12px;
-	}
-
-	.combo svg {
-		width: 8px;
-		height: 5px;
-		fill: var(--text);
+		font-size: var(--body-size, 13px);
 	}
 </style>

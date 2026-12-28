@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Canvas from '#lib/ui/Canvas.svelte';
 	import ExportSheet from '#lib/ui/ExportSheet.svelte';
+	import Icon from '#lib/ui/Icon.svelte';
 	import Timeline from '#lib/ui/Timeline.svelte';
 	import TrafficLights from '#lib/ui/TrafficLights.svelte';
 	import type { WallpaperId } from '#lib/ui/wallpaper.js';
@@ -31,23 +32,17 @@
 <div class="editor">
 	<div class="toolbar">
 		<TrafficLights />
-		<svg class="back" viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2 5 8l6 6" /></svg>
+		<Icon name="angle-left" size={16} class="back" />
 		<span class="title">Product tour</span>
-		<span class="divider"></span>
 		<span class="icons">
-			<svg viewBox="0 0 16 16"><path d="M6 4.5 3 7.5l3 3M3.5 7.5h6a3 3 0 0 1 0 6H8" /></svg>
-			<svg viewBox="0 0 16 16"><path d="M10 4.5l3 3-3 3M12.5 7.5h-6a3 3 0 0 0 0 6H8" /></svg>
+			<Icon name="arrow-rotate-left" size={16} />
+			<Icon name="arrow-rotate-right" size={16} />
 		</span>
-		<span class="button">Presets <svg viewBox="0 0 8 5"><path d="M.8.8 4 4 7.2.8" /></svg></span>
+		<span class="button">Presets <Icon name="angle-down" size={12} class="chevron" /></span>
 		<span class="spacer"></span>
-		<span class="button record"><i></i>Record Window <span><svg viewBox="0 0 8 5"><path d="M.8.8 4 4 7.2.8" /></svg></span></span>
-		<span class="divider"></span>
-		<span class="button recordings">Recordings <svg viewBox="0 0 8 5"><path d="M.8.8 4 4 7.2.8" /></svg></span>
-		<svg class="settings" viewBox="0 0 20 20" aria-hidden="true">
-			<circle cx="10" cy="10" r="2.5" />
-			<circle cx="10" cy="10" r="6.5" />
-			<path d="M10 1v3m0 12v3M1 10h3m12 0h3M3.6 3.6l2 2m8.8 8.8 2 2M3.6 16.4l2-2m8.8-8.8 2-2" />
-		</svg>
+		<span class="button record"><Icon name="circle" size={8} class="record-dot" />Record Window <Icon name="angle-down" size={12} class="chevron" /></span>
+		<span class="button recordings">Recordings <Icon name="angle-down" size={12} class="chevron" /></span>
+		<Icon name="cog" size={16} class="settings" />
 		<span class={['primary', { pressed: pressed === 'export' }]} data-target="export">Export</span>
 	</div>
 
@@ -119,7 +114,7 @@
 		inset: 0;
 		background: var(--window);
 		color: var(--text);
-		font-size: 13px;
+		font-size: var(--body-size, 13px);
 	}
 
 	.toolbar {
@@ -127,9 +122,9 @@
 		inset: 0 0 auto;
 		display: flex;
 		align-items: center;
-		gap: 4px;
+		gap: var(--gap-detail, 4px);
 		height: 40px;
-		padding: 0 20px 0 88px;
+		padding: 0 var(--panel-inset, 20px) 0 88px;
 		border-bottom: 1px solid var(--separator);
 	}
 
@@ -137,85 +132,61 @@
 	.primary {
 		display: flex;
 		align-items: center;
-		gap: 6px;
-		height: 30px;
-		padding: 0 9px;
+		gap: var(--gap-detail, 4px);
+		height: var(--control-height, 30px);
+		padding: 0 8px;
 		border-radius: 6px;
 		white-space: nowrap;
 	}
 
 	.title {
+		font-size: var(--body-size, 13px);
 		font-weight: 600;
 	}
 
 	.recordings {
-		margin-left: 4px;
-		margin-right: 4px;
-	}
-
-	svg {
-		width: 8px;
-		height: 5px;
-		fill: none;
-		stroke: var(--text);
-		stroke-width: 1.4;
+		margin-left: calc(var(--gap-section, 24px) - var(--gap-detail, 4px));
+		margin-right: var(--gap-detail, 4px);
 	}
 
 	.spacer {
 		flex: 1;
 	}
 
-	.back, .settings {
+	.toolbar :global(.back),
+	.toolbar :global(.settings) {
+		box-sizing: border-box;
 		width: 30px;
-		height: 18px;
-		stroke-width: 1.7;
-		stroke-linejoin: round;
-	}
-
-	.divider {
-		width: 1px;
-		height: 18px;
-		margin: 0 11.5px;
-		background: var(--separator);
+		height: 30px;
+		padding: 7px;
+		color: var(--text);
 	}
 
 	.record {
 		background: var(--control);
-		padding-right: 0;
 	}
 
-	.record span {
-		display: grid;
-		place-items: center;
-		width: 30px;
-		height: 100%;
-		border-left: 1px solid var(--window);
-	}
-
-	.record i {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--record);
+	.record :global(.record-dot) {
+		color: var(--record);
 	}
 
 	.icons {
 		display: flex;
-		gap: 4px;
-		margin-right: 4px;
+		gap: var(--gap-detail, 4px);
+		margin-left: calc(var(--gap-section, 24px) - var(--gap-detail, 4px));
+		margin-right: var(--gap-detail, 4px);
+		color: var(--tertiary);
 	}
 
-	.icons svg {
+	.icons :global(svg) {
+		box-sizing: border-box;
 		width: 30px;
-		height: 16px;
-		stroke: var(--tertiary);
-		stroke-width: 1.5;
-		stroke-linecap: round;
-		stroke-linejoin: round;
+		height: 30px;
+		padding: 7px;
 	}
 
 	.primary {
-		margin-left: 8px;
+		margin-left: var(--gap-detail, 4px);
 		width: 76px;
 		justify-content: center;
 		background: var(--accent);

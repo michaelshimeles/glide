@@ -3,7 +3,7 @@ use super::{theme, widgets};
 use crate::mistral_key::{STORE, Store};
 use anyhow::{Result, bail};
 use egui::{
-    Align, Color32, Id, Key, Layout, Margin, Modifiers, RichText, Stroke, TextEdit, Ui, vec2,
+    Align, Color32, Id, Key, Layout, Margin, Modifiers, RichText, Stroke, Ui, vec2,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -108,11 +108,10 @@ impl Dialog {
         widgets::gap(ui, theme::ROW_GAP);
         let enter = ui
             .horizontal(|ui| {
-                let mut field = TextEdit::singleline(&mut *self.input)
+                let mut field = widgets::singleline_text_edit(&mut *self.input)
                     .password(!self.reveal)
                     .hint_text("Paste your Mistral API key")
                     .desired_width(WIDTH - COL - theme::ROW_GAP - 18.)
-                    .margin(Margin::symmetric(8, 7))
                     .show(ui);
                 let _ = (*field.response).clone().labelled_by(label.id);
                 field.state.clear_undoer();
@@ -174,7 +173,7 @@ impl Dialog {
             } else {
                 "Mistral API key"
             })
-            .font(theme::semibold(17.)),
+            .font(theme::semibold(theme::TITLE)),
         );
         widgets::gap(ui, theme::ROW_GAP);
         ui.label(if removing {

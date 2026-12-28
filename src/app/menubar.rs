@@ -8,6 +8,7 @@ use objc2_app_kit::*;
 use objc2_foundation::*;
 
 use super::Cmd;
+use super::appkit_font::{self, Weight};
 use crate::util::ns;
 
 define_class!(
@@ -168,17 +169,17 @@ impl MenuBar {
         }
         let Some(mtm) = MainThreadMarker::new() else { return };
         let Some(button) = self.status.button(mtm) else { return };
-        let (symbol, title, red) = if v.finishing {
-            ("record.circle", " Saving…".to_string(), false)
+        button.setFont(Some(&appkit_font::font(13.0, Weight::SemiBold)));
+        let (icon, title, red) = if v.finishing {
+            (super::icons::Icon::Stopwatch, " Saving…".to_string(), false)
         } else if v.paused {
-            ("pause.circle.fill", format!(" {}", v.clock), false)
+            (super::icons::Icon::CirclePause, format!(" {}", v.clock), false)
         } else if v.recording {
-            ("record.circle.fill", format!(" {}", v.clock), true)
+            (super::icons::Icon::Circle, format!(" {}", v.clock), true)
         } else {
-            ("record.circle", String::new(), false)
+            (super::icons::Icon::Circle, String::new(), false)
         };
-        if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(&ns(symbol), Some(&ns("Glide"))) {
-            img.setTemplate(!red);
+        if let Some(img) = super::appkit_icons::image(icon, "Glide", 16.0) {
             button.setImage(Some(&img));
         }
         button.setContentTintColor(if red { Some(NSColor::systemRedColor()) } else { None }.as_deref());

@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>com.heyfabrika.glide</string>
+	<string>design.emanuellikes.glide.cleanspeech</string>
 	<key>CFBundleName</key>
-	<string>Glide</string>
+	<string>Glide Clean Speech</string>
 	<key>CFBundleDisplayName</key>
-	<string>Glide</string>
+	<string>Glide Clean Speech</string>
 	<!-- The app menu's About, Hide and Quit items take the executable's name. -->
 	<key>CFBundleExecutable</key>
 	<string>Glide</string>
@@ -48,7 +48,7 @@
 	     only updates signed with the private half of this key, which `generate_keys --account glide`
 	     keeps in the release Mac's login keychain. Every release must be signed with the same key. -->
 	<key>SUFeedURL</key>
-	<string>https://github.com/michaelshimeles/glide/releases/latest/download/appcast.xml</string>
+	<string>https://github.com/emanuellikesdesign/glide-clean-speech-releases/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>ZqDYrtcARcIrrcFCro5sAEbPJRmKea5dkApvoDVSMgg=</string>
 	<key>SURequireSignedFeed</key>

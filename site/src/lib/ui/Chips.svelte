@@ -21,12 +21,15 @@
 	}
 
 	span {
+		display: inline-flex;
+		align-items: center;
+		min-height: var(--control-height, 30px);
 		padding: 2px 8px;
 		border-radius: 12px;
 		background: var(--control);
 		box-shadow: inset 0 0 0 0.5px var(--control-edge);
 		color: var(--text);
-		font-size: 12px;
+		font-size: var(--body-size, 13px);
 		line-height: 16px;
 		white-space: nowrap;
 		transition:

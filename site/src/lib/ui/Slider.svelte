@@ -18,25 +18,29 @@
 	.row {
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		height: 22px;
+		gap: var(--gap-sibling, 8px);
+		height: var(--control-height, 30px);
 	}
 
 	.label {
 		flex: 1;
 		color: var(--text);
-		font-size: 13px;
+		font-size: var(--body-size, 13px);
 	}
 
 	.field {
+		display: flex;
+		align-items: center;
+		justify-content: center;
 		width: 50px;
+		min-height: var(--control-height, 30px);
 		padding: 2px 0;
 		border-radius: 5px;
 		background: var(--field);
 		box-shadow: inset 0 0 0 0.5px var(--control-edge);
 		color: var(--text);
-		font-size: 12px;
-		line-height: 15px;
+		font-size: var(--body-size, 13px);
+		line-height: 16px;
 		text-align: center;
 		font-variant-numeric: tabular-nums;
 	}

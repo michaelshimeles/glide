@@ -10,6 +10,7 @@
 
 <script lang="ts">
 	import { clamp } from '#lib/ease.js';
+	import Icon from './Icon.svelte';
 
 	type Props = {
 		duration: number;
@@ -54,19 +55,14 @@
 	{#if transport}
 		<div class="transport">
 			<span class="button play" data-target="play">
-				{#if playing}
-					<svg viewBox="0 0 10 10"><path d="M2 1.2h2.2v7.6H2zM5.8 1.2H8v7.6H5.8z" /></svg>
-				{:else}
-					<svg viewBox="0 0 10 10"><path d="M2 .8v8.4L9 5z" /></svg>
-				{/if}
+				<Icon name={playing ? 'pause' : 'play'} size={16} />
 			</span>
 			<span class="clock">{time(playhead)} / {time(duration)}</span>
-			<span class="plain">Loop</span>
-			<span class="divider"></span>
-			<span class="button">✂ Split</span>
-			<span class="button">+ Zoom</span>
-			<span class="button">+ Mask</span>
-			{#if !compact}<span class="button off">Delete</span>{/if}
+			<span class="plain"><Icon name="arrows-rotate-clockwise" size={16} />Loop</span>
+			<span class="button"><Icon name="scissors" size={16} />Split</span>
+			<span class="button"><Icon name="zoom-in" size={16} />Zoom</span>
+			<span class="button"><Icon name="square-plus" size={16} />Mask</span>
+			{#if !compact}<span class="button off"><Icon name="trash" size={16} />Delete</span>{/if}
 		</div>
 	{/if}
 	<div class="tracks">
@@ -77,7 +73,7 @@
 			{/if}
 		{/each}
 		{#each rows as row, i (row.name)}
-			<div class="track" style:top="{20 + i * 46}px">
+			<div class="track" style:top="{20 + i * 48}px">
 				<span class="name">{row.name}</span>
 				{#each row.segments as s (s.start)}
 					{@const shown = s.shown ?? 1}
@@ -100,7 +96,9 @@
 				{/if}
 			</div>
 		{/each}
-		<span class="playhead" style:left="{x(playhead)}px"></span>
+		<span class="playhead" style:left="{x(playhead)}px">
+			<Icon name="angle-down" size={12} class="playhead-cap" />
+		</span>
 	</div>
 </div>
 
@@ -108,26 +106,25 @@
 	.timeline {
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+		gap: var(--gap-sibling, 8px);
 		color: var(--text);
 	}
 
 	.transport {
 		display: flex;
 		align-items: center;
-		gap: 6px;
-		height: 24px;
-		font-size: 13px;
+		gap: var(--gap-detail, 4px);
+		height: var(--control-height, 30px);
+		font-size: var(--body-size, 13px);
 	}
 
 	.button {
 		display: flex;
 		align-items: center;
-		height: 22px;
-		padding: 0 9px;
+		gap: var(--gap-detail, 4px);
+		height: var(--control-height, 30px);
+		padding: 0 8px;
 		border-radius: 6px;
-		background: var(--control);
-		box-shadow: inset 0 0 0 0.5px var(--control-edge);
 		white-space: nowrap;
 	}
 
@@ -138,37 +135,27 @@
 	.play {
 		justify-content: center;
 		width: 32px;
-		height: 24px;
 		padding: 0;
 	}
 
-	.play svg {
-		width: 10px;
-		height: 10px;
-		fill: var(--text);
-	}
-
 	.clock {
-		margin: 0 2px;
-		font: 13px var(--mono);
+		font: var(--caption-size, 11px) var(--ui);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 	}
 
 	.plain {
-		padding: 0 4px;
-	}
-
-	.divider {
-		width: 1px;
-		height: 16px;
-		margin: 0 2px;
-		background: var(--separator);
+		display: flex;
+		align-items: center;
+		gap: var(--gap-detail, 4px);
+		height: var(--control-height, 30px);
+		padding: 0 8px;
+		margin-right: var(--gap-detail, 4px);
 	}
 
 	.tracks {
 		position: relative;
-		height: 160px;
+		height: 166px;
 	}
 
 	.tick {
@@ -183,7 +170,7 @@
 		position: absolute;
 		top: 1px;
 		color: var(--secondary);
-		font-size: 10px;
+		font-size: var(--caption-size, 11px);
 		line-height: 12px;
 		white-space: nowrap;
 	}
@@ -202,7 +189,7 @@
 		top: 13px;
 		right: 8px;
 		color: var(--tertiary);
-		font-size: 10px;
+		font-size: var(--caption-size, 11px);
 		line-height: 13px;
 	}
 
@@ -216,7 +203,7 @@
 		padding-left: 8px;
 		border-radius: 6px;
 		color: #fff;
-		font-size: 11px;
+		font-size: var(--caption-size, 11px);
 		font-weight: 600;
 		white-space: nowrap;
 		transform-origin: 0 50%;
@@ -261,14 +248,10 @@
 		box-shadow: 0 0 0 1px var(--on-accent);
 	}
 
-	.playhead::before {
-		content: '';
+	.playhead :global(.playhead-cap) {
 		position: absolute;
 		top: 0;
 		left: -5px;
-		width: 12px;
-		height: 8px;
-		background: var(--accent);
-		clip-path: polygon(0 0, 100% 0, 50% 100%);
+		color: var(--accent);
 	}
 </style>

@@ -1,7 +1,7 @@
 //! The floating recording control bar: a borderless, non-activating panel
 //! (clicking it never brings Glide forward, so the menu bar being recorded
 //! doesn't change) shaped as a pill with a vibrancy background, a pulsing
-//! dot, a monospaced timer and SF Symbol buttons. Native AppKit, so it
+//! dot, an Inter timer and Chunk icon buttons. Native AppKit, so it
 //! looks and behaves like a system control; it's left out of recordings.
 
 use objc2::rc::Retained;
@@ -12,6 +12,9 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::*;
 
 use super::Cmd;
+use super::appkit_font::{self, Weight};
+use super::appkit_icons;
+use super::icons::Icon;
 use crate::util::ns;
 
 /// Bar size in points.
@@ -64,7 +67,10 @@ define_class!(
 pub enum State {
     /// Seconds left before capture starts.
     Countdown(u64),
-    Recording { clock: String, paused: bool },
+    Recording {
+        clock: String,
+        paused: bool,
+    },
 }
 
 pub struct RecordBar {
@@ -78,18 +84,19 @@ pub struct RecordBar {
     last: Option<State>,
 }
 
-fn symbol(name: &str, desc: &str, size: CGFloat) -> Option<Retained<NSImage>> {
-    let img = NSImage::imageWithSystemSymbolName_accessibilityDescription(&ns(name), Some(&ns(desc)))?;
-    // SAFETY: plain AppKit constant.
-    let config = NSImageSymbolConfiguration::configurationWithPointSize_weight(size, unsafe { NSFontWeightSemibold });
-    img.imageWithSymbolConfiguration(&config)
-}
-
-/// A borderless SF Symbol button that highlights on hover.
-fn icon_button(name: &str, tip: &str, action: Sel, target: &Target, frame: CGRect, mtm: MainThreadMarker) -> Retained<NSButton> {
-    let img = symbol(name, tip, 14.0).unwrap_or_default();
+/// A borderless Chunk icon button that highlights on hover.
+fn icon_button(
+    icon: Icon,
+    tip: &str,
+    action: Sel,
+    target: &Target,
+    frame: CGRect,
+    mtm: MainThreadMarker,
+) -> Retained<NSButton> {
+    let img = appkit_icons::image(icon, tip, 16.0).unwrap_or_default();
     // SAFETY: the target outlives the button (both owned by the bar).
-    let b = unsafe { NSButton::buttonWithImage_target_action(&img, Some(target), Some(action), mtm) };
+    let b =
+        unsafe { NSButton::buttonWithImage_target_action(&img, Some(target), Some(action), mtm) };
     b.setBezelStyle(NSBezelStyle::AccessoryBarAction);
     b.setShowsBorderOnlyWhileMouseInside(true);
     b.setContentTintColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.92)));
@@ -117,7 +124,9 @@ fn pulse(layer: &AnyObject, on: bool) {
             let _: () = msg_send![layer, removeAnimationForKey: &*key];
             return;
         }
-        let Some(cls) = AnyClass::get(c"CABasicAnimation") else { return };
+        let Some(cls) = AnyClass::get(c"CABasicAnimation") else {
+            return;
+        };
         let anim: Retained<AnyObject> = msg_send![cls, animationWithKeyPath: &*ns("opacity")];
         let _: () = msg_send![&*anim, setFromValue: &*NSNumber::new_f64(1.0)];
         let _: () = msg_send![&*anim, setToValue: &*NSNumber::new_f64(0.3)];
@@ -132,11 +141,23 @@ impl RecordBar {
     /// Create the bar near the bottom of `display` (CoreGraphics id; 0 = main),
     /// or at `origin` (bottom-left, screen points) where the user left it.
     /// `stop_hint` is the stop shortcut for its tooltip.
-    pub fn new(mtm: MainThreadMarker, display: u32, origin: Option<CGPoint>, stop_hint: &str, pause_hint: &str) -> RecordBar {
+    pub fn new(
+        mtm: MainThreadMarker,
+        display: u32,
+        origin: Option<CGPoint>,
+        stop_hint: &str,
+        pause_hint: &str,
+    ) -> RecordBar {
         let target: Retained<Target> = unsafe { msg_send![Target::alloc(mtm), init] };
         let origin = origin.unwrap_or_else(|| default_origin(mtm, display));
         let style = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
-        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(NSPanel::alloc(mtm), rect(origin.x, origin.y, W, H), style, NSBackingStoreType::Buffered, false);
+        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
+            NSPanel::alloc(mtm),
+            rect(origin.x, origin.y, W, H),
+            style,
+            NSBackingStoreType::Buffered,
+            false,
+        );
         // SAFETY: plain configuration of a panel we own.
         unsafe {
             panel.setReleasedWhenClosed(false);
@@ -164,7 +185,8 @@ impl RecordBar {
         }
 
         // The pill: blur behind, a faint tint, a hairline border.
-        let bg: Retained<Background> = unsafe { msg_send![Background::alloc(mtm), initWithFrame: rect(0.0, 0.0, W, H)] };
+        let bg: Retained<Background> =
+            unsafe { msg_send![Background::alloc(mtm), initWithFrame: rect(0.0, 0.0, W, H)] };
         bg.setMaterial(NSVisualEffectMaterial::HUDWindow);
         bg.setWantsLayer(true);
         if crate::hw::light() {
@@ -188,7 +210,8 @@ impl RecordBar {
         panel.setContentView(Some(&bg));
 
         // Pulsing dot and the timer.
-        let dot = NSView::initWithFrame(NSView::alloc(mtm), rect(18.0, (H - 10.0) / 2.0, 10.0, 10.0));
+        let dot =
+            NSView::initWithFrame(NSView::alloc(mtm), rect(18.0, (H - 10.0) / 2.0, 10.0, 10.0));
         dot.setWantsLayer(true);
         if let Some(l) = dot.layer() {
             l.setCornerRadius(5.0);
@@ -196,33 +219,45 @@ impl RecordBar {
         }
         bg.addSubview(&dot);
         let timer = NSTextField::labelWithString(&ns("00:00"), mtm);
-        // SAFETY: plain AppKit constant.
-        timer.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(15.0, unsafe { NSFontWeightSemibold })));
+        timer.setFont(Some(&appkit_font::font(15.0, Weight::SemiBold)));
         timer.setTextColor(Some(&NSColor::whiteColor()));
         timer.setFrame(rect(36.0, (H - 20.0) / 2.0, 82.0, 20.0));
         bg.addSubview(&timer);
 
-        let sep = |x: CGFloat| {
-            let v = NSView::initWithFrame(NSView::alloc(mtm), rect(x, (H - 20.0) / 2.0, 1.0, 20.0));
-            v.setWantsLayer(true);
-            if let Some(l) = v.layer() {
-                l.setBackgroundColor(Some(&cg(&NSColor::colorWithWhite_alpha(1.0, 0.18))));
-            }
-            bg.addSubview(&v);
-        };
-        sep(124.0);
         let y = (H - 30.0) / 2.0;
-        let cancel = icon_button("xmark", "Cancel — discard this recording", sel!(cancel:), &target, rect(132.0, y, 30.0, 30.0), mtm);
-        let restart = icon_button("arrow.counterclockwise", "Restart — discard and start over", sel!(restart:), &target, rect(164.0, y, 30.0, 30.0), mtm);
-        let pause = icon_button("pause.fill", &format!("Pause  {pause_hint}"), sel!(togglePause:), &target, rect(196.0, y, 30.0, 30.0), mtm);
+        let cancel = icon_button(
+            Icon::X,
+            "Cancel — discard this recording",
+            sel!(cancel:),
+            &target,
+            rect(128.0, y, 30.0, 30.0),
+            mtm,
+        );
+        let restart = icon_button(
+            Icon::ArrowRotateLeft,
+            "Restart — discard and start over",
+            sel!(restart:),
+            &target,
+            rect(162.0, y, 30.0, 30.0),
+            mtm,
+        );
+        let pause = icon_button(
+            Icon::Pause,
+            &format!("Pause  {pause_hint}"),
+            sel!(togglePause:),
+            &target,
+            rect(196.0, y, 30.0, 30.0),
+            mtm,
+        );
         for b in [&cancel, &restart, &pause] {
             bg.addSubview(b);
         }
-        sep(234.0);
 
-        // Stop: a red disc with a white square.
-        let img = symbol("stop.fill", "Stop", 12.0).unwrap_or_default();
-        let stop = unsafe { NSButton::buttonWithImage_target_action(&img, Some(&target), Some(sel!(stop:)), mtm) };
+        // Stop: a red disc with a white Chunk stop icon.
+        let img = appkit_icons::image(Icon::Stop, "Stop", 16.0).unwrap_or_default();
+        let stop = unsafe {
+            NSButton::buttonWithImage_target_action(&img, Some(&target), Some(sel!(stop:)), mtm)
+        };
         stop.setBordered(false);
         stop.setContentTintColor(Some(&NSColor::whiteColor()));
         stop.setToolTip(Some(&ns(&format!("Stop and edit  {stop_hint}"))));
@@ -235,7 +270,16 @@ impl RecordBar {
         bg.addSubview(&stop);
 
         panel.orderFrontRegardless();
-        RecordBar { panel, dot, timer, pause, restart, stop, _target: target, last: None }
+        RecordBar {
+            panel,
+            dot,
+            timer,
+            pause,
+            restart,
+            stop,
+            _target: target,
+            last: None,
+        }
     }
 
     /// Show the countdown or the timer and pause state (cheap when unchanged).
@@ -248,7 +292,8 @@ impl RecordBar {
         match state {
             State::Countdown(n) => {
                 self.timer.setStringValue(&ns(&format!("Starts in {n}")));
-                self.timer.setFont(Some(&NSFont::systemFontOfSize_weight(13.0, unsafe { NSFontWeightSemibold })));
+                self.timer
+                    .setFont(Some(&appkit_font::font(13.0, Weight::SemiBold)));
                 dot.setBackgroundColor(Some(&cg(&NSColor::systemGrayColor())));
                 pulse(&dot, false);
                 for b in [&self.pause, &self.restart, &self.stop] {
@@ -260,25 +305,31 @@ impl RecordBar {
                 let first = !matches!(was, Some(State::Recording { .. }));
                 let was_paused = matches!(was, Some(State::Recording { paused: true, .. }));
                 if first {
-                    self.timer.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(15.0, unsafe { NSFontWeightSemibold })));
+                    self.timer
+                        .setFont(Some(&appkit_font::font(15.0, Weight::SemiBold)));
                     for b in [&self.pause, &self.restart, &self.stop] {
                         b.setEnabled(true);
                     }
                 }
                 if first || paused != was_paused {
-                    let (color, name, tip) = if paused {
-                        (NSColor::systemOrangeColor(), "play.fill", "Resume")
+                    let (color, icon, tip) = if paused {
+                        (NSColor::systemOrangeColor(), Icon::Play, "Resume")
                     } else {
-                        (NSColor::systemRedColor(), "pause.fill", "Pause")
+                        (NSColor::systemRedColor(), Icon::Pause, "Pause")
                     };
                     dot.setBackgroundColor(Some(&cg(&color)));
                     pulse(&dot, !paused);
-                    if let Some(img) = symbol(name, tip, 14.0) {
+                    if let Some(img) = appkit_icons::image(icon, tip, 16.0) {
                         self.pause.setImage(Some(&img));
                     }
-                    let hint = self.pause.toolTip().map(|t| t.to_string()).unwrap_or_default();
+                    let hint = self
+                        .pause
+                        .toolTip()
+                        .map(|t| t.to_string())
+                        .unwrap_or_default();
                     let shortcut = hint.split("  ").nth(1).unwrap_or("").to_string();
-                    self.pause.setToolTip(Some(&ns(&format!("{tip}  {shortcut}"))));
+                    self.pause
+                        .setToolTip(Some(&ns(&format!("{tip}  {shortcut}"))));
                 }
             }
         }
@@ -296,7 +347,10 @@ impl RecordBar {
 
     /// Can the bar be dragged by its background?
     pub fn draggable(&self) -> bool {
-        let bg_moves: bool = self.panel.contentView().is_some_and(|v| unsafe { msg_send![&*v, mouseDownCanMoveWindow] });
+        let bg_moves: bool = self
+            .panel
+            .contentView()
+            .is_some_and(|v| unsafe { msg_send![&*v, mouseDownCanMoveWindow] });
         self.panel.isMovableByWindowBackground() && bg_moves
     }
 }
@@ -317,7 +371,10 @@ fn default_origin(mtm: MainThreadMarker, display: u32) -> CGPoint {
     };
     // Display 0 is the primary display (the first screen; NSScreen's
     // mainScreen is whichever has the key window).
-    let screen = screens.iter().find(|s| display != 0 && id_of(s) == Some(display)).or_else(|| screens.iter().next());
+    let screen = screens
+        .iter()
+        .find(|s| display != 0 && id_of(s) == Some(display))
+        .or_else(|| screens.iter().next());
     let f = screen.map_or(rect(0.0, 0.0, 1440.0, 900.0), |s| s.visibleFrame());
     CGPoint::new(f.origin.x + (f.size.width - W) / 2.0, f.origin.y + 28.0)
 }

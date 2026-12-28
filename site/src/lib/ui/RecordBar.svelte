@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Icon from './Icon.svelte';
+
 	/** The floating recording control bar (`recbar.rs`): 286×44 points, laid out at the app's offsets. */
 	let {
 		countdown = 0,
@@ -12,28 +14,22 @@
 </script>
 
 <div class="bar">
-	<span class={['dot', { waiting: countdown > 0 }]} style:opacity={pulse}></span>
+	<span class={['dot', { waiting: countdown > 0 }]} style:opacity={pulse}>
+		<Icon name="circle" size={10} />
+	</span>
 	<span class={['timer', { waiting: countdown > 0 }]}>{countdown > 0 ? `Starts in ${countdown}` : clock}</span>
-	<span class="sep" style:left="124px"></span>
-	<span class="icon" style:left="132px">
-		<svg viewBox="0 0 14 14"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7" /></svg>
+	<span class="icon cancel" style:left="128px">
+		<Icon name="x" size={16} />
 	</span>
-	<span class="icon" style:left="164px">
-		<svg viewBox="0 0 14 14"><path d="M3.6 4.1A4.6 4.6 0 1 1 2.4 8.2" /><path d="M2.6 1.8v2.8h2.8" /></svg>
+	<span class="icon restart" style:left="162px">
+		<Icon name="arrow-rotate-left" size={16} />
 	</span>
-	<span class="icon" style:left="196px">
-		<svg viewBox="0 0 14 14" class="solid"
-			><rect x="3.2" y="2.5" width="2.6" height="9" rx="0.7" /><rect
-				x="8.2"
-				y="2.5"
-				width="2.6"
-				height="9"
-				rx="0.7"
-			/></svg
-		>
+	<span class="icon pause" style:left="196px">
+		<Icon name="pause" size={16} />
 	</span>
-	<span class="sep" style:left="234px"></span>
-	<span class={['stop', { pressed, waiting: countdown > 0 }]}><span></span></span>
+	<span class={['stop', { pressed, waiting: countdown > 0 }]}>
+		<Icon name="stop" size={16} />
+	</span>
 </div>
 
 <style>
@@ -57,14 +53,15 @@
 	.dot {
 		top: 17px;
 		left: 18px;
+		display: grid;
+		place-items: center;
 		width: 10px;
 		height: 10px;
-		border-radius: 50%;
-		background: #ff453a;
+		color: #ff453a;
 	}
 
 	.dot.waiting {
-		background: #8e8e93;
+		color: #8e8e93;
 	}
 
 	.timer {
@@ -79,37 +76,16 @@
 		font-size: 13px;
 	}
 
-	.sep {
-		top: 12px;
-		width: 1px;
-		height: 20px;
-		background: rgba(255, 255, 255, 0.18);
-	}
-
 	.icon {
 		top: 7px;
 		display: grid;
 		place-items: center;
 		width: 30px;
 		height: 30px;
+		color: rgba(255, 255, 255, 0.92);
 	}
 
-	svg {
-		width: 14px;
-		height: 14px;
-		fill: none;
-		stroke: rgba(255, 255, 255, 0.92);
-		stroke-width: 1.7;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-	}
-
-	svg.solid {
-		fill: rgba(255, 255, 255, 0.92);
-		stroke: none;
-	}
-
-	.waiting ~ .icon svg {
+	.waiting ~ .icon {
 		opacity: 0.4;
 	}
 
@@ -122,14 +98,8 @@
 		height: 30px;
 		border-radius: 50%;
 		background: #ff453a;
+		color: #fff;
 		transition: scale 0.1s;
-	}
-
-	.stop span {
-		width: 10px;
-		height: 10px;
-		border-radius: 2px;
-		background: #fff;
 	}
 
 	.stop.waiting {

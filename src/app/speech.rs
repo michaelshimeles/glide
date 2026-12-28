@@ -260,7 +260,8 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
         });
         if busy {
             ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new().size(13.));
+                let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                widgets::Icon::Activity.paint(ui, rect.center(), 16.0, pal(ui).secondary);
                 caption(ui, "Analyzing speech…");
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     if ui.button("Cancel").clicked() {
@@ -339,9 +340,9 @@ fn cut_row(ui: &mut Ui, i: usize, words: &str, timing: &str, selected: bool, pla
             action = Some(Action::Listen(i));
         }
         let width = ui.available_width() - ACTION_W - theme::ROW_GAP;
-        ui.allocate_ui_with_layout(vec2(width, 32.), egui::Layout::top_down(Align::Min), |ui| {
+        ui.allocate_ui_with_layout(vec2(width, 34.), egui::Layout::top_down(Align::Min), |ui| {
             ui.set_width(width);
-            ui.spacing_mut().item_spacing.y = 2.;
+            ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
             let label = egui::Label::new(format!("{}.  {words}", i+1)).sense(Sense::click());
             let label = if selected { label.wrap() } else { label.truncate() };
             if ui.add(label).on_hover_text(words).clicked() {

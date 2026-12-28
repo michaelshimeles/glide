@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build glide, assemble dist/Glide.app with its icon, and code-sign it with a
+# Build glide, assemble dist/Glide Clean Speech.app with its icon, and code-sign it with a
 # stable identity so macOS privacy grants (screen, mic, camera, speech)
 # survive rebuilds. Usage: scripts/build.sh   (PROFILE=debug for a debug build)
 set -eu
@@ -8,14 +8,15 @@ PROFILE="${PROFILE:-release}"
 . scripts/env.sh
 if [ "$PROFILE" = release ]; then cargo build --release; else cargo build; fi
 BIN="$CARGO_TARGET_DIR/$PROFILE/glide"
-APP=dist/Glide.app
-STAGE=dist/.Glide.app.new
+APP="dist/Glide Clean Speech.app"
+STAGE="dist/.Glide Clean Speech.app.new"
 # Build the bundle beside the old one and swap it in, so a running copy keeps
 # its executable until it quits.
 rm -rf "$STAGE"
-mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
+mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources/Fonts"
 cp support/Info.plist "$STAGE/Contents/Info.plist"
 cp "$BIN" "$STAGE/Contents/MacOS/Glide"
+cp assets/fonts/*.ttf assets/fonts/OFL.txt "$STAGE/Contents/Resources/Fonts/"
 ICONSET="$CARGO_TARGET_DIR/AppIcon.iconset"
 rm -rf "$ICONSET"
 "$BIN" icon "$ICONSET" >/dev/null
@@ -27,10 +28,10 @@ if [ -z "$IDENTITY" ]; then
   # shows as on in System Settings yet Glide keeps asking). Requiring only
   # the identifier keeps grants across rebuilds.
   echo "note: no signing identity found; ad-hoc signing with a stable requirement" >&2
-  codesign --force --sign - --identifier com.heyfabrika.glide \
-    -r='designated => identifier "com.heyfabrika.glide"' "$STAGE"
+  codesign --force --sign - --identifier design.emanuellikes.glide.cleanspeech \
+    -r='designated => identifier "design.emanuellikes.glide.cleanspeech"' "$STAGE"
 else
-  codesign --force --sign "$IDENTITY" --identifier com.heyfabrika.glide "$STAGE"
+  codesign --force --sign "$IDENTITY" --identifier design.emanuellikes.glide.cleanspeech "$STAGE"
 fi
 codesign --verify --strict "$STAGE"
 rm -rf "$APP.old"
@@ -38,6 +39,6 @@ rm -rf "$APP.old"
 mv "$STAGE" "$APP"
 rm -rf "$APP.old"
 codesign --verify --strict "$APP"
-ln -sf "Glide.app/Contents/MacOS/Glide" dist/glide
+ln -sf "Glide Clean Speech.app/Contents/MacOS/Glide" dist/glide
 echo "built $APP (signed: ${IDENTITY:-ad-hoc})"
 echo "open:  open $APP      cli: dist/glide --help"

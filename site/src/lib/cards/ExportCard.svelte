@@ -50,7 +50,7 @@
 		position: absolute;
 		top: 12px;
 		right: 18px;
-		transform: scale(0.72);
+		transform: scale(0.6);
 		transform-origin: 100% 0;
 	}
 </style>

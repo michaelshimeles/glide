@@ -28,23 +28,23 @@ export const EDITOR = {
 
 /** Where the pointer clicks, in window points, measured from the rendered views. Slider entries are the track's left edge. */
 export const TARGETS = {
-	window: { x: 1121.5, y: 99 },
+	window: { x: 1121.8, y: 99 },
 	record: { x: 656, y: 752 },
-	play: { x: 28, y: 577 },
+	play: { x: 28, y: 580 },
 	cursor: { x: 974, y: 114 },
 	background: { x: 974, y: 70 },
-	smooth: { x: 1060.2, y: 257 },
-	off: { x: 1272.8, y: 257 },
-	swatches: { x: 1045.5, y: 138, step: 57 },
-	padding: { x: 1204, y: 371 },
-	roundness: { x: 1204, y: 405 },
+	smooth: { x: 1059.8, y: 261 },
+	off: { x: 1272.1, y: 261 },
+	swatches: { x: 1044.5, y: 137.5, step: 57 },
+	padding: { x: 1204, y: 377 },
+	roundness: { x: 1204, y: 415 },
 	export: { x: 1262, y: 19.5 },
-	go: { x: 803.7, y: 392 }
+	go: { x: 795.4, y: 461 }
 };
 
 const swatch = (id: WallpaperId): Point => {
 	const i = WALLPAPER_IDS.indexOf(id);
-	return { x: TARGETS.swatches.x + (i % 5) * TARGETS.swatches.step, y: TARGETS.swatches.y + Math.floor(i / 5) * 38 };
+	return { x: TARGETS.swatches.x + (i % 5) * TARGETS.swatches.step, y: TARGETS.swatches.y + Math.floor(i / 5) * 39 };
 };
 /** A slider knob's centre for `value` out of `max`: the track is 96 points with a 15-point knob. */
 const knob = (at: Point, value: number, max: number): Point => ({ x: at.x + 7.5 + (value / max) * 81, y: at.y });

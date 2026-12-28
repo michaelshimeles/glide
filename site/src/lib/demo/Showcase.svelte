@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Attachment } from 'svelte/attachments';
 	import { span } from '#lib/ease.js';
+	import Icon from '#lib/ui/Icon.svelte';
 	import Scene from './Scene.svelte';
 	import type { Player } from './player.svelte.js';
 	import { CHAPTERS, DURATION, STAGE } from './script.js';
@@ -30,7 +31,7 @@
 		</div>
 		{#if !player.sound}
 			<button type="button" class="listen glass" onclick={() => player.playWithSound()}>
-				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3.2v9.6L12.8 8z" /></svg>
+				<Icon name="play" size={16} />
 				Play with sound
 			</button>
 		{/if}
@@ -38,17 +39,10 @@
 
 	<div class="controls">
 		<button type="button" class="icon" aria-label={player.paused ? 'Play' : 'Pause'} onclick={() => player.toggle()}>
-			{#if player.paused}
-				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.6 8z" /></svg>
-			{:else}
-				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z" /></svg>
-			{/if}
+			<Icon name={player.paused ? 'play' : 'pause'} size={16} />
 		</button>
 		<button type="button" class="icon" aria-label="Replay" onclick={() => player.replay()}>
-			<svg viewBox="0 0 16 16" aria-hidden="true" class="stroke">
-				<path d="M3.2 8a4.8 4.8 0 1 0 1.5-3.5" />
-				<path d="M3 2.6v2.6h2.6" />
-			</svg>
+			<Icon name="arrow-rotate-left" size={16} />
 		</button>
 		<button
 			type="button"
@@ -57,14 +51,7 @@
 			aria-label={player.sound ? 'Mute sound' : 'Turn on sound'}
 			onclick={() => player.toggleSound()}
 		>
-			<svg viewBox="0 0 16 16" aria-hidden="true" class="stroke">
-				<path d="M2.5 6h2.2L8 3.3v9.4L4.7 10H2.5z" class="fill" />
-				{#if player.sound}
-					<path d="M10.5 5.6a3.4 3.4 0 0 1 0 4.8M12.3 3.9a5.8 5.8 0 0 1 0 8.2" />
-				{:else}
-					<path d="M10.6 6.1l3.4 3.8M14 6.1l-3.4 3.8" />
-				{/if}
-			</svg>
+			<Icon name={player.sound ? 'volume-high' : 'volume-x'} size={16} />
 			Sound
 		</button>
 		<ol class="chapters">
@@ -144,16 +131,16 @@
 		color: #f4f4f5;
 		font: 600 15px var(--sans);
 		cursor: pointer;
-		transition: scale 0.2s;
+		transition: filter 0.2s;
 	}
 
 	.listen:hover {
-		scale: 1.04;
+		filter: brightness(1.12);
 	}
 
-	.listen svg {
-		width: 15px;
-		height: 15px;
+	.listen :global(svg) {
+		width: 16px;
+		height: 16px;
 		fill: currentColor;
 	}
 
@@ -171,7 +158,7 @@
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		gap: 6px;
+		gap: 4px;
 		height: 30px;
 		border: 0;
 		border-radius: 999px;
@@ -200,21 +187,9 @@
 		background: color-mix(in srgb, var(--fg) 12%, transparent);
 	}
 
-	.controls svg {
-		width: 14px;
-		height: 14px;
-		fill: currentColor;
-	}
-
-	.controls svg.stroke {
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.5;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-	}
-
-	.controls svg .fill {
+	.controls :global(svg) {
+		width: 16px;
+		height: 16px;
 		fill: currentColor;
 	}
 
@@ -270,7 +245,7 @@
 
 	.num {
 		margin-right: 6px;
-		font-family: var(--mono);
+		font-family: var(--ui);
 		font-size: 11px;
 	}
 

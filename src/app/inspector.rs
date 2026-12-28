@@ -94,6 +94,41 @@ mod tests {
             assert_eq!(tab, *expected, "{label}");
         }
     }
+
+    #[test]
+    fn motion_blur_rows_have_uniform_spacing_and_alignment() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 240.0))),
+                ..Default::default()
+            },
+            |ui| {
+                ui.spacing_mut().item_spacing.y = theme::ROW_GAP;
+                motion_blur(ui, &mut MotionBlur::default());
+            },
+        );
+        let mut rows = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if ["Amount", "Cursor", "Panning", "Zoom"].contains(&text.galley.text()) => {
+                    Some((text.galley.text(), text.pos))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        rows.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+        assert_eq!(rows.iter().map(|row| row.0).collect::<Vec<_>>(), ["Amount", "Cursor", "Panning", "Zoom"]);
+        let left = rows[0].1.x;
+        assert!(rows.iter().all(|row| row.1.x == left), "rows are not left-aligned: {rows:?}");
+        let expected = theme::PROPERTY_H + theme::ROW_GAP;
+        for pair in rows.windows(2) {
+            let actual = pair[1].1.y - pair[0].1.y;
+            assert!((actual - expected).abs() < 0.01, "uneven row gap: {actual} instead of {expected}");
+        }
+    }
 }
 
 /// Ask for a PNG or JPEG, check it decodes, and copy it into the package.
@@ -159,7 +194,7 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
                         .collect()
                 });
                 ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    ui.spacing_mut().item_spacing = vec2(theme::ROW_GAP, theme::ROW_GAP);
                     let width = ((ui.available_width() - 4.0 * ui.spacing().item_spacing.x) / 5.0).floor();
                     for (i, w) in WALLPAPERS.iter().enumerate() {
                         let tex = thumbs[i].id();
@@ -174,7 +209,7 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
             }
             Background::Gradient { angle, stops } => {
                 ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    ui.spacing_mut().item_spacing = vec2(theme::ROW_GAP, theme::ROW_GAP);
                     for (_, a, b, ang) in GRADIENTS {
                         let (ca, cb) = (Color32::from_rgb(a[0], a[1], a[2]), Color32::from_rgb(b[0], b[1], b[2]));
                         let sel = stops.first().map(|s| s.0) == Some(Color::rgb(a[0], a[1], a[2]));
@@ -232,9 +267,9 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
     divided_section(ui, "Frame", |ui| {
         row(ui, "Aspect ratio", |ui| {
             let label = Aspect::PRESETS.iter().find(|(_, a)| *a == s.aspect).map_or("Custom", |(n, _)| n);
-            egui::ComboBox::from_id_salt("aspect").width(theme::PROPERTY_W).selected_text(label).show_ui(ui, |ui| {
+            widgets::combo_box("aspect", theme::PROPERTY_W, label).show_ui(ui, |ui| {
                 for (n, a) in Aspect::PRESETS {
-                    ui.selectable_value(&mut s.aspect, a, n);
+                    widgets::selectable_value(ui, &mut s.aspect, a, n);
                 }
             });
         });
@@ -242,8 +277,8 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
             use crate::project::model::DeviceFrame as D;
             let options = [(D::None, "None"), (D::Laptop, "Laptop"), (D::Phone, "Phone"), (D::Tablet, "Tablet")];
             let name = options.iter().find(|(d, _)| *d == s.device).unwrap().1;
-            egui::ComboBox::from_id_salt("device-frame").width(theme::PROPERTY_W).selected_text(name).show_ui(ui, |ui| {
-                for (value, label) in options { ui.selectable_value(&mut s.device, value, label); }
+            widgets::combo_box("device-frame", theme::PROPERTY_W, name).show_ui(ui, |ui| {
+                for (value, label) in options { widgets::selectable_value(ui, &mut s.device, value, label); }
             });
         });
         slider(ui, "Padding", &mut s.padding, 0.0..=40.0, "%");
@@ -478,9 +513,9 @@ fn transcribe_controls(ui: &mut Ui, ed: &mut Editor) {
             if m.is_downloaded() { format!("{} (downloaded)", m.name()) } else { format!("{} ({} MB download)", m.name(), m.size_mb()) }
         };
         row(ui, "Model", |ui| {
-            egui::ComboBox::from_id_salt("whisper-model").selected_text(label(model)).show_ui(ui, |ui| {
+            widgets::combo_box("whisper-model", theme::PROPERTY_W, label(model)).show_ui(ui, |ui| {
                 for m in Model::ALL {
-                    ui.selectable_value(&mut model, m, label(m));
+                    widgets::selectable_value(ui, &mut model, m, &label(m));
                 }
             });
         });
@@ -621,6 +656,13 @@ fn shortcuts(ui: &mut Ui, d: &mut Project, keys: usize) {
     slider(ui, "Key size", &mut s.size, 0.5..=2.0, "×");
 }
 
+fn motion_blur(ui: &mut Ui, m: &mut MotionBlur) {
+    percent(ui, "Amount", &mut m.amount, 0.0..=1.0);
+    percent(ui, "Cursor", &mut m.cursor, 0.0..=1.0);
+    percent(ui, "Panning", &mut m.screen_move, 0.0..=1.0);
+    percent(ui, "Zoom", &mut m.screen_zoom, 0.0..=1.0);
+}
+
 fn animation(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
     section(ui, "Zoom animation", |ui| {
         let mut cfg = Some(d.style.screen_spring);
@@ -630,12 +672,7 @@ fn animation(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
         }
     });
     divided_section(ui, "Motion blur", |ui| {
-        let m = &mut d.style.motion_blur;
-        percent(ui, "Amount", &mut m.amount, 0.0..=1.0);
-        widgets::gap(ui, theme::GROUP_GAP);
-        percent(ui, "Cursor", &mut m.cursor, 0.0..=1.0);
-        percent(ui, "Panning", &mut m.screen_move, 0.0..=1.0);
-        percent(ui, "Zoom", &mut m.screen_zoom, 0.0..=1.0);
+        motion_blur(ui, &mut d.style.motion_blur);
     });
     divided_section(ui, "Automatic zooms", |ui| {
         slider(ui, "Default level", &mut d.style.default_zoom, 1.2..=4.0, "×");
@@ -711,9 +748,9 @@ fn slice_panel(ui: &mut Ui, d: &mut Project, id: u64) {
     section(ui, "Clip", |ui| {
         caption(ui, &format!("Source {} – {}", widgets::fmt_time(s.start), widgets::fmt_time(s.end)));
         row(ui, "Speed", |ui| {
-            egui::ComboBox::from_id_salt("clip-speed").width(theme::PROPERTY_W).selected_text(format!("{}×", s.speed)).show_ui(ui, |ui| {
+            widgets::combo_box("clip-speed", theme::PROPERTY_W, format!("{}×", s.speed)).show_ui(ui, |ui| {
                 for sp in [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 8.0] {
-                    ui.selectable_value(&mut s.speed, sp, format!("{sp}×"));
+                    widgets::selectable_value(ui, &mut s.speed, sp, &format!("{sp}×"));
                 }
             });
         });

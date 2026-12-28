@@ -30,7 +30,7 @@ SHA-256 checksum on the private release page. Only if it matches and you
 trust the download, go to **System Settings → Privacy & Security → Open Anyway**.
 
 ```sh
-shasum -a 256 "$HOME/Downloads"/Glide-Clean-Speech-*-arm64.dmg
+shasum -a 256 "$HOME/Downloads"/Glide-Clean-Speech-*.dmg
 ```
 
 Build `a7bd8ca` includes Voxtral Mini Transcribe 3.1, Mistral 5 Nano cut
@@ -146,11 +146,11 @@ check fails with "tapi error: malformed file":
 git clone --branch clean-speech https://github.com/emanuellikesdesign/glide-clean-speech.git
 cd glide-clean-speech
 CMAKE_POLICY_VERSION_MINIMUM=3.5 scripts/build.sh
-open dist/Glide.app
+open "dist/Glide Clean Speech.app"
 ```
 
-The local build uses the bundle name `Glide.app`. Keep it in `dist/` if
-you already have the original Glide installed. For automatic cleanup,
+The local build uses the bundle name `Glide Clean Speech.app`. Keep it in
+`dist/` if you already have the original Glide installed. For automatic cleanup,
 follow [Set up speech cleanup](#set-up-speech-cleanup) above.
 
 Build output goes to `~/.cache/cargo-target/screenstudio-rs` (override with

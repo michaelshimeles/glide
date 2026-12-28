@@ -2,6 +2,7 @@
 	import { easeOut, easeOutBack, envelope, span } from '#lib/ease.js';
 	import Cursor from '#lib/ui/Cursor.svelte';
 	import Dashboard from '#lib/ui/Dashboard.svelte';
+	import Icon from '#lib/ui/Icon.svelte';
 	import RecordBar from '#lib/ui/RecordBar.svelte';
 	import EditorView from './EditorView.svelte';
 	import StartView from './StartView.svelte';
@@ -104,10 +105,7 @@
 		<span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span>
 		<span class="spacer"></span>
 		<span class={['status', { recording }]}>
-			<svg viewBox="0 0 16 16" aria-hidden="true">
-				<circle cx="8" cy="8" r="6.4" class="ring" />
-				<circle cx="8" cy="8" r={recording ? 6.4 : 3.6} class="core" />
-			</svg>
+			<Icon name={recording ? 'circle-stop' : 'circle'} size={15} />
 			{#if recording}00:{String(Math.floor(elapsed / 1000)).padStart(2, '0')}{/if}
 		</span>
 		<span>Tue Oct 20&nbsp;&nbsp;9:41 AM</span>
@@ -183,13 +181,13 @@
 		inset: 0 0 auto;
 		display: flex;
 		align-items: center;
-		gap: 18px;
+		gap: var(--gap-subgroup, 16px);
 		height: 28px;
-		padding: 0 18px;
+		padding: 0 var(--panel-inset, 20px);
 		background: rgba(10, 10, 14, 0.32);
 		backdrop-filter: blur(20px) saturate(180%);
 		color: #f4f4f5;
-		font-size: 13px;
+		font-size: var(--body-size, 13px);
 	}
 
 	.apple {
@@ -205,31 +203,18 @@
 	.status {
 		display: flex;
 		align-items: center;
-		gap: 5px;
+		gap: var(--gap-detail, 4px);
+		color: #f4f4f5;
 		font-variant-numeric: tabular-nums;
 	}
 
-	.status svg {
+	.status :global(svg) {
 		width: 15px;
 		height: 15px;
 	}
 
-	.status .ring {
-		fill: none;
-		stroke: #f4f4f5;
-		stroke-width: 1.3;
-	}
-
-	.status .core {
-		fill: #f4f4f5;
-	}
-
-	.status.recording .ring {
-		stroke: #ff453a;
-	}
-
-	.status.recording .core {
-		fill: #ff453a;
+	.status.recording {
+		color: #ff453a;
 	}
 
 	.caption {

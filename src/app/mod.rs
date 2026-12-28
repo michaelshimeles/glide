@@ -3,10 +3,13 @@
 //! shortcuts (default ⌥⇧⌘R). egui on wgpu with a transparent titlebar and
 //! Inter, sharing one GPU device with the editor's renderer.
 
+mod appkit_font;
+mod appkit_icons;
 pub mod editor;
 pub mod maskwatch;
 pub mod home;
 pub mod hotkey;
+pub mod icons;
 pub mod inspector;
 pub mod macos;
 pub mod menubar;
@@ -1343,7 +1346,7 @@ impl App {
         if self.finishing {
             egui::CentralPanel::default().show(ui, |ui| {
                 ui.centered_and_justified(|ui| {
-                    ui.label(RichText::new("Saving recording…").size(16.0));
+                    ui.label(RichText::new("Saving recording…").size(theme::TITLE));
                 });
             });
             return;
@@ -1617,8 +1620,8 @@ impl App {
             ui.painter().rect_filled(full, 0.0, Color32::from_black_alpha(120));
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             let hint = "Drag to select an area  ·  Esc to cancel";
-            let galley = ui.painter().layout_no_wrap(hint.into(), FontId::proportional(14.0), Color32::WHITE);
-            let bg = Rect::from_center_size(pos2(full.center().x, full.top() + 60.0), galley.size() + vec2(28.0, 14.0));
+            let galley = ui.painter().layout_no_wrap(hint.into(), FontId::proportional(theme::BODY), Color32::WHITE);
+            let bg = Rect::from_center_size(pos2(full.center().x, full.top() + 60.0), galley.size() + vec2(24.0, 16.0));
             ui.painter().rect_filled(bg, egui::CornerRadius::same(10), Color32::from_black_alpha(170));
             ui.painter().galley(bg.center() - galley.size() / 2.0, galley, Color32::WHITE);
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1678,7 +1681,7 @@ impl App {
                 }
                 let label = format!("{:.0} × {:.0}", r.width(), r.height());
                 let at = if r.top() > 30.0 { r.center_top() - vec2(0.0, 10.0) } else { r.center_top() + vec2(0.0, 18.0) };
-                painter.text(at, Align2::CENTER_BOTTOM, label, FontId::proportional(13.0), Color32::WHITE);
+                painter.text(at, Align2::CENTER_BOTTOM, label, FontId::proportional(theme::BODY), Color32::WHITE);
                 let hover = pointer.map(|p| (corners(r).iter().any(|c| c.distance(p) < 12.0), r.contains(p)));
                 ui.ctx().set_cursor_icon(match hover {
                     Some((true, _)) => egui::CursorIcon::ResizeNwSe,
@@ -1693,8 +1696,8 @@ impl App {
         }
         let hint = "Drag to select an area  ·  Return to confirm  ·  Esc to cancel";
         let hint_pos = pos2(full.center().x, full.top() + 60.0);
-        let galley = painter.layout_no_wrap(hint.into(), FontId::proportional(14.0), Color32::WHITE);
-        let bg = Rect::from_center_size(hint_pos, galley.size() + vec2(28.0, 14.0));
+        let galley = painter.layout_no_wrap(hint.into(), FontId::proportional(theme::BODY), Color32::WHITE);
+        let bg = Rect::from_center_size(hint_pos, galley.size() + vec2(24.0, 16.0));
         painter.rect_filled(bg, egui::CornerRadius::same(10), Color32::from_black_alpha(170));
         painter.galley(bg.center() - galley.size() / 2.0, galley, Color32::WHITE);
 
@@ -1780,14 +1783,14 @@ impl App {
             ));
             ui.scope_builder(egui::UiBuilder::new().max_rect(card), |ui| {
                 *ui.visuals_mut() = egui::Visuals::dark();
-                egui::Frame::new().fill(Color32::from_black_alpha(220)).corner_radius(12).inner_margin(14).show(ui, |ui| {
-                    ui.set_width(size.x - 28.0);
-                    ui.label(RichText::new(&f.app).font(theme::semibold(17.0)).color(Color32::WHITE));
+                egui::Frame::new().fill(Color32::from_black_alpha(220)).corner_radius(12).inner_margin(theme::GROUP_GAP as i8).show(ui, |ui| {
+                    ui.set_width(size.x - 2.0 * theme::GROUP_GAP);
+                    ui.label(RichText::new(&f.app).font(theme::semibold(theme::TITLE)).color(Color32::WHITE));
                     if !f.title.is_empty() {
                         let title: String = f.title.chars().take(48).collect();
-                        ui.label(RichText::new(title).size(12.0).color(Color32::from_white_alpha(170)));
+                        ui.label(RichText::new(title).size(theme::CAPTION).color(Color32::from_white_alpha(170)));
                     }
-                    ui.add_space(4.0);
+                    widgets::gap(ui, theme::ROW_GAP);
                     if let Some((w, h)) = home::window_size_row(ui, &mut self.settings, &f.entry) {
                         let note = match crate::capture::winsize::resize(f.entry.id, w as f64, h as f64) {
                             Ok((gw, gh)) if (gw.round() as u32, gh.round() as u32) != (w, h) => Some(format!("The app limited the window to {gw:.0} × {gh:.0}")),
@@ -1797,7 +1800,7 @@ impl App {
                         home::set_resize_note(note);
                         refresh = true;
                     }
-                    ui.add_space(6.0);
+                    widgets::gap(ui, theme::ROW_GAP);
                     ui.horizontal(|ui| {
                         if widgets::primary(ui, if record_after { "Record window" } else { "Use window" }).clicked() {
                             choose = Some(f.entry.id);
@@ -1834,9 +1837,9 @@ impl App {
             let r = Rect::from_center_size(full.center(), vec2(320.0, 90.0));
             ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
                 *ui.visuals_mut() = egui::Visuals::dark();
-                egui::Frame::new().fill(Color32::from_black_alpha(220)).corner_radius(12).inner_margin(14).show(ui, |ui| {
+                egui::Frame::new().fill(Color32::from_black_alpha(220)).corner_radius(12).inner_margin(theme::GROUP_GAP as i8).show(ui, |ui| {
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new("No windows to select").font(theme::semibold(16.0)).color(Color32::WHITE));
+                        ui.label(RichText::new("No windows to select").font(theme::semibold(theme::TITLE)).color(Color32::WHITE));
                         if ui.button("Record entire display").clicked() {
                             whole_display = true;
                         }
@@ -1845,10 +1848,10 @@ impl App {
             });
         }
         let hint = "Click a window to choose it  ·  Right-click for more  ·  Esc to cancel";
-        let galley = painter.layout_no_wrap(hint.into(), FontId::proportional(14.0), Color32::WHITE);
-        let bg = Rect::from_center_size(pos2(full.center().x, full.top() + 60.0), galley.size() + vec2(28.0, 14.0));
+        let galley = painter.layout_no_wrap(hint.into(), FontId::proportional(theme::BODY), Color32::WHITE);
+        let bg = Rect::from_center_size(pos2(full.center().x, full.top() + 60.0), galley.size() + vec2(24.0, 16.0));
         painter.rect_filled(bg, egui::CornerRadius::same(10), Color32::from_black_alpha(170));
-        painter.text(bg.center(), Align2::CENTER_CENTER, hint, FontId::proportional(14.0), Color32::WHITE);
+        painter.text(bg.center(), Align2::CENTER_CENTER, hint, FontId::proportional(theme::BODY), Color32::WHITE);
         if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             choose = choose.or(focus.as_ref().map(|f| f.entry.id));
         }

@@ -15,16 +15,20 @@ pub static INTER_SEMIBOLD: &[u8] = include_bytes!("../../assets/fonts/Inter-Semi
 pub const YELLOW: Color32 = Color32::from_rgb(0xff, 0xda, 0x33);
 pub const ON_YELLOW: Color32 = Color32::from_rgb(0x21, 0x1c, 0x09);
 
-/// Body text (13pt) and secondary text (11pt), as in AppKit.
+/// Three-step type scale: dialog titles 17, body 13, captions 11.
+/// Section headings use body size with semibold weight instead of a fourth size.
+pub const TITLE: f32 = 17.0;
 pub const BODY: f32 = 13.0;
-pub const SECONDARY: f32 = 11.0;
-pub const CAPTION: f32 = 12.0;
+pub const CAPTION: f32 = 11.0;
+/// Kept as a name for quiet metadata; same size as captions.
+pub const SECONDARY: f32 = CAPTION;
 pub const PANEL_INSET: i8 = 20;
 pub const PANEL_W: f32 = 320.0;
 pub const CONTROL_H: f32 = 30.0;
 pub const PROPERTY_W: f32 = 172.0;
 pub const VALUE_W: f32 = 68.0;
-pub const PROPERTY_H: f32 = 26.0;
+/// Property rows, single-line inputs and dropdowns share the standard control height.
+pub const PROPERTY_H: f32 = CONTROL_H;
 pub const DETAIL_GAP: f32 = 4.0;
 pub const ROW_GAP: f32 = 8.0;
 pub const GROUP_GAP: f32 = 16.0;
@@ -118,9 +122,11 @@ pub fn pal(ui: &egui::Ui) -> Palette {
     palette(ui.visuals().dark_mode)
 }
 
-/// Inter (Regular/Medium/SemiBold) as the proportional family, egui's fonts as fallbacks.
-pub fn install_fonts(ctx: &egui::Context) {
+/// Inter (Regular/Medium/SemiBold) for every interface label, with symbol fallbacks.
+/// egui's Hack monospace font is removed rather than kept as an unused fallback.
+fn font_definitions() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.remove("Hack");
     for (name, bytes) in [
         ("Inter", INTER_REGULAR),
         ("Inter-Medium", INTER_MEDIUM),
@@ -149,10 +155,16 @@ pub fn install_fonts(ctx: &egui::Context) {
     fonts
         .families
         .insert(FontFamily::Name("semibold".into()), with("Inter-SemiBold"));
-    if let Some(mono) = fonts.families.get_mut(&FontFamily::Monospace) {
-        mono.push("Inter".into());
-    }
-    ctx.set_fonts(fonts);
+    // Keep egui's compatibility family, but map it to Inter too: no monospace
+    // typeface is registered or embedded anywhere in Glide's interface.
+    fonts
+        .families
+        .insert(FontFamily::Monospace, with("Inter"));
+    fonts
+}
+
+pub fn install_fonts(ctx: &egui::Context) {
+    ctx.set_fonts(font_definitions());
 }
 
 pub fn semibold(size: f32) -> FontId {
@@ -172,14 +184,16 @@ fn style_for(s: &mut egui::Style, dark: bool) {
         (T::Body, FontId::proportional(BODY)),
         (T::Button, FontId::proportional(BODY)),
         (T::Heading, semibold(BODY)),
-        (T::Monospace, FontId::monospace(12.0)),
+        (T::Monospace, FontId::proportional(CAPTION)),
     ]
     .into();
-    s.spacing.item_spacing = vec2(6.0, 4.0);
-    s.spacing.button_padding = vec2(8.0, 3.0);
-    s.spacing.interact_size = vec2(24.0, 22.0);
-    s.spacing.menu_margin = egui::Margin::same(5);
-    s.spacing.window_margin = egui::Margin::same(12);
+    s.spacing.item_spacing = vec2(DETAIL_GAP, DETAIL_GAP);
+    s.spacing.button_padding = vec2(8.0, DETAIL_GAP);
+    s.spacing.interact_size = vec2(24.0, CONTROL_H);
+    s.spacing.icon_width = 16.0;
+    s.spacing.icon_spacing = DETAIL_GAP;
+    s.spacing.menu_margin = egui::Margin::same(DETAIL_GAP as i8);
+    s.spacing.window_margin = egui::Margin::same(PANEL_INSET);
     s.spacing.scroll = egui::style::ScrollStyle {
         bar_width: 7.0,
         handle_min_length: 24.0,
@@ -273,5 +287,23 @@ pub fn apply(ctx: &egui::Context) {
     });
     ctx.style_mut_of(egui::Theme::Light, |s| style_for(s, false));
     ctx.style_mut_of(egui::Theme::Dark, |s| style_for(s, true));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inter_is_the_only_interface_typeface() {
+        let fonts = font_definitions();
+        assert!(!fonts.font_data.contains_key("Hack"));
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            assert_eq!(fonts.families.get(&family).and_then(|names| names.first()).map(String::as_str), Some("Inter"));
+        }
+        let ctx = egui::Context::default();
+        apply(&ctx);
+        let style = ctx.style_of(egui::Theme::Light);
+        assert_eq!(style.text_styles.get(&egui::TextStyle::Monospace).map(|font| font.family.clone()), Some(FontFamily::Proportional));
+    }
 }
 

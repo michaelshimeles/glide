@@ -85,7 +85,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
     }
     ui.label(
         RichText::new(summary)
-            .font(theme::semibold(12.)),
+            .font(theme::semibold(theme::BODY)),
     );
     if !transcript::covers_narration(tl) {
         widgets::caption(
@@ -124,7 +124,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                     }
                     ui.label(
                         RichText::new(format!("Voice-over {}", track + 1))
-                            .font(theme::semibold(13.)),
+                            .font(theme::semibold(theme::BODY)),
                     );
                 }
                 let shown: Vec<_> = words
@@ -154,7 +154,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                     let paragraph = &shown[first..last];
                     let at = paragraph[0].start;
                     let label = RichText::new(widgets::fmt_time(at))
-                        .font(theme::semibold(11.))
+                        .font(theme::semibold(theme::CAPTION))
                         .color(colors.secondary);
                     if ui
                         .add(egui::Label::new(label).sense(Sense::click()))
@@ -163,14 +163,14 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                         seek = Some(at);
                     }
                     ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(4., 5.);
+                        ui.spacing_mut().item_spacing = vec2(theme::DETAIL_GAP, theme::DETAIL_GAP);
                         for (i, w) in paragraph.iter().enumerate() {
                             let next = paragraph[i + 1..].iter().find(|v| v.removed.is_none());
                             let until = next.map_or(w.end, |v| v.start.min(w.end + 220.));
                             let active = w.removed.is_none()
                                 && w.start <= ed.playhead
                                 && ed.playhead < until;
-                            let mut text = RichText::new(w.text).size(14.).color(colors.text);
+                            let mut text = RichText::new(w.text).size(theme::BODY).color(colors.text);
                             let mut edit = None;
                             if let Some(index) = w.removed {
                                 text = text.strikethrough().color(red);
@@ -217,7 +217,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                     first = last;
                 }
             }
-            ui.add_space(16.);
+            widgets::gap(ui, theme::GROUP_GAP);
         });
     if let Some(action) = action {
         speech::perform(ed, action);

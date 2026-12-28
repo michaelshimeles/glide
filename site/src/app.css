@@ -20,7 +20,6 @@
 	--accent: #ffda33;
 	--on-accent: #211c09;
 	--accent-line: var(--accent);
-	--mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 	--sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI', sans-serif;
 	--display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', system-ui, 'Segoe UI', sans-serif;
 	--ui: 'Inter Variable', var(--sans);
@@ -73,7 +72,27 @@
 	--record: #ff453a;
 	--done: #34c759;
 	--drop: rgba(0, 0, 0, 0.55);
+	--body-size: 13px;
+	--caption-size: 11px;
+	--gap-detail: 4px;
+	--gap-sibling: 8px;
+	--gap-subgroup: 16px;
+	--gap-section: 24px;
+	--gap-task: 32px;
+	--panel-inset: 20px;
+	--control-height: 30px;
 	font-family: var(--ui);
+}
+
+/* A 12 pt chevron keeps the native 20 pt menu or 16 pt combo icon slot. */
+.app .chevron {
+	box-sizing: content-box;
+	padding: 4px;
+}
+
+.app .combo .chevron,
+.app .label .chevron {
+	padding: 2px;
 }
 
 :root[data-theme='light'] .app {
@@ -132,7 +151,7 @@ a {
 
 :focus-visible {
 	outline: 2px solid var(--accent-line);
-	outline-offset: 3px;
+	outline-offset: -2px;
 }
 
 [data-reveal] {

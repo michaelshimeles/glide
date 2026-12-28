@@ -15,7 +15,7 @@ use objc2_foundation::{NSBundle, NSURL};
 
 use crate::util::ns;
 
-const LATEST_RELEASE: &str = "https://github.com/michaelshimeles/glide/releases/latest";
+const LATEST_RELEASE: &str = "https://github.com/emanuellikesdesign/glide-clean-speech-releases/releases/latest";
 
 thread_local! {
     /// The `SPUStandardUpdaterController`, kept for the life of the app; `None` without Sparkle.

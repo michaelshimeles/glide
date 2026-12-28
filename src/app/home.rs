@@ -481,14 +481,15 @@ pub fn window_size_row(ui: &mut Ui, s: &mut Settings, w: &WindowEntry) -> Option
     let mut picked = None;
     ui.horizontal(|ui| {
         caption(ui, &format!("{} pt", size_label(current)));
-        ui.menu_button("Resize", |ui| {
+        let resize = widgets::flat_button(ui, "Resize", Some(widgets::Icon::AngleDown), false);
+        egui::Popup::menu(&resize).show(|ui| {
             for &size in PRESETS[0].1 {
                 if ui.add_enabled(fits(size), egui::Button::new(size_label(size))).clicked() {
                     picked = Some(size);
                 }
             }
             for (name, sizes) in &PRESETS[1..] {
-                ui.menu_button(*name, |ui| {
+                widgets::menu_button(ui, *name, |ui| {
                     for &size in *sizes {
                         if ui.add_enabled(fits(size), egui::Button::new(size_label(size))).clicked() {
                             picked = Some(size);
@@ -510,7 +511,7 @@ pub fn window_size_row(ui: &mut Ui, s: &mut Settings, w: &WindowEntry) -> Option
                 s.window_sizes.push(current);
             }
             if !s.window_sizes.is_empty() {
-                ui.menu_button("Delete saved size", |ui| {
+                widgets::menu_button(ui, "Delete saved size", |ui| {
                     let mut gone = None;
                     for &size in &s.window_sizes {
                         if ui.button(size_label(size)).clicked() {
@@ -563,17 +564,17 @@ pub fn window_size_row(ui: &mut Ui, s: &mut Settings, w: &WindowEntry) -> Option
 }
 
 /// Combo box filling the sidebar's width.
-fn combo<T: Clone + PartialEq>(ui: &mut Ui, id: &str, value: &mut T, options: &[(T, String)]) {
+fn combo<T: Clone + PartialEq>(ui: &mut Ui, id: &'static str, value: &mut T, options: &[(T, String)]) {
     let current = options.iter().find(|(v, _)| v == value).map(|(_, l)| l.as_str()).unwrap_or("Unavailable");
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = theme::CONTROL_H;
         // Long names (window titles) end in "…" rather than widen the
         // sidebar past the window, which pushed the controls out of view.
         let width = ui.available_width();
-        let r = egui::ComboBox::from_id_salt(id).width(width).truncate().selected_text(current).show_ui(ui, |ui| {
+        let r = widgets::combo_box(id, width, current).truncate().show_ui(ui, |ui| {
             ui.set_max_width(width.max(360.0));
             for (v, label) in options {
-                if ui.add(egui::Button::selectable(v == value, label.as_str()).truncate()).on_hover_text(label).clicked() {
+                if widgets::menu_item(ui, label, v == value).on_hover_text(label).clicked() {
                     *value = v.clone();
                 }
             }
@@ -605,7 +606,7 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
             .corner_radius(CornerRadius::same(8))
             .inner_margin(egui::Margin::same(12))
             .show(ui, |ui| {
-                ui.label(RichText::new(note).size(12.0));
+                ui.label(RichText::new(note).size(theme::CAPTION).line_height(Some(16.0)));
                 if panel_button(ui, "Request access").clicked() {
                     action = Action::RequestPermissions;
                 }
@@ -700,10 +701,6 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
             caption(ui, "Drag the camera in the preview to move it. It snaps to corners.");
         });
     }
-    // The 20 pt switch already has 5 pt of whitespace on each side vertically.
-    if s.camera {
-        gap(ui, theme::GROUP_GAP);
-    }
     toggle_row(ui, "Microphone", &mut s.mic);
     if s.mic {
         let mut mics = vec![(None, "System default".to_string())];
@@ -712,9 +709,6 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
         if crate::capture::camera::builtin_mic_off(s.mic_id.as_deref()) {
             caption(ui, "The lid is closed, so the built-in microphone only records silence. Choose another microphone.");
         }
-    }
-    if s.mic {
-        gap(ui, theme::GROUP_GAP);
     }
     toggle_row(ui, "System audio", &mut s.system_audio);
 
@@ -762,8 +756,8 @@ fn script_settings(ui: &mut Ui, tp: &mut TeleprompterSettings) -> Action {
         caption(ui, &summary);
         if !tp.script.is_empty() {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let button = egui::Button::new(RichText::new("Clear…").size(theme::SECONDARY).color(p.secondary)).frame_when_inactive(false);
-                egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
+                let clear = widgets::flat_button(ui, "Clear…", None, false);
+                egui::Popup::menu(&clear).show(|ui| {
                     if ui.button("Clear entire script").clicked() {
                         tp.script.clear();
                         changed = true;
@@ -793,15 +787,14 @@ fn script_settings(ui: &mut Ui, tp: &mut TeleprompterSettings) -> Action {
     let mut place = tp.placement_enum();
     widgets::control_row(ui, "Position", theme::CONTROL_H, |ui| {
         ui.spacing_mut().interact_size.y = theme::CONTROL_H;
-        egui::ComboBox::from_id_salt("prompter-placement").width(theme::PROPERTY_W)
-            .selected_text(place.label()).show_ui(ui, |ui| {
-                for val in Placement::ALL {
-                    if ui.selectable_value(&mut place, val, val.label()).changed() {
-                        tp.set_placement(place);
-                        changed = true;
-                    }
+        widgets::combo_box("prompter-placement", theme::PROPERTY_W, place.label()).show_ui(ui, |ui| {
+            for val in Placement::ALL {
+                if widgets::selectable_value(ui, &mut place, val, val.label()).changed() {
+                    tp.set_placement(place);
+                    changed = true;
                 }
-            });
+            }
+        });
     });
     gap(ui, theme::ROW_GAP);
     let mut size = f64::from(tp.font_size);
@@ -876,7 +869,7 @@ const RECENTS_W: f32 = 352.0;
 pub fn recents(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, current: Option<&Path>, dir: &Path) -> Action {
     const WIDTH: f32 = RECENTS_W;
     /// Six rows before scrolling; the menu stays usable in a compact window.
-    const LIST_MAX_H: f32 = 322.0;
+    const LIST_MAX_H: f32 = 332.0;
     let p = pal(ui);
     let mut action = Action::None;
     ui.set_width(WIDTH);
@@ -894,7 +887,7 @@ pub fn recents(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, curr
         recordings_empty(ui);
     } else {
         egui::ScrollArea::vertical().id_salt("recordings-list").max_height(LIST_MAX_H).auto_shrink([false, true]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
             action = recent_list(ui, projects, thumbs, current, WIDTH);
         });
     }
@@ -918,15 +911,14 @@ pub fn recents(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, curr
 fn recordings_empty(ui: &mut Ui) {
     let p = pal(ui);
     ui.allocate_ui_with_layout(vec2(RECENTS_W, 140.0), egui::Layout::top_down(egui::Align::Center), |ui| {
-        ui.add_space(14.0);
+        gap(ui, theme::GROUP_GAP);
         let (rect, _) = ui.allocate_exact_size(vec2(46.0, 34.0), Sense::hover());
         ui.painter().rect_filled(rect, CornerRadius::same(8), p.control);
         ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, p.control_border), egui::StrokeKind::Inside);
-        let c = rect.center();
-        ui.painter().add(egui::Shape::convex_polygon(vec![c + vec2(-3.5, -5.0), c + vec2(5.5, 0.0), c + vec2(-3.5, 5.0)], p.secondary, Stroke::NONE));
-        ui.add_space(10.0);
+        widgets::Icon::Play.paint(ui, rect.center(), 16.0, p.secondary);
+        gap(ui, theme::ROW_GAP);
         ui.label(RichText::new("No recordings yet").font(theme::semibold(theme::BODY)).color(p.text));
-        ui.add_space(2.0);
+        gap(ui, theme::DETAIL_GAP);
         caption(ui, "Record your screen and it will show up here.");
     });
 }
@@ -988,15 +980,6 @@ fn recent_list(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, curr
     action
 }
 
-/// A small down chevron at the right end of a menu button (Inter has no ▾;
-/// the label leaves room for it).
-pub(super) fn chevron(ui: &Ui, r: &egui::Response) {
-    let c = egui::pos2(r.rect.right() - 13.0, r.rect.center().y + 1.0);
-    let stroke = Stroke::new(1.5, pal(ui).secondary);
-    ui.painter().line_segment([c + vec2(-4.0, -2.5), c], stroke);
-    ui.painter().line_segment([c, c + vec2(4.0, -2.5)], stroke);
-}
-
 /// What the editor's title bar needs from the app: recording settings and
 /// recent recordings. Its `action` is handled after the frame.
 pub struct Chrome<'a> {
@@ -1022,7 +1005,7 @@ impl Chrome<'_> {
     /// Back, when a recording is open, then the plain window title. Recent
     /// recordings live in the persistent toolbar menu instead.
     pub fn title_left(&mut self, ui: &mut Ui, title: &str, open: Option<&Path>) {
-        if open.is_some() && widgets::icon_button(ui, widgets::Icon::Back, true).on_hover_text("Back to recording setup").clicked() {
+        if open.is_some() && widgets::icon_button(ui, widgets::Icon::AngleLeft, true).on_hover_text("Back to recording setup").clicked() {
             self.set(Action::Back);
         }
         // Reserve room for the editing controls after the title and the global
@@ -1046,11 +1029,10 @@ impl Chrome<'_> {
     pub fn recordings_menu(&mut self, ui: &mut Ui, open: Option<&Path>) {
         let dir = self.settings.dir();
         let mut a = Action::None;
-        let text = egui::Button::new("Recordings    ").frame_when_inactive(false).min_size(vec2(0., theme::CONTROL_H));
-        let (r, _) = egui::containers::menu::MenuButton::from_button(text).ui(ui, |ui| {
+        let r = widgets::flat_button(ui, "Recordings", Some(widgets::Icon::AngleDown), false);
+        egui::Popup::menu(&r).show(|ui| {
             a = recents(ui, self.projects, self.thumbs, open, &dir);
         });
-        chevron(ui, &r);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Recordings"));
         r.on_hover_text("Open a recent recording or show the recordings folder");
         self.set(a);
@@ -1067,21 +1049,20 @@ impl Chrome<'_> {
         let (r, _) = egui::containers::menu::MenuButton::from_button(menu).ui(ui, |ui| {
             ui.label(RichText::new("Next recording").font(theme::semibold(theme::BODY)));
             for k in [SourceKind::Display, SourceKind::Window, SourceKind::Area, SourceKind::Device] {
-                if ui.selectable_label(s.source == k, source_name(k)).clicked() {
+                if widgets::menu_item(ui, source_name(k), s.source == k).clicked() {
                     s.source = k;
                 }
             }
             ui.separator();
-            ui.checkbox(&mut s.system_audio, "System audio");
-            ui.checkbox(&mut s.mic, "Microphone");
-            ui.checkbox(&mut s.camera, "Camera");
+            widgets::menu_checkbox(ui, "System audio", &mut s.system_audio);
+            widgets::menu_checkbox(ui, "Microphone", &mut s.mic);
+            widgets::menu_checkbox(ui, "Camera", &mut s.camera);
             ui.separator();
             if ui.button("More options…").on_hover_text("Close this recording and show every recording option").clicked() {
                 a = Action::Back;
             }
         });
-        let c = r.rect.center();
-        ui.painter().add(egui::Shape::line(vec![c + vec2(-4., -2.), c + vec2(0., 2.), c + vec2(4., -2.)], Stroke::new(1.5, pal(ui).secondary)));
+        widgets::Icon::AngleDown.paint(ui, r.rect.center(), 12.0, pal(ui).secondary);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Recording options"));
         r.on_hover_text("Recording options");
         let rec = egui::Button::new(format!("     Record {source}")).min_size(vec2(0., theme::CONTROL_H))
@@ -1163,24 +1144,28 @@ fn capture_strip(ui: &mut Ui, s: &mut Settings, dev: &Devices, live: &LiveView) 
         rect
     };
     let mut changed = audio_control(ui, slot(146.), "Microphone", &mut s.mic, live.mic_level);
-    slot(4.);
+    slot(theme::ROW_GAP);
     changed |= audio_control(ui, slot(118.), "System", &mut s.system_audio, live.system_level);
-    let divider = slot(24.).shrink2(vec2(0., 7.));
-    painter.vline(divider.center().x, divider.y_range(), Stroke::new(1., p.control_border));
+    slot(12.0);
     let timer = slot(64.);
-    let countdown = ui.put(timer, egui::Button::new(if s.countdown { "     3 s" } else { "     Off" })
-        .frame_when_inactive(false));
+    let countdown = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(timer), |ui| {
+            widgets::flat_button_sized(
+                ui,
+                if s.countdown { "3 s" } else { "Off" },
+                Some(widgets::Icon::Stopwatch),
+                false,
+                timer.size(),
+            )
+        })
+        .inner;
     if countdown.clicked() {
         s.countdown = !s.countdown;
         changed = true;
     }
     countdown.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, s.countdown, "3 second countdown"));
     countdown.on_hover_text("Toggle 3 second countdown");
-    let c = timer.left_center() + vec2(15., 0.);
-    let stroke = Stroke::new(1.4, p.secondary);
-    painter.circle_stroke(c, 6.5, stroke);
-    painter.add(egui::Shape::line(vec![c - vec2(0., 3.5), c, c + vec2(2.5, 1.5)], stroke));
-    slot(8.);
+    slot(16.0);
     let record = slot(140.);
     let title = match s.source {
         SourceKind::Area => "Select area…",
@@ -1336,8 +1321,8 @@ pub fn start_view(
             ui.horizontal_centered(|ui| {
                 chrome.title_left(ui, "New recording", None);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    super::key_settings::request_on_click(widgets::icon_button(ui, widgets::Icon::Settings, true));
-                    ui.add_space(theme::ROW_GAP);
+                    super::key_settings::request_on_click(widgets::icon_button(ui, widgets::Icon::Cog, true));
+                    widgets::gap_x(ui, theme::ROW_GAP);
                     chrome.recordings_menu(ui, None);
                 });
             });
@@ -1390,7 +1375,7 @@ pub fn start_view(
                     let rect = egui::Rect::from_min_size(egui::pos2(snap(min.x), snap(min.y)), size * fit);
                     egui::Image::new((tex, size)).corner_radius(6).paint_at(ui, rect);
                     if let Some(note) = &live.covered {
-                        let font = egui::FontId::proportional(13.0);
+                        let font = egui::FontId::proportional(theme::BODY);
                         let galley = ui.painter().layout(note.clone(), font, p.secondary, rect.width() - 48.0);
                         let card = egui::Rect::from_center_size(rect.center(), galley.size() + vec2(32.0, 20.0));
                         ui.painter().rect_filled(card, CornerRadius::same(8), Color32::from_black_alpha(150));
@@ -1400,7 +1385,7 @@ pub fn start_view(
                 }
                 None => {
                     let note = live.note.as_deref().unwrap_or("Starting preview…");
-                    ui.painter().text(area.center(), egui::Align2::CENTER_CENTER, note, egui::FontId::proportional(13.0), p.secondary);
+                    ui.painter().text(area.center(), egui::Align2::CENTER_CENTER, note, egui::FontId::proportional(theme::BODY), p.secondary);
                     area
                 }
             };
@@ -1510,18 +1495,17 @@ mod tests {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
                 chrome.title_left(ui, &"Long recording name ".repeat(20), Some(Path::new("test.glide")));
-                // Divider, history buttons, presets and a draggable gap.
+                // History buttons, presets and a draggable gap.
                 ui.add_space(220.);
                 let left = ui.cursor().left();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // Export, Settings, Recordings, divider and the record controls.
+                    // Export, Settings, Recordings and the record controls.
                     let _ = widgets::primary_sized(ui, "Export", vec2(76., theme::CONTROL_H));
-                    ui.add_space(theme::ROW_GAP);
-                    let _ = widgets::icon_button(ui, widgets::Icon::Settings, true);
-                    ui.add_space(theme::ROW_GAP);
+                    widgets::gap_x(ui, theme::ROW_GAP);
+                    let _ = widgets::icon_button(ui, widgets::Icon::Cog, true);
+                    widgets::gap_x(ui, theme::ROW_GAP);
                     chrome.recordings_menu(ui, Some(Path::new("test.glide")));
-                    let (rect, _) = ui.allocate_exact_size(vec2(24., 18.), Sense::hover());
-                    ui.painter().vline(rect.center().x, rect.y_range(), Stroke::new(1., pal(ui).separator));
+                    widgets::gap_x(ui, theme::SECTION_GAP);
                     chrome.record_controls(ui);
                     assert!(ui.cursor().right() >= left, "controls overlap: {} < {left}", ui.cursor().right());
                     assert!(ui.min_rect().height() <= theme::TOOLBAR_H);

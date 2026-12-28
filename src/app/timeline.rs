@@ -2,7 +2,7 @@
 //! layout track.
 //! Everything is drawn in playback time; edits are stored in source time.
 
-use egui::{Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Color32, CornerRadius, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 
 use super::editor::{Editor, Selection};
 use super::theme::{self, pal};
@@ -10,7 +10,7 @@ use crate::project::model::{LayoutKind, Mask, MaskKind, Zoom, ZoomMode};
 
 const RULER_H: f32 = 18.0;
 const TRACK_H: f32 = 40.0;
-const GAP: f32 = 6.0;
+const GAP: f32 = theme::ROW_GAP;
 const EDGE: f32 = 7.0;
 /// Row of "data may be visible" warnings above the masks (only when any).
 const WARN_H: f32 = 20.0;
@@ -98,16 +98,22 @@ pub fn empty(ui: &mut Ui) {
     let p = pal(ui);
     ui.add_enabled_ui(false, |ui| {
         ui.horizontal(|ui| {
-            let _ = ui.add(egui::Button::new(RichText::new("▶").size(14.0)).min_size(vec2(32.0, 24.0)));
-            ui.label(RichText::new("0:00.0 / 0:00.0").monospace());
-            let _ = ui.selectable_label(false, "Loop");
-            ui.separator();
-            for label in ["✂ Split", "+ Zoom", "+ Mask", "Delete"] {
-                let _ = ui.button(label);
+            ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
+            let _ = super::widgets::icon_button_sized(ui, super::icons::Icon::Play, true, vec2(32.0, theme::PROPERTY_H));
+            ui.label(RichText::new("0:00.0 / 0:00.0").size(theme::CAPTION));
+            let _ = super::widgets::icon_text_button(ui, super::icons::Icon::ArrowsRotateClockwise, "Loop", true, false);
+            super::widgets::gap_x(ui, theme::ROW_GAP);
+            for (icon, label) in [
+                (super::icons::Icon::Scissors, "Split"),
+                (super::icons::Icon::ZoomIn, "Zoom"),
+                (super::icons::Icon::SquarePlus, "Mask"),
+                (super::icons::Icon::Trash, "Delete"),
+            ] {
+                let _ = super::widgets::icon_text_button(ui, icon, label, true, false);
             }
         });
     });
-    ui.add_space(4.0);
+    super::widgets::gap(ui, theme::ROW_GAP);
     let width = ui.available_width() - 4.0;
     let (rect, _) = ui.allocate_exact_size(vec2(width, RULER_H + 3.0 * (TRACK_H + GAP) + 4.0), Sense::hover());
     let painter = ui.painter_at(rect);
@@ -115,9 +121,9 @@ pub fn empty(ui: &mut Ui) {
     for (i, name) in ["Clips", "Zoom", "Masks"].into_iter().enumerate() {
         let r = Rect::from_min_size(pos2(rect.left(), rect.top() + RULER_H + 2.0 + i as f32 * (TRACK_H + GAP)), vec2(width, TRACK_H));
         painter.rect_filled(r, CornerRadius::same(6), track_bg);
-        painter.text(r.right_center() - vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, name, egui::FontId::proportional(10.0), p.tertiary);
+        painter.text(r.right_center() - vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, name, egui::FontId::proportional(theme::CAPTION), p.tertiary);
         if i == 0 {
-            painter.text(r.center(), egui::Align2::CENTER_CENTER, "Your recording opens here when you stop", egui::FontId::proportional(12.0), p.secondary);
+            painter.text(r.center(), egui::Align2::CENTER_CENTER, "Your recording opens here when you stop", egui::FontId::proportional(theme::BODY), p.secondary);
         }
     }
 }
@@ -148,7 +154,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         while t * 1000.0 <= dur {
             let x = x_of(t * 1000.0);
             painter.line_segment([pos2(x, ruler.bottom() - 5.0), pos2(x, ruler.bottom())], Stroke::new(1.0, p.tertiary));
-            painter.text(pos2(x + 3.0, ruler.top() + 1.0), egui::Align2::LEFT_TOP, super::widgets::fmt_time(t * 1000.0), egui::FontId::proportional(10.0), p.secondary);
+            painter.text(pos2(x + 3.0, ruler.top() + 1.0), egui::Align2::LEFT_TOP, super::widgets::fmt_time(t * 1000.0), egui::FontId::proportional(theme::CAPTION), p.secondary);
             t += step_s;
         }
 
@@ -190,12 +196,12 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 painter.line_segment([pos2(x,row.bottom()), pos2(x,clip_row.bottom())], Stroke::new(2.,p.accent_line));
                 painter.rect_filled(r,CornerRadius::same(5),if active {color} else {color.gamma_multiply(0.25)});
                 let ink = if active {theme::ON_YELLOW} else {p.text};
-                painter.text(pos2(r.left()+10.,r.center().y),egui::Align2::CENTER_CENTER,format!("{}",i+1),theme::semibold(11.),ink);
+                painter.text(pos2(r.left()+10.,r.center().y),egui::Align2::CENTER_CENTER,format!("{}",i+1),theme::semibold(theme::CAPTION),ink);
                 if w >= 45. {
                     let label = mark.words.split_whitespace().next().unwrap_or("");
                     let suffix = if mark.words.contains(' ') { "…" } else { "" };
                     painter.with_clip_rect(r.shrink(3.)).text(pos2(r.left()+22.,r.center().y), egui::Align2::LEFT_CENTER,
-                        format!("{label}{suffix}  −{:.1}s",mark.saved_ms(tl)/1000.),theme::semibold(11.),ink);
+                        format!("{label}{suffix}  −{:.1}s",mark.saved_ms(tl)/1000.),theme::semibold(theme::CAPTION),ink);
                 }
                 if resp.hovered() { hover_cursor = Some(egui::CursorIcon::PointingHand); }
                 if resp.clicked() { speech_action = Some(Action::Listen(i)); }
@@ -221,7 +227,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             if slice.is_some_and(|s| s.hide_cursor) {
                 label.push_str(" · cursor hidden");
             }
-            painter.text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, label, theme::semibold(11.0), Color32::WHITE);
+            painter.text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, label, theme::semibold(theme::CAPTION), Color32::WHITE);
             if let Some(pos) = pointer
                 && r.expand(2.0).contains(pos)
                 && slice.is_some()
@@ -270,7 +276,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 ZoomMode::FollowMouse => "Follow",
             };
             if r.width() > 40.0 {
-                painter.text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, format!("{:.1}× {mode}", z.scale), theme::semibold(11.0), Color32::WHITE);
+                painter.text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, format!("{:.1}× {mode}", z.scale), theme::semibold(theme::CAPTION), Color32::WHITE);
             }
             if let Some(pos) = pointer
                 && r.expand(2.0).contains(pos)
@@ -334,7 +340,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 MaskKind::Highlight => "Highlight",
             };
             if r.width() > 40.0 {
-                painter.text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, label, theme::semibold(11.0), Color32::WHITE);
+                painter.text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, label, theme::semibold(theme::CAPTION), Color32::WHITE);
             }
             if let Some(pos) = pointer
                 && r.expand(2.0).contains(pos)
@@ -367,13 +373,10 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             );
             let amber = Color32::from_rgb(0xff, 0x9f, 0x0a);
             painter.rect_filled(r, CornerRadius::same(5), amber.gamma_multiply(if resp.hovered() { 0.95 } else { 0.75 }));
-            // Warning sign: a triangle with "!".
             let c = pos2(r.left() + 11.0, r.center().y);
-            let tri = vec![pos2(c.x, c.y - 6.5), pos2(c.x + 7.0, c.y + 5.5), pos2(c.x - 7.0, c.y + 5.5)];
-            painter.add(egui::Shape::convex_polygon(tri, Color32::WHITE, Stroke::NONE));
-            painter.text(pos2(c.x, c.y + 1.5), egui::Align2::CENTER_CENTER, "!", theme::semibold(9.0), amber);
+            super::icons::Icon::TriangleExclamation.paint(ui, c, 16.0, Color32::WHITE);
             if r.width() >= 128.0 {
-                painter.text(pos2(r.left() + 22.0, r.center().y), egui::Align2::LEFT_CENTER, "Data may be visible", theme::semibold(11.0), Color32::WHITE);
+                painter.text(pos2(r.left() + 22.0, r.center().y), egui::Align2::LEFT_CENTER, "Data may be visible", theme::semibold(theme::CAPTION), Color32::WHITE);
             }
             if resp.clicked() {
                 warning_clicked = Some(*e);
@@ -425,7 +428,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                     LayoutKind::ScreenOnly => "Screen only",
                     LayoutKind::CameraOnly => "Camera only",
                 };
-                painter.text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, label, theme::semibold(11.0), Color32::WHITE);
+                painter.text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, label, theme::semibold(theme::CAPTION), Color32::WHITE);
                 if let Some(pos) = pointer
                     && r.expand(2.0).contains(pos)
                 {
@@ -559,18 +562,16 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         // Track labels and playhead.
         for (r, name) in [(clip_row, "Clips"), (zoom_row, "Zoom"), (mask_row, "Masks")].into_iter().chain(has_cam.then_some((layout_row, "Camera"))) {
             if map.links.is_empty() || name != "Clips" {
-                painter.text(r.right_center() - vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, name, egui::FontId::proportional(10.0), p.tertiary);
+                painter.text(r.right_center() - vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, name, egui::FontId::proportional(theme::CAPTION), p.tertiary);
             }
         }
         let x = x_of(ed.playhead);
         let line = [pos2(x, rect.top()), pos2(x, rect.bottom())];
         painter.line_segment(line, Stroke::new(4., theme::ON_YELLOW));
         painter.line_segment(line, Stroke::new(2., theme::YELLOW));
-        painter.add(egui::Shape::convex_polygon(
-            vec![Pos2::new(x - 6.0, rect.top()), Pos2::new(x + 6.0, rect.top()), Pos2::new(x, rect.top() + 8.0)],
-            theme::YELLOW,
-            Stroke::new(1., theme::ON_YELLOW),
-        ));
+        let cap = pos2(x, rect.top() + 8.0);
+        super::icons::Icon::AngleDown.paint(ui, cap, 14.0, theme::ON_YELLOW);
+        super::icons::Icon::AngleDown.paint(ui, cap, 12.0, theme::YELLOW);
         if let Some(action)=speech_action { super::speech::perform(ed,action); }
         if ed.is_playing() || ed.speech.scroll_timeline {
             ed.speech.scroll_timeline=false;

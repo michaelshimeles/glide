@@ -737,8 +737,8 @@ impl Editor {
 
     fn presets_menu(&mut self, ui: &mut Ui) {
         use crate::project::presets;
-        let button = egui::Button::new("Presets      ").frame_when_inactive(false).min_size(vec2(0., theme::CONTROL_H));
-        let (response, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
+        let response = widgets::flat_button(ui, "Presets", Some(widgets::Icon::AngleDown), false);
+        egui::Popup::menu(&response).show(|ui| {
             ui.set_min_width(220.0);
             let list = presets::list();
             let default = presets::default_name();
@@ -761,7 +761,7 @@ impl Editor {
             ui.separator();
             ui.label(RichText::new("Save current style as").color(pal(ui).secondary));
             ui.horizontal(|ui| {
-                let field = ui.add(egui::TextEdit::singleline(&mut self.preset_name).hint_text("Preset name").desired_width(140.0));
+                let field = ui.add(widgets::singleline_text_edit(&mut self.preset_name).hint_text("Preset name").desired_width(140.0));
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if (ui.add_enabled(!self.preset_name.trim().is_empty(), egui::Button::new("Save")).clicked() || enter)
                     && !self.preset_name.trim().is_empty()
@@ -775,19 +775,19 @@ impl Editor {
             });
             if !list.is_empty() {
                 ui.separator();
-                ui.menu_button("Default for new recordings", |ui| {
-                    if ui.selectable_label(default.is_none(), "None").clicked() {
+                widgets::menu_button(ui, "Default for new recordings", |ui| {
+                    if widgets::menu_item(ui, "None", default.is_none()).clicked() {
                         let _ = presets::set_default(None);
                         ui.close();
                     }
                     for p in &list {
-                        if ui.selectable_label(default.as_deref() == Some(p.name.as_str()), &p.name).clicked() {
+                        if widgets::menu_item(ui, &p.name, default.as_deref() == Some(p.name.as_str())).clicked() {
                             let _ = presets::set_default(Some(&p.name));
                             ui.close();
                         }
                     }
                 });
-                ui.menu_button("Delete preset", |ui| {
+                widgets::menu_button(ui, "Delete preset", |ui| {
                     for p in &list {
                         if ui.button(&p.name).clicked() {
                             if let Err(e) = presets::delete(p) {
@@ -799,7 +799,6 @@ impl Editor {
                 });
             }
         });
-        super::home::chevron(ui, &response);
         response.on_hover_text("Apply or save a style preset");
     }
 
@@ -818,31 +817,27 @@ impl Editor {
                 super::toolbar_drag(ui);
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
-                    let divider = |ui: &mut Ui| {
-                        let (rect, _) = ui.allocate_exact_size(vec2(24., 18.), Sense::hover());
-                        ui.painter().vline(rect.center().x, rect.y_range(), Stroke::new(1., p.separator));
-                    };
                     chrome.title_left(ui, &self.project.name, Some(&self.package.root));
-                    divider(ui);
-                    if widgets::icon_button(ui, widgets::Icon::Undo, !self.undo.is_empty()).on_hover_text("Undo ⌘Z").clicked() {
+                    widgets::gap_x(ui, theme::SECTION_GAP);
+                    if widgets::icon_button(ui, widgets::Icon::ArrowRotateLeft, !self.undo.is_empty()).on_hover_text("Undo ⌘Z").clicked() {
                         self.undo();
                     }
-                    if widgets::icon_button(ui, widgets::Icon::Redo, !self.redo.is_empty()).on_hover_text("Redo ⇧⌘Z").clicked() {
+                    if widgets::icon_button(ui, widgets::Icon::ArrowRotateRight, !self.redo.is_empty()).on_hover_text("Redo ⇧⌘Z").clicked() {
                         self.redo();
                     }
-                    ui.add_space(theme::DETAIL_GAP);
+                    widgets::gap_x(ui, theme::ROW_GAP);
                     self.presets_menu(ui);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if widgets::primary_sized(ui, "Export", vec2(76., theme::CONTROL_H)).clicked() {
                             self.export.open = true;
                         }
-                        ui.add_space(theme::ROW_GAP);
+                        widgets::gap_x(ui, theme::ROW_GAP);
                         ui.add_enabled_ui(self.voice.is_none(), |ui| {
-                            super::key_settings::request_on_click(widgets::icon_button(ui, widgets::Icon::Settings, true));
+                            super::key_settings::request_on_click(widgets::icon_button(ui, widgets::Icon::Cog, true));
                         });
-                        ui.add_space(theme::ROW_GAP);
+                        widgets::gap_x(ui, theme::ROW_GAP);
                         chrome.recordings_menu(ui, Some(&self.package.root));
-                        divider(ui);
+                        widgets::gap_x(ui, theme::SECTION_GAP);
                         chrome.record_controls(ui);
                     });
                 });
@@ -871,7 +866,7 @@ impl Editor {
             .frame(egui::Frame::new().fill(p.sidebar).inner_margin(egui::Margin::symmetric(12, 8)))
             .show(ui, |ui| {
                 self.transport(ui);
-                ui.add_space(4.0);
+                widgets::gap(ui, theme::ROW_GAP);
                 timeline::ui(ui, self);
             });
 
@@ -911,7 +906,7 @@ impl Editor {
                     }
                 }
                 if let Some(s) = &self.status {
-                    ui.painter().text(rect.left_bottom() + vec2(0.0, 14.0), egui::Align2::LEFT_TOP, s, egui::FontId::proportional(11.0), p.secondary);
+                    ui.painter().text(rect.left_bottom() + vec2(0.0, 14.0), egui::Align2::LEFT_TOP, s, egui::FontId::proportional(theme::CAPTION), p.secondary);
                 }
                 // Just recorded: a quick way out without touching the editor.
                 if self.fresh && self.export.running.is_none() {
@@ -922,12 +917,12 @@ impl Editor {
                             .fill(p.popover)
                             .stroke(Stroke::new(0.5, p.control_border))
                             .corner_radius(CornerRadius::same(10))
-                            .inner_margin(egui::Margin::symmetric(12, 6))
+                            .inner_margin(egui::Margin::symmetric(12, theme::DETAIL_GAP as i8))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.label(format!("Recorded {}", fmt_time(self.duration())));
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if widgets::icon_button(ui, widgets::Icon::Close, true).on_hover_text("Dismiss").clicked() {
+                                        if widgets::icon_button(ui, widgets::Icon::X, true).on_hover_text("Dismiss").clicked() {
                                             self.fresh = false;
                                         }
                                         if widgets::primary(ui, "Export & copy").on_hover_text("Export with the current settings and put the file on the clipboard").clicked() {
@@ -965,25 +960,42 @@ impl Editor {
 
     fn transport(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            let label = if self.is_playing() { "⏸" } else { "▶" };
-            if ui.add(egui::Button::new(RichText::new(label).size(14.0)).min_size(vec2(32.0, 24.0))).on_hover_text("Play/Pause (Space)").clicked() {
+            ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
+            let play_icon = if self.is_playing() { widgets::Icon::Pause } else { widgets::Icon::Play };
+            let play = widgets::icon_button_sized(ui, play_icon, true, vec2(32.0, theme::PROPERTY_H));
+            play.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Play or pause"));
+            if play.on_hover_text("Play/Pause (Space)").clicked() {
                 self.toggle_play();
             }
-            ui.label(RichText::new(format!("{} / {}", fmt_time(self.playhead), fmt_time(self.duration()))).monospace());
-            if ui.selectable_label(self.looping, "Loop").on_hover_text("Loop playback (L)").clicked() {
+            ui.label(RichText::new(format!("{} / {}", fmt_time(self.playhead), fmt_time(self.duration()))).size(theme::CAPTION));
+            if widgets::icon_text_button(ui, widgets::Icon::ArrowsRotateClockwise, "Loop", true, self.looping)
+                .on_hover_text("Loop playback (L)")
+                .clicked()
+            {
                 self.looping = !self.looping;
             }
-            ui.separator();
-            if ui.button("✂ Split").on_hover_text("Split at playhead (S)").clicked() {
+            widgets::gap_x(ui, theme::ROW_GAP);
+            if widgets::icon_text_button(ui, widgets::Icon::Scissors, "Split", true, false)
+                .on_hover_text("Split at playhead (S)")
+                .clicked()
+            {
                 self.split();
             }
-            if ui.button("+ Zoom").on_hover_text("Add zoom at playhead (Z)").clicked() {
+            if widgets::icon_text_button(ui, widgets::Icon::ZoomIn, "Zoom", true, false)
+                .on_hover_text("Add zoom at playhead (Z)")
+                .clicked()
+            {
                 self.add_zoom();
             }
-            if ui.button("+ Mask").on_hover_text("Blur, pixelate or highlight a region (M)").clicked() {
+            if widgets::icon_text_button(ui, widgets::Icon::SquarePlus, "Mask", true, false)
+                .on_hover_text("Blur, pixelate or highlight a region (M)")
+                .clicked()
+            {
                 self.add_mask();
             }
-            if self.rec.meta.camera.is_some() && ui.button("+ Layout").clicked() {
+            if self.rec.meta.camera.is_some()
+                && widgets::icon_text_button(ui, widgets::Icon::Columns, "Layout", true, false).clicked()
+            {
                 let src = self.source_at_playhead();
                 let dur_src = self.rec.meta.duration_ms;
                 self.edit(|p| {
@@ -997,13 +1009,16 @@ impl Editor {
                     });
                 });
             }
-            if ui.add_enabled(self.selection != Selection::None, egui::Button::new("Delete")).clicked() {
+            if widgets::icon_text_button(ui, widgets::Icon::Trash, "Delete", self.selection != Selection::None, false).clicked() {
                 self.delete_selection();
             }
             if ui.available_width() > 250.0 && (self.rec.meta.mic.is_some() || !self.project.timeline.voiceovers.is_empty()) {
                 let label = if self.speech.busy() { "Analyzing…" } else { "Speech" };
-                if ui.selectable_label(matches!(self.tab,Tab::Audio | Tab::Transcript) && self.selection == Selection::None, label)
-                    .on_hover_text("Open speech cleanup and transcript").clicked() {
+                let selected = matches!(self.tab, Tab::Audio | Tab::Transcript) && self.selection == Selection::None;
+                if widgets::icon_text_button(ui, widgets::Icon::Waveform, label, true, selected)
+                    .on_hover_text("Open speech cleanup and transcript")
+                    .clicked()
+                {
                     self.tab = Tab::Transcript;
                     self.selection = Selection::None;
                 }
@@ -1025,6 +1040,7 @@ impl Editor {
             .fixed_size(vec2(380.0, 0.0))
             .open(&mut open)
             .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = theme::ROW_GAP;
                 let mut s = self.project.export;
                 let running = self.export.running.is_some();
                 ui.add_enabled_ui(!running, |ui| {
@@ -1040,24 +1056,24 @@ impl Editor {
                         ExportFormat::Gif => (&ExportSettings::GIF_HEIGHTS, &ExportSettings::GIF_FPS),
                     };
                     widgets::row(ui, "Resolution", |ui| {
-                        egui::ComboBox::from_id_salt("res").selected_text(res_label(s.height)).show_ui(ui, |ui| {
+                        widgets::combo_box("res", theme::PROPERTY_W, res_label(s.height)).show_ui(ui, |ui| {
                             for h in heights {
-                                ui.selectable_value(&mut s.height, *h, res_label(*h));
+                                widgets::selectable_value(ui, &mut s.height, *h, &res_label(*h));
                             }
                         });
                     });
                     widgets::row(ui, "Frame rate", |ui| {
-                        egui::ComboBox::from_id_salt("fps").selected_text(format!("{} fps", s.fps)).show_ui(ui, |ui| {
+                        widgets::combo_box("fps", theme::PROPERTY_W, format!("{} fps", s.fps)).show_ui(ui, |ui| {
                             for f in fpss {
-                                ui.selectable_value(&mut s.fps, *f, format!("{f} fps"));
+                                widgets::selectable_value(ui, &mut s.fps, *f, &format!("{f} fps"));
                             }
                         });
                     });
                     widgets::row(ui, "Quality", |ui| {
-                        egui::ComboBox::from_id_salt("q").selected_text(s.quality.label()).show_ui(ui, |ui| {
+                        widgets::combo_box("q", theme::PROPERTY_W, s.quality.label()).show_ui(ui, |ui| {
                             let qs: &[Quality] = if s.format == ExportFormat::Gif { &[Quality::Studio, Quality::Social] } else { &Quality::ALL };
                             for q in qs {
-                                ui.selectable_value(&mut s.quality, *q, q.label());
+                                widgets::selectable_value(ui, &mut s.quality, *q, q.label());
                             }
                         });
                     });
@@ -1099,7 +1115,7 @@ impl Editor {
                     d.export = s;
                     self.commit(d);
                 }
-                ui.add_space(8.0);
+                widgets::gap(ui, theme::GROUP_GAP);
                 if self.speech.busy() {
                     widgets::caption(ui, "Analyzing speech… Export will be available when cleanup finishes.");
                 } else if let Some(run) = &self.export.running {
@@ -1119,7 +1135,12 @@ impl Editor {
                 } else {
                     match &self.export.result {
                         Some(Ok((path, stats))) => {
-                            ui.label(RichText::new("✓ Exported").color(Color32::from_rgb(52, 199, 89)));
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
+                                let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                                widgets::Icon::Checkmark.paint(ui, rect.center(), 16.0, Color32::from_rgb(52, 199, 89));
+                                ui.label(RichText::new("Exported").color(Color32::from_rgb(52, 199, 89)));
+                            });
                             widgets::caption(ui, &format!(
                                 "{} • {}×{} • {:.1} MB • {:.1}× real time",
                                 path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),

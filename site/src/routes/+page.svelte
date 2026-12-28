@@ -10,6 +10,7 @@
 	import ZoomCard from '#lib/cards/ZoomCard.svelte';
 	import Showcase from '#lib/demo/Showcase.svelte';
 	import { Player } from '#lib/demo/player.svelte.js';
+	import Icon from '#lib/ui/Icon.svelte';
 	import { play } from '#lib/demo/sound.js';
 	import { loops, reducedMotion, reveal } from '#lib/motion.svelte.js';
 	import { chips, macos, origin, repo, version } from '#lib/site.js';
@@ -150,11 +151,7 @@
 						aria-label={loops.paused ? 'Play animations' : 'Pause animations'}
 						onclick={() => (loops.paused = !loops.paused)}
 					>
-						{#if loops.paused}
-							<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.6 8z" /></svg>
-						{:else}
-							<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z" /></svg>
-						{/if}
+						<Icon name={loops.paused ? 'play' : 'pause'} size={12} />
 					</button>
 				{/if}
 			</div>
@@ -181,15 +178,8 @@
 				aria-pressed={theme.current === 'light'}
 				onclick={toggleTheme}
 			>
-				<svg class="moon" viewBox="0 0 16 16" aria-hidden="true">
-					<path d="M13.5 9.8A5.8 5.8 0 0 1 6.2 2.5a5.8 5.8 0 1 0 7.3 7.3z" />
-				</svg>
-				<svg class="sun" viewBox="0 0 16 16" aria-hidden="true">
-					<circle cx="8" cy="8" r="3" />
-					<path
-						d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"
-					/>
-				</svg>
+				<Icon name="moon" size={16} class="moon" />
+				<Icon name="sun" size={16} class="sun" />
 			</button>
 			<a class="pill" href={download} data-sveltekit-reload>Download</a>
 		</div>
@@ -365,29 +355,25 @@
 		color: var(--fg);
 	}
 
-	.theme svg {
+	.theme :global(svg) {
 		grid-area: 1 / 1;
 		width: 16px;
 		height: 16px;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.4;
-		stroke-linecap: round;
-		stroke-linejoin: round;
+		fill: currentColor;
 		transition:
 			opacity 0.25s,
 			rotate 0.5s cubic-bezier(0.3, 1.4, 0.5, 1),
 			scale 0.5s cubic-bezier(0.3, 1.4, 0.5, 1);
 	}
 
-	.sun,
-	:global(:root[data-theme='light']) .moon {
+	.theme :global(.sun),
+	:global(:root[data-theme='light']) .theme :global(.moon) {
 		opacity: 0;
 		rotate: -90deg;
 		scale: 0.5;
 	}
 
-	:global(:root[data-theme='light']) .sun {
+	:global(:root[data-theme='light']) .theme :global(.sun) {
 		opacity: 1;
 		rotate: 0deg;
 		scale: 1;
@@ -477,9 +463,7 @@
 		color: var(--on-solid);
 		font: 600 15px/18px var(--sans);
 		text-decoration: none;
-		transition:
-			scale 0.2s,
-			background-color 0.2s;
+		transition: background-color 0.2s;
 	}
 
 	:global(:root[data-theme='light']) .download {
@@ -488,7 +472,6 @@
 
 	.download:hover {
 		background: var(--solid-hover);
-		scale: 1.03;
 	}
 
 	.download svg {
@@ -573,7 +556,7 @@
 		color: var(--fg);
 	}
 
-	.pause svg {
+	.pause :global(svg) {
 		width: 12px;
 		height: 12px;
 		fill: currentColor;
@@ -652,7 +635,7 @@
 			inset 0 1px 0 rgba(255, 255, 255, 0.1),
 			0 1px 0 #000;
 		color: #d1d1d6;
-		font: 11px/14px var(--mono);
+		font: 11px/14px var(--ui);
 	}
 
 	kbd.glyph {

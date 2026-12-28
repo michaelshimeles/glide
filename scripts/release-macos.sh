@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Build a universal (Apple Silicon + Intel) Glide.app, sign it with a Developer ID certificate and
-# the hardened runtime, notarize and staple it, then package it as Glide.dmg, itself signed,
-# notarized and stapled, with the app icon as its volume icon. That file name is the release asset
-# the download page links to. Next to it go Glide-<version>.zip, the app alone, and appcast.xml,
+# Build a universal (Apple Silicon + Intel) Glide Clean Speech.app, sign it with a Developer ID
+# certificate and the hardened runtime, notarize and staple it, then package it as
+# Glide-Clean-Speech-<version>-universal.dmg, itself signed, notarized and stapled, with the app
+# icon as its volume icon. Next to it go Glide-Clean-Speech-<version>.zip, the app alone, and appcast.xml,
 # the signed update feed that points installed copies at that zip. Everything is written to
 # $CARGO_TARGET_DIR/universal-apple-darwin/release once every step has passed; a failed run leaves
 # the previous build's files there. Upload all three to a release tagged
@@ -49,7 +49,9 @@ for key in CFBundleShortVersionString CFBundleVersion; do
   fi
 done
 min_macos=$(plutil -extract LSMinimumSystemVersion raw "$plist")
-repo=https://github.com/michaelshimeles/glide
+app_name="Glide Clean Speech.app"
+asset_prefix="Glide-Clean-Speech"
+repo=https://github.com/emanuellikesdesign/glide-clean-speech-releases
 sparkle=$(scripts/fetch-sparkle.sh)
 sparkle_account=${SPARKLE_ACCOUNT:-glide}
 sparkle_key=$(plutil -extract SUPublicEDKey raw "$plist")
@@ -102,16 +104,17 @@ out=$CARGO_TARGET_DIR/universal-apple-darwin/release
 work=$tmp/out
 finish() {
   mkdir -p "$out"
-  rm -rf "$out/Glide.app" "$out"/Glide-*.zip "$out/Glide.dmg" "$out/appcast.xml"
+  rm -rf "$out/$app_name" "$out/$asset_prefix"-*.zip "$out/$asset_prefix"-*.dmg "$out/appcast.xml"
   local f
   for f in "$work"/*; do
     mv "$f" "$out/"
     echo "built $out/$(basename "$f")"
   done
 }
-app=$work/Glide.app
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
+app="$work/$app_name"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Fonts" "$app/Contents/Frameworks"
 cp "$plist" "$app/Contents/Info.plist"
+cp assets/fonts/*.ttf assets/fonts/OFL.txt "$app/Contents/Resources/Fonts/"
 lipo -create -output "$app/Contents/MacOS/Glide" \
   "$CARGO_TARGET_DIR/aarch64-apple-darwin/release/glide" "$CARGO_TARGET_DIR/x86_64-apple-darwin/release/glide"
 "$app/Contents/MacOS/Glide" icon "$tmp/AppIcon.iconset" >/dev/null
@@ -133,19 +136,19 @@ done
 codesign --force --options runtime --timestamp --entitlements support/entitlements.plist --sign "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 if [ "$notarize" = 1 ]; then
-  ditto -c -k --keepParent "$app" "$tmp/Glide.zip"
-  notarize "$tmp/Glide.zip" "$app"
+  ditto -c -k --keepParent "$app" "$tmp/$asset_prefix.zip"
+  notarize "$tmp/$asset_prefix.zip" "$app"
 fi
 
-dmg=$work/Glide.dmg
+dmg="$work/$asset_prefix-$version-universal.dmg"
 stage=$tmp/dmg
 mkdir "$stage" "$tmp/mnt" "$tmp/check"
-ditto "$app" "$stage/Glide.app"
+ditto "$app" "$stage/$app_name"
 ln -s /Applications "$stage/Applications"
 cp "$app/Contents/Resources/AppIcon.icns" "$stage/.VolumeIcon.icns"
 # -srcfolder drops the volume's custom-icon flag, so it is set on a writable image that is then
 # compressed.
-hdiutil create -volname Glide -srcfolder "$stage" -format UDRW "$tmp/rw.dmg"
+hdiutil create -volname "Glide Clean Speech" -srcfolder "$stage" -format UDRW "$tmp/rw.dmg"
 hdiutil attach -nobrowse -noautoopen -mountpoint "$tmp/mnt" "$tmp/rw.dmg" >/dev/null
 SetFile -a C "$tmp/mnt"
 hdiutil detach "$tmp/mnt" >/dev/null
@@ -158,13 +161,13 @@ if [ "$notarize" = 1 ]; then
 fi
 # Check the app as a user gets it: dragged out of the finished DMG.
 hdiutil attach -nobrowse -noautoopen -readonly -mountpoint "$tmp/check" "$dmg" >/dev/null
-ditto "$tmp/check/Glide.app" "$tmp/copied/Glide.app"
+ditto "$tmp/check/$app_name" "$tmp/copied/$app_name"
 hdiutil detach "$tmp/check" >/dev/null
-codesign --verify --deep --strict "$tmp/copied/Glide.app"
-[ "$notarize" = 0 ] || spctl --assess --type execute "$tmp/copied/Glide.app"
+codesign --verify --deep --strict "$tmp/copied/$app_name"
+[ "$notarize" = 0 ] || spctl --assess --type execute "$tmp/copied/$app_name"
 
 # ditto keeps the signature and the stapled ticket; plain zip does not.
-zip=$work/Glide-$version.zip
+zip="$work/$asset_prefix-$version.zip"
 ditto -c -k --keepParent "$app" "$zip"
 [ "$notarize" = 1 ] || { finish; exit 0; }
 
@@ -180,10 +183,10 @@ cat > "$appcast" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
-    <title>Glide</title>
+    <title>Glide Clean Speech</title>
     <link>$repo</link>
     <item>
-      <title>Glide $version</title>
+      <title>Glide Clean Speech $version</title>
       <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
       <sparkle:version>$version</sparkle:version>
       <sparkle:shortVersionString>$version</sparkle:shortVersionString>
@@ -199,4 +202,4 @@ XML
 "$sparkle/bin/sign_update" --ed-key-file "$key_file" --verify "$appcast"
 rm -f "$key_file"
 finish
-echo "publish with: gh release create v$version $out/Glide.dmg $out/$(basename "$zip") $out/appcast.xml"
+echo "publish with: gh release create v$version \"$out/$asset_prefix-$version-universal.dmg\" \"$out/$(basename "$zip")\" \"$out/appcast.xml\""

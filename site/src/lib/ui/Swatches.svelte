@@ -8,7 +8,7 @@
 		pressed = null,
 		width = 52,
 		height = 34,
-		gap = 6
+		gap = 8
 	}: { selected: WallpaperId; pressed?: WallpaperId | null; width?: number; height?: number; gap?: number } =
 		$props();
 </script>

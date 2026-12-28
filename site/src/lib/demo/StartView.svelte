@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Dashboard from '#lib/ui/Dashboard.svelte';
+	import Icon from '#lib/ui/Icon.svelte';
 	import Rail from './Rail.svelte';
 	import TrafficLights from '#lib/ui/TrafficLights.svelte';
 	import { DESK, STAGE } from './script.js';
@@ -24,7 +25,7 @@
 {#snippet combo(label: string)}
 	<span class="combo">
 		{label}
-		<svg viewBox="0 0 8 5"><path d="M0 0h8L4 5z" /></svg>
+		<Icon name="angle-down" size={12} class="chevron" />
 	</span>
 {/snippet}
 
@@ -32,12 +33,8 @@
 	<div class="toolbar">
 		<TrafficLights />
 		<span class="title">New recording</span>
-		<span class="recordings">Recordings <svg viewBox="0 0 8 5"><path d="M.8.8 4 4 7.2.8" /></svg></span>
-		<svg class="settings" viewBox="0 0 20 20" aria-hidden="true">
-			<circle cx="10" cy="10" r="2.5" />
-			<circle cx="10" cy="10" r="6.5" />
-			<path d="M10 1v3m0 12v3M1 10h3m12 0h3M3.6 3.6l2 2m8.8 8.8 2 2M3.6 16.4l2-2m8.8-8.8 2-2" />
-		</svg>
+		<span class="recordings">Recordings <Icon name="angle-down" size={12} class="chevron" /></span>
+		<Icon name="cog" size={16} class="settings" />
 	</div>
 
 	<div class="preview">
@@ -88,7 +85,7 @@
 			Frame rate
 			<div class="choice"><span>30 fps</span><span class="on">60 fps</span></div>
 		</div>
-		<div class="shortcuts">Keyboard shortcuts</div>
+		<div class="shortcuts"><Icon name="angle-right" size={12} class="chevron" />Keyboard shortcuts</div>
 		{#if !chosen}
 			<h4>Desktop</h4>
 			{@render toggle('Hide desktop icons', false)}
@@ -104,13 +101,11 @@
 			</div>
 		{/each}
 		<span class="clock">
-			<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-				<circle cx="8" cy="8" r="6.5" /><path d="M8 4.5V8l2.5 1.5" />
-			</svg>
 			3 s
+			<Icon name="stopwatch" size={16} />
 		</span>
 		<span class={['record', { pressed: pressed === 'record' }]} data-target="record">
-			<span></span>Record {chosen ? 'window' : 'display'}
+			<Icon name="circle" size={9} class="record-dot" />Record {chosen ? 'window' : 'display'}
 		</span>
 	</div>
 </div>
@@ -121,7 +116,7 @@
 		inset: 0;
 		background: var(--window);
 		color: var(--text);
-		font-size: 13px;
+		font-size: var(--body-size, 13px);
 	}
 
 	.toolbar {
@@ -129,45 +124,34 @@
 		inset: 0 0 auto;
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: var(--gap-sibling, 8px);
 		height: 40px;
 		padding-left: 88px;
-		padding-right: 20px;
+		padding-right: var(--panel-inset, 20px);
 		border-bottom: 1px solid var(--separator);
 	}
 
 	.title {
+		font-size: var(--body-size, 13px);
 		font-weight: 600;
 	}
 
 	.recordings {
 		display: flex;
 		align-items: center;
-		gap: 6px;
-		height: 30px;
+		gap: var(--gap-detail, 4px);
+		height: var(--control-height, 30px);
 		margin-left: auto;
-		padding: 0 9px;
+		padding: 0 8px;
 		border-radius: 6px;
 	}
 
-	.recordings svg {
-		width: 8px;
-		height: 5px;
-		fill: none;
-		stroke: var(--text);
-		stroke-width: 1.4;
-	}
-
-	.settings, .clock svg {
-		fill: none;
-		stroke: currentColor;
-		stroke-linecap: round;
-		stroke-width: 1.5;
-	}
-
-	.settings {
+	.toolbar :global(.settings) {
+		box-sizing: border-box;
 		width: 30px;
-		height: 18px;
+		height: 30px;
+		padding: 7px;
+		color: var(--text);
 	}
 
 	.preview {
@@ -231,7 +215,7 @@
 		display: flex;
 		flex-direction: column;
 		width: 320px;
-		padding: 20px;
+		padding: var(--panel-inset, 20px);
 		overflow: hidden;
 		background: var(--sidebar);
 	}
@@ -239,23 +223,23 @@
 	.sidebar > * { flex-shrink: 0; }
 
 	h4 {
-		margin: 0 0 8px;
-		font-size: 13px;
+		margin: 0 0 var(--gap-sibling, 8px);
+		font-size: var(--body-size, 13px);
 		font-weight: 600;
 		line-height: 16px;
 	}
 
-	h4:not(:first-child) { margin-top: 16px; border-top: 1px solid var(--separator); padding-top: 16px; }
-	.shortcuts { margin-top: 8px; line-height: 22px; }
-	.shortcuts::before {
-		content: '';
-		display: inline-block;
-		width: 6px;
-		height: 6px;
-		border: solid var(--secondary);
-		border-width: 1.7px 1.7px 0 0;
-		transform: rotate(45deg);
-		margin: 0 10px 1px 5px;
+	h4:not(:first-child) {
+		margin-top: var(--gap-subgroup, 16px);
+		border-top: 1px solid var(--separator);
+		padding-top: var(--gap-subgroup, 16px);
+	}
+	.shortcuts {
+		display: flex;
+		align-items: center;
+		gap: var(--gap-detail, 4px);
+		margin-top: var(--gap-sibling, 8px);
+		line-height: 22px;
 	}
 	.rate .choice { width: 128px; }
 
@@ -271,7 +255,7 @@
 		flex: 1 0 auto;
 		height: 26px;
 		border-radius: 6px;
-		font-size: 12px;
+		font-size: var(--body-size, 13px);
 		line-height: 26px;
 		text-align: center;
 		white-space: nowrap;
@@ -280,6 +264,7 @@
 			filter 0.1s;
 	}
 
+	.sidebar > .choice span { font-size: var(--caption-size, 11px); }
 	.rate .choice span { flex-basis: 0; }
 
 	.choice .on {
@@ -293,38 +278,38 @@
 
 	.row {
 		display: flex;
-		gap: 8px;
+		gap: var(--gap-sibling, 8px);
 	}
 
-	.choice + .row, .row + .row { margin-top: 8px; }
-	.check + .check { margin-top: 4px; }
-	.row .button { flex: 1; height: 30px; }
-	.device { margin: 4px 0 16px; }
-	.size { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 12px; }
+	.choice + .row, .row + .row { margin-top: var(--gap-sibling, 8px); }
+	.check + .check { margin-top: var(--gap-detail, 4px); }
+	.row .button { flex: 1; height: var(--control-height, 30px); }
+	.device { margin: var(--gap-detail, 4px) 0; }
+	.size {
+		display: flex;
+		align-items: center;
+		gap: var(--gap-sibling, 8px);
+		margin-top: var(--gap-detail, 4px);
+		font-size: var(--caption-size, 11px);
+	}
 
 	.combo {
 		display: flex;
 		flex: 1;
 		align-items: center;
 		justify-content: space-between;
-		height: 30px;
+		height: var(--control-height, 30px);
 		padding: 0 8px;
 		border-radius: 6px;
 		background: var(--control);
 		box-shadow: inset 0 0 0 0.5px var(--control-edge);
 	}
 
-	.combo svg {
-		width: 8px;
-		height: 5px;
-		fill: var(--text);
-	}
-
 	.button {
 		display: grid;
 		place-items: center;
-		height: 24px;
-		padding: 0 10px;
+		height: var(--control-height, 30px);
+		padding: 0 8px;
 		border-radius: 6px;
 		background: var(--control);
 		box-shadow: inset 0 0 0 0.5px var(--control-edge);
@@ -335,7 +320,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		height: 30px;
+		height: var(--control-height, 30px);
 	}
 
 	.box {
@@ -362,13 +347,13 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		margin-top: 8px;
+		margin-top: var(--gap-sibling, 8px);
 	}
 
 	.controls {
 		position: absolute;
 		left: 214px;
-		bottom: 16px;
+		bottom: var(--gap-subgroup, 16px);
 		display: flex;
 		align-items: center;
 		height: 48px;
@@ -382,7 +367,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		gap: 8px;
+		gap: var(--gap-detail, 4px);
 		width: 140px;
 		height: 32px;
 		border-radius: 8px;
@@ -392,11 +377,8 @@
 		transition: scale 0.1s;
 	}
 
-	.record span {
-		width: 9px;
-		height: 9px;
-		border-radius: 50%;
-		background: #ff3b30;
+	.record :global(.record-dot) {
+		color: #ff3b30;
 	}
 
 	.record.pressed {
@@ -406,12 +388,12 @@
 	.clock {
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		padding-left: 20px;
-		width: 76px;
-		height: 18px;
-		margin: 0 8px 0 12px;
-		border-left: 1px solid var(--separator);
+		justify-content: space-between;
+		gap: var(--gap-detail, 4px);
+		padding: 0 8px;
+		width: 64px;
+		height: 32px;
+		margin: 0 var(--gap-subgroup, 16px) 0 12px;
 	}
 
 	.meter {
@@ -424,7 +406,7 @@
 
 	.meter:first-child {
 		width: 146px;
-		margin-right: 4px;
+		margin-right: var(--gap-sibling, 8px);
 	}
 
 	.level {
