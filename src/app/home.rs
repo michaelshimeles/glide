@@ -726,7 +726,7 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
             .desired_rows(5)
             .desired_width(f32::INFINITY)
             .hint_text("Paste or type your script here…")
-            .font(theme::regular(theme::BODY));
+            .font(egui::FontId::proportional(theme::BODY));
         egui::ScrollArea::vertical()
             .id_salt("teleprompter-script-scroll")
             .max_height(140.0)

@@ -8,7 +8,7 @@
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Sel};
-use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{AnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::*;
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::*;
@@ -164,7 +164,6 @@ pub struct Prompter {
     status_label: Retained<NSTextField>,
     place_btn: Retained<NSButton>,
     auto_btn: Retained<NSButton>,
-    scroll_view: Retained<NSScrollView>,
     text_view: Retained<NSTextView>,
     rec_dot: Retained<NSView>,
     timer: Retained<NSTextField>,
@@ -309,7 +308,8 @@ impl Prompter {
         text_view.setTextContainerInset(NSSize::new(PAD_X, 14.0));
         text_view.setHorizontallyResizable(false);
         text_view.setVerticallyResizable(true);
-        if let Some(container) = text_view.textContainer() {
+        // SAFETY: the newly created text view owns its default text system.
+        if let Some(container) = unsafe { text_view.textContainer() } {
             container.setWidthTracksTextView(true);
         }
         scroll_view.setDocumentView(Some(&text_view));
@@ -377,7 +377,6 @@ impl Prompter {
             status_label,
             place_btn,
             auto_btn,
-            scroll_view,
             text_view,
             rec_dot,
             timer,
@@ -444,10 +443,11 @@ impl Prompter {
         self.render_script(false);
     }
 
-    pub fn toggle_auto_scroll(&mut self) {
+    pub fn toggle_auto_scroll(&mut self) -> bool {
         let next = !self.tracker.auto_scroll;
         self.tracker.set_auto_scroll(next);
         self.update_status();
+        next
     }
 
     /// Feed live elapsed time, mic RMS, and recording status into the prompter.
@@ -578,6 +578,8 @@ impl Prompter {
             attr.addAttribute_value_range(NSParagraphStyleAttributeName, &style, full_range);
         }
 
+        // SAFETY: the retained text view still owns its original text system.
+        let storage = unsafe { self.text_view.textStorage() };
         if !script.is_empty() {
             let active_word = &script.words[active];
             let before_utf16 = utf16_len(&script.text[..active_word.start]);
@@ -595,12 +597,12 @@ impl Prompter {
                 attr.addAttribute_value_range(NSBackgroundColorAttributeName, &active_bg, active_range);
             }
 
-            if let Some(storage) = self.text_view.textStorage() {
+            if let Some(storage) = storage {
                 storage.setAttributedString(&attr);
             }
             // Scroll the active word into view near the eye-line.
             self.text_view.scrollRangeToVisible(active_range);
-        } else if let Some(storage) = self.text_view.textStorage() {
+        } else if let Some(storage) = storage {
             storage.setAttributedString(&attr);
         }
     }

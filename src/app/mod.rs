@@ -743,7 +743,14 @@ impl App {
         let display = if matches!(self.settings.source, SourceKind::Display | SourceKind::Area) { self.settings.display } else { 0 };
         let pause = hk.pause.map(|c| c.label()).unwrap_or_default();
         self.prompter = Some(prompter::Prompter::new(mtm, display, &self.settings.teleprompter, &hk.record_label(), &pause));
-        if self.prompter_mic.is_none() && self.settings.teleprompter.auto_scroll {
+        self.prompter_tick = Instant::now();
+        self.set_prompter_meter(self.settings.teleprompter.auto_scroll);
+    }
+
+    fn set_prompter_meter(&mut self, enabled: bool) {
+        if !enabled {
+            self.prompter_mic = None;
+        } else if self.prompter_mic.is_none() {
             let mic_name = self.settings.mic_id.as_deref();
             match crate::capture::meter::MicMeter::start(mic_name) {
                 Ok(m) => self.prompter_mic = Some(m),
@@ -766,6 +773,50 @@ impl App {
 
     fn handle(&mut self, el: &ActiveEventLoop, c: Cmd) {
         match c {
+            Cmd::TogglePrompter => {
+                if self.recording.is_none() {
+                    return;
+                }
+                if let Some(p) = self.prompter.as_mut().filter(|p| p.is_visible()) {
+                    p.set_visible(false);
+                    self.open_bar();
+                } else {
+                    if let Some(p) = &mut self.prompter {
+                        p.set_visible(true);
+                    } else {
+                        self.open_prompter();
+                    }
+                    if self.prompter.is_some() {
+                        self.close_bar();
+                    }
+                }
+            }
+            Cmd::CyclePrompterPlacement => {
+                if let Some(p) = &mut self.prompter {
+                    let tp = &mut self.settings.teleprompter;
+                    if p.placement() == crate::engine::prompter::Placement::Floating {
+                        tp.custom_origin = Some(p.origin());
+                    }
+                    tp.set_placement(p.placement().next());
+                    p.set_placement(tp.placement_enum(), tp.custom_origin);
+                }
+            }
+            Cmd::PrompterToggleAutoScroll => {
+                if let Some(p) = &mut self.prompter {
+                    let enabled = p.toggle_auto_scroll();
+                    self.set_prompter_meter(enabled);
+                }
+            }
+            Cmd::PrompterStepWord(delta) => {
+                if let Some(p) = &mut self.prompter {
+                    p.step_word(delta);
+                }
+            }
+            Cmd::PrompterReset => {
+                if let Some(p) = &mut self.prompter {
+                    p.reset_script();
+                }
+            }
             Cmd::ToggleRecording => {
                 if self.recording.is_some() {
                     self.stop_recording();
@@ -902,8 +953,9 @@ impl App {
             });
         }
         let rms = self.prompter_mic.as_ref().map_or(0.0, |m| m.take_rms());
-        let dt = self.last_tick.elapsed().as_secs_f64().clamp(0.0, 0.25);
         if let Some(p) = &mut self.prompter {
+            let dt = self.prompter_tick.elapsed().as_secs_f64().min(0.25);
+            self.prompter_tick = Instant::now();
             p.tick(dt, rms, &clock, paused, countdown);
         }
         let prompter_visible = self.prompter.as_ref().is_some_and(|p| p.is_visible());
