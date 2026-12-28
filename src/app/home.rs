@@ -1036,6 +1036,10 @@ pub(super) fn recordings_menu_id() -> egui::Id {
     egui::Id::new("toolbar-recordings")
 }
 
+pub(super) fn record_options_menu_id() -> egui::Id {
+    egui::Id::new("toolbar-record-options")
+}
+
 impl Chrome<'_> {
     pub(super) fn script_panel(&mut self, ui: &mut Ui) {
         let action = script_settings(ui, &mut self.settings.teleprompter);
@@ -1091,6 +1095,8 @@ impl Chrome<'_> {
 
     /// The main button records immediately. Its chevron edits the next capture.
     pub fn record_controls(&mut self, ui: &mut Ui) {
+        const MENU_W: f32 = 280.0;
+        const INSET: i8 = 8;
         let mut a = normalize_source(self.settings);
         let width = self.record_width(ui);
         let s = &mut *self.settings;
@@ -1109,14 +1115,16 @@ impl Chrome<'_> {
         menu.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Recording options"));
 
         let painter = ui.painter();
+        painter.rect_filled(group, 6, p.control);
         for (rect, response) in [(main_rect, &main), (menu_rect, &menu)] {
             if response.hovered() {
                 let fill = if response.is_pointer_button_down_on() { p.pressed } else { p.hover };
                 painter.rect_filled(rect, 6, fill);
             }
-            if response.has_focus() {
-                painter.rect_stroke(rect, 6, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
-            }
+        }
+        painter.rect_stroke(group, 6, Stroke::new(1.0, p.control_border), egui::StrokeKind::Inside);
+        if main.has_focus() || menu.has_focus() {
+            painter.rect_stroke(group, 6, Stroke::new(1.5, p.accent_line), egui::StrokeKind::Inside);
         }
         painter.circle_filled(egui::pos2(main_rect.left() + 10.0, main_rect.center().y), 4.0, RED);
         painter.text(
@@ -1124,27 +1132,53 @@ impl Chrome<'_> {
             egui::Align2::LEFT_CENTER,
             label,
             egui::FontId::proportional(theme::BODY),
-            if main.hovered() { p.text } else { p.secondary },
+            p.text,
         );
-        widgets::Icon::AngleDown.paint(ui, menu_rect.center(), 12.0, p.secondary);
+        widgets::Icon::AngleDown.paint(ui, menu_rect.center(), 12.0, if menu.hovered() { p.text } else { p.secondary });
 
-        egui::Popup::menu(&menu).show(|ui| {
-            ui.label(RichText::new("Next recording").font(theme::semibold(theme::BODY)));
-            for (k, label) in source_options() {
-                if widgets::menu_item(ui, label, s.source == k).clicked() {
-                    s.source = k;
+        let frame = egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(INSET, theme::GROUP_GAP as i8));
+        egui::Popup::menu(&menu)
+            .id(record_options_menu_id())
+            // The area bounds include the popup frame's 1 pt stroke per side.
+            .width(MENU_W - 2.0)
+            .style(egui::style::StyleModifier::default())
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .frame(frame)
+            .gap(theme::ROW_GAP)
+            .show(|ui| {
+                ui.set_width(MENU_W - 2.0 * f32::from(INSET) - 2.0);
+                ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
+                let heading = |ui: &mut Ui, title: &str| {
+                    ui.label(RichText::new(title).font(theme::semibold(theme::CAPTION)).line_height(Some(theme::CAPTION_LINE_H)).color(p.secondary));
+                    widgets::gap(ui, theme::ROW_GAP);
+                };
+                ui.label(RichText::new("Recording options").font(theme::semibold(theme::BODY)).color(p.text));
+                widgets::gap(ui, theme::GROUP_GAP);
+                heading(ui, "Source");
+                for (kind, label) in source_options() {
+                    if widgets::menu_radio(ui, label, &mut s.source, kind).changed() {
+                        a = Action::SaveSettings;
+                    }
                 }
-            }
-            ui.separator();
-            widgets::menu_checkbox(ui, "System audio", &mut s.system_audio);
-            widgets::menu_checkbox(ui, "Microphone", &mut s.mic);
-            widgets::menu_checkbox(ui, "Camera", &mut s.camera);
-            ui.separator();
-            if ui.button("More options…").on_hover_text("Close this recording and show every recording option").clicked() {
-                a = Action::Back;
-            }
-        });
-        menu.on_hover_text("Recording options");
+                widgets::panel_divider(ui);
+                heading(ui, "Capture");
+                if widgets::menu_checkbox(ui, "System audio", &mut s.system_audio).changed() {
+                    a = Action::SaveSettings;
+                }
+                if widgets::menu_checkbox(ui, "Microphone", &mut s.mic).changed() {
+                    a = Action::SaveSettings;
+                }
+                if widgets::menu_checkbox(ui, "Camera", &mut s.camera).changed() {
+                    a = Action::SaveSettings;
+                }
+                widgets::panel_divider(ui);
+                let setup = ui.add_sized([ui.available_width(), theme::CONTROL_H], egui::Button::new("Recording setup…"));
+                if setup.on_hover_text("Open all recording and teleprompter settings").clicked() {
+                    a = Action::Back;
+                    ui.close();
+                }
+            });
+        menu.on_hover_text("Choose the source and capture options");
         if main.on_hover_text(format!("{}  ({})", source_summary(s, self.devices), s.hotkeys.record_label())).clicked() {
             a = Action::Record;
         }
@@ -1582,6 +1616,32 @@ mod tests {
 
     #[test]
     fn record_split_control_records_and_opens_its_menu() {
+        fn render(ctx: &egui::Context, chrome: &mut Chrome, events: Vec<egui::Event>) -> (egui::FullOutput, Action) {
+            let output = crate::app::test_frame(ctx, egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 600.0))),
+                events,
+                ..Default::default()
+            }, |ui| chrome.record_controls(ui));
+            (output, std::mem::replace(&mut chrome.action, Action::None))
+        }
+        fn click(ctx: &egui::Context, chrome: &mut Chrome, pos: egui::Pos2) -> Action {
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            };
+            render(ctx, chrome, vec![egui::Event::PointerMoved(pos), button(true)]);
+            render(ctx, chrome, vec![button(false)]).1
+        }
+        fn click_label(ctx: &egui::Context, chrome: &mut Chrome, label: &str) -> Action {
+            let (output, _) = render(ctx, chrome, vec![]);
+            let pos = text_shapes(&output).iter().find(|(text, ..)| text == label)
+                .map(|(_, pos, size, ..)| *pos + *size / 2.0)
+                .unwrap_or_else(|| panic!("missing {label}"));
+            click(ctx, chrome, pos)
+        }
+
         let ctx = egui::Context::default();
         theme::apply(&ctx);
         let mut settings = Settings::default();
@@ -1592,35 +1652,24 @@ mod tests {
         let _ = crate::app::test_frame(&ctx, egui::RawInput::default(), |ui| {
             main_w = chrome.record_width(ui) - theme::DETAIL_GAP - theme::CONTROL_H;
         });
-        let mut render = |events| {
-            let output = crate::app::test_frame(&ctx,
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 40.0))),
-                    events,
-                    ..Default::default()
-                },
-                |ui| chrome.record_controls(ui),
-            );
-            (output, std::mem::replace(&mut chrome.action, Action::None))
-        };
-        render(vec![]);
-        {
-            let mut click = |x| {
-                let pos = egui::pos2(x, 15.0);
-                let button = |pressed| egui::Event::PointerButton {
-                    pos,
-                    pressed,
-                    button: egui::PointerButton::Primary,
-                    modifiers: egui::Modifiers::NONE,
-                };
-                render(vec![egui::Event::PointerMoved(pos), button(true)]);
-                render(vec![button(false)])
-            };
-            assert!(matches!(click(main_w / 2.0).1, Action::Record));
-            click(main_w + theme::DETAIL_GAP + 15.0);
+        render(&ctx, &mut chrome, vec![]);
+        assert!(matches!(click(&ctx, &mut chrome, egui::pos2(main_w / 2.0, 15.0)), Action::Record));
+        click(&ctx, &mut chrome, egui::pos2(main_w + theme::DETAIL_GAP + 15.0, 15.0));
+
+        let (output, _) = render(&ctx, &mut chrome, vec![]);
+        let labels: Vec<_> = text_shapes(&output).into_iter().map(|(text, ..)| text).collect();
+        for expected in ["Recording options", "Source", "Capture", "Recording setup…"] {
+            assert!(labels.iter().any(|label| label == expected), "missing {expected}: {labels:?}");
         }
-        let (output, _) = render(vec![]);
-        assert!(text_shapes(&output).iter().any(|(text, _, _, _, _)| text == "Next recording"));
+        let menu_rect = ctx.memory(|memory| memory.area_rect(record_options_menu_id())).expect("record menu area");
+        assert!((menu_rect.width() - 280.0).abs() < 0.01, "menu width changed: {menu_rect:?}");
+
+        assert!(matches!(click_label(&ctx, &mut chrome, "Window"), Action::SaveSettings));
+        assert_eq!(chrome.settings.source, SourceKind::Window);
+        let mic = chrome.settings.mic;
+        assert!(matches!(click_label(&ctx, &mut chrome, "Microphone"), Action::SaveSettings));
+        assert_ne!(chrome.settings.mic, mic);
+        assert!(matches!(click_label(&ctx, &mut chrome, "Recording setup…"), Action::Back));
     }
 
     #[test]

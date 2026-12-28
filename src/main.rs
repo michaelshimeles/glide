@@ -164,6 +164,9 @@ enum Cmd {
         /// Also draw the recordings menu under its toolbar button.
         #[arg(long)]
         recents: bool,
+        /// Draw the recording source and capture menu.
+        #[arg(long)]
+        record_options: bool,
         /// Start view: show a live preview (display or synthetic).
         #[arg(long, value_parser = ["display", "synthetic"])]
         live: Option<String>,
@@ -327,7 +330,7 @@ fn main() -> Result<()> {
             println!("{}", output.display());
             Ok(())
         }
-        Some(Cmd::Snapshot { project, tab, select, export_sheet, export_state, key_settings, fresh, light, at, window, recents, live, output }) => {
+        Some(Cmd::Snapshot { project, tab, select, export_sheet, export_state, key_settings, fresh, light, at, window, recents, record_options, live, output }) => {
             use glide::app::editor::Tab;
             let tab = tab.map(|t| {
                 match t.to_ascii_lowercase().as_str() {
@@ -349,6 +352,7 @@ fn main() -> Result<()> {
                 size: (1320.0, 840.0),
                 window,
                 recents,
+                record_options,
                 live,
             };
             glide::app::snapshot::render(&shot, &output)?;

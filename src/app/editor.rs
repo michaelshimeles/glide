@@ -866,10 +866,10 @@ impl Editor {
                     let edit_x = (center - edits / 2.0).min(bar.right() - trailing - theme::SECTION_GAP - edits);
                     chrome.navigation(ui, &self.project.name, Some(&self.package.root), edit_x - theme::SECTION_GAP);
                     ui.add_space((edit_x - ui.cursor().left()).max(0.0));
-                    if widgets::icon_button(ui, widgets::Icon::ArrowULeftUp, !self.undo.is_empty()).on_hover_text("Undo ⌘Z").clicked() {
+                    if widgets::icon_button(ui, widgets::Icon::ArrowRotateLeft, !self.undo.is_empty()).on_hover_text("Undo ⌘Z").clicked() {
                         self.undo();
                     }
-                    if widgets::icon_button(ui, widgets::Icon::ArrowURightUp, !self.redo.is_empty()).on_hover_text("Redo ⇧⌘Z").clicked() {
+                    if widgets::icon_button(ui, widgets::Icon::ArrowRotateRight, !self.redo.is_empty()).on_hover_text("Redo ⇧⌘Z").clicked() {
                         self.redo();
                     }
                     widgets::gap_x(ui, theme::GROUP_GAP);

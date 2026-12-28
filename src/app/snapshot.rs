@@ -31,6 +31,8 @@ pub struct Shot<'a> {
     pub window: bool,
     /// Draw the recordings menu under its toolbar button.
     pub recents: bool,
+    /// Draw the recording source and capture menu.
+    pub record_options: bool,
     /// Start view: show a live preview, of the main display ("display") or
     /// of Glide's synthetic demo screen ("synthetic").
     pub live: Option<String>,
@@ -178,6 +180,9 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
         let mut out = ctx.run_ui(input, |ui| {
             if shot.recents {
                 egui::Popup::open_id(ui.ctx(), home::recordings_menu_id());
+            }
+            if shot.record_options {
+                egui::Popup::open_id(ui.ctx(), home::record_options_menu_id());
             }
             match &mut editor {
                 Some(ed) => {

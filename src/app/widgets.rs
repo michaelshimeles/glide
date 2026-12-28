@@ -95,6 +95,7 @@ enum TextButtonKind {
     Flat,
     Quiet,
     Menu,
+    MenuControl,
     IconText,
     Toggle,
 }
@@ -117,13 +118,16 @@ fn text_button(
         vec2(width, height),
         if enabled { Sense::click() } else { Sense::hover() },
     );
-    response.widget_info(|| match kind {
-        TextButtonKind::Toggle => egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, selected, label),
-        TextButtonKind::IconText | TextButtonKind::Quiet => egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label),
-        _ => egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, selected, label),
-    });
+    if kind != TextButtonKind::MenuControl {
+        response.widget_info(|| match kind {
+            TextButtonKind::Toggle => egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, selected, label),
+            TextButtonKind::IconText | TextButtonKind::Quiet => egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label),
+            TextButtonKind::MenuControl => unreachable!(),
+            _ => egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, selected, label),
+        });
+    }
     let p = pal(ui);
-    let menu = kind == TextButtonKind::Menu;
+    let menu = matches!(kind, TextButtonKind::Menu | TextButtonKind::MenuControl);
     let leading_icon = matches!(kind, TextButtonKind::IconText | TextButtonKind::Toggle);
     let fill = if !enabled {
         Color32::TRANSPARENT
@@ -158,7 +162,7 @@ fn text_button(
     let font = egui::FontId::proportional(theme::BODY);
     let icon_room = if leading_icon {
         0.0
-    } else if icon.is_some() || (menu && selected) {
+    } else if icon.is_some() || (menu && selected) || kind == TextButtonKind::MenuControl {
         20.0
     } else {
         0.0
@@ -250,14 +254,50 @@ pub fn selectable_value<T: PartialEq>(ui: &mut Ui, current: &mut T, value: T, la
     response
 }
 
-/// Menu checkbox with the same stable row geometry and a Chunk checkmark.
+fn menu_control_row(ui: &mut Ui, label: &str) -> Response {
+    let available = ui.available_width();
+    let width = if available.is_finite() { available.max(140.0) } else { 140.0 };
+    text_button(ui, label, None, false, true, width, theme::PROPERTY_H, TextButtonKind::MenuControl)
+}
+
+/// Mutually exclusive menu choice with a radio affordance, not a checkmark.
+pub fn menu_radio<T: PartialEq + Copy>(ui: &mut Ui, label: &str, current: &mut T, value: T) -> Response {
+    let selected = *current == value;
+    let mut response = menu_control_row(ui, label);
+    let p = pal(ui);
+    let center = response.rect.right_center() - vec2(16.0, 0.0);
+    let color = if selected { p.accent_line } else { p.tertiary };
+    ui.painter().circle_stroke(center, 6.0, Stroke::new(1.5, color));
+    if selected {
+        ui.painter().circle_filled(center, 3.0, color);
+    }
+    if response.clicked() && !selected {
+        *current = value;
+        response.mark_changed();
+    }
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, ui.is_enabled(), *current == value, label));
+    response
+}
+
+/// Independent menu setting with a stable checkbox in the same trailing column.
 pub fn menu_checkbox(ui: &mut Ui, label: &str, on: &mut bool) -> Response {
-    let mut response = menu_item(ui, label, *on);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *on, label));
+    let mut response = menu_control_row(ui, label);
+    let p = pal(ui);
+    let center = response.rect.right_center() - vec2(16.0, 0.0);
+    let rect = egui::Rect::from_center_size(center, vec2(16.0, 16.0));
+    if *on {
+        ui.painter().rect_filled(rect, 4, theme::accent());
+    }
+    let color = if *on { p.accent_line } else { p.tertiary };
+    ui.painter().rect_stroke(rect, 4, Stroke::new(1.5, color), egui::StrokeKind::Inside);
+    if *on {
+        Icon::Checkmark.paint(ui, center, 12.0, theme::ON_YELLOW);
+    }
     if response.clicked() {
         *on = !*on;
         response.mark_changed();
     }
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *on, label));
     response
 }
 
@@ -949,8 +989,8 @@ fn icon_button_tone(ui: &mut Ui, icon: Icon, enabled: bool, size: egui::Vec2, qu
     let name = match icon {
         Icon::AngleLeft => "Back to recording setup",
         Icon::Cog => "Settings",
-        Icon::ArrowULeftUp => "Undo",
-        Icon::ArrowURightUp => "Redo",
+        Icon::ArrowRotateLeft | Icon::ArrowULeftUp => "Undo",
+        Icon::ArrowRotateRight | Icon::ArrowURightUp => "Redo",
         _ => icon.slug(),
     };
     symbol_button(ui, name, enabled, size, quiet, |ui, center, color| icon.paint(ui, center, 16.0, color))
