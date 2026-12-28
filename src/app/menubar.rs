@@ -37,6 +37,10 @@ define_class!(
         fn toggle_pause(&self, _s: Option<&AnyObject>) {
             super::push(Cmd::TogglePause);
         }
+        #[unsafe(method(togglePrompter:))]
+        fn toggle_prompter(&self, _s: Option<&AnyObject>) {
+            super::push(Cmd::TogglePrompter);
+        }
         #[unsafe(method(showWindow:))]
         fn show_window(&self, _s: Option<&AnyObject>) {
             super::push(Cmd::ShowWindow);
@@ -66,10 +70,11 @@ pub struct MenuBar {
     status: Retained<NSStatusItem>,
     record: Retained<NSMenuItem>,
     pause: Retained<NSMenuItem>,
+    prompter: Retained<NSMenuItem>,
     sources: [Retained<NSMenuItem>; 3],
     hotkey: Retained<NSMenuItem>,
     _target: Retained<Target>,
-    last: Option<(bool, bool, bool, String)>,
+    last: Option<(bool, bool, bool, bool, String)>,
 }
 
 /// What the menu bar shows.
@@ -77,6 +82,7 @@ pub struct View<'a> {
     pub recording: bool,
     pub paused: bool,
     pub finishing: bool,
+    pub prompter_visible: bool,
     pub clock: &'a str,
 }
 
@@ -108,6 +114,8 @@ impl MenuBar {
         }
         let pause = item("Pause", Some(sel!(togglePause:)), "");
         menu.addItem(&pause);
+        let prompter = item("Show Teleprompter", Some(sel!(togglePrompter:)), "");
+        menu.addItem(&prompter);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         menu.addItem(&item("Show Glide", Some(sel!(showWindow:)), ""));
         menu.addItem(&item("Open Projects Folder", Some(sel!(openFolder:)), ""));
@@ -118,8 +126,8 @@ impl MenuBar {
         menu.addItem(&hotkey);
         menu.addItem(&item("Quit Glide", Some(sel!(quit:)), "q"));
         status.setMenu(Some(&menu));
-        let mut mb = MenuBar { status, record, pause, sources, hotkey, _target: target, last: None };
-        mb.update(&View { recording: false, paused: false, finishing: false, clock: "" });
+        let mut mb = MenuBar { status, record, pause, prompter, sources, hotkey, _target: target, last: None };
+        mb.update(&View { recording: false, paused: false, finishing: false, prompter_visible: false, clock: "" });
         mb
     }
 
@@ -138,7 +146,7 @@ impl MenuBar {
     }
 
     pub fn update(&mut self, v: &View) {
-        let key = (v.recording, v.paused, v.finishing, v.clock.to_string());
+        let key = (v.recording, v.paused, v.finishing, v.prompter_visible, v.clock.to_string());
         if self.last.as_ref() == Some(&key) {
             return;
         }
@@ -153,6 +161,8 @@ impl MenuBar {
         self.record.setEnabled(!v.finishing);
         self.pause.setTitle(&ns(if v.paused { "Resume" } else { "Pause" }));
         self.pause.setEnabled(v.recording);
+        self.prompter.setTitle(&ns(if v.prompter_visible { "Hide Teleprompter" } else { "Show Teleprompter" }));
+        self.prompter.setEnabled(v.recording);
         for s in &self.sources {
             s.setHidden(v.recording || v.finishing);
         }

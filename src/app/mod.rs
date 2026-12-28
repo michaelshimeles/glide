@@ -12,6 +12,7 @@ pub mod macos;
 pub mod menubar;
 pub mod player;
 pub mod preview;
+pub mod prompter;
 pub mod snapshot;
 mod key_settings;
 pub mod speech;
@@ -48,6 +49,11 @@ pub enum Cmd {
     TogglePause,
     Restart,
     Cancel,
+    TogglePrompter,
+    CyclePrompterPlacement,
+    PrompterToggleAutoScroll,
+    PrompterStepWord(isize),
+    PrompterReset,
     ShowWindow,
     OpenFolder,
     /// Close the open recording and show recording setup.
@@ -303,6 +309,12 @@ struct App {
     bar: Option<recbar::RecordBar>,
     /// Where the user last left the bar (screen points, bottom-left).
     bar_origin: Option<objc2_core_foundation::CGPoint>,
+    /// Floating teleprompter overlay (while recording).
+    prompter: Option<prompter::Prompter>,
+    /// Live microphone meter feeding voice-activity detection to the prompter.
+    prompter_mic: Option<crate::capture::meter::MicMeter>,
+    /// Last timestamp fed into the teleprompter tracker.
+    prompter_tick: Instant,
     /// Picker overlays, one per display.
     overlays: Vec<Win>,
     area: AreaPick,
@@ -369,6 +381,9 @@ impl App {
             main: None,
             bar: None,
             bar_origin: None,
+            prompter: None,
+            prompter_mic: None,
+            prompter_tick: Instant::now(),
             overlays: vec![],
             area: AreaPick::default(),
             view: View::Start,
@@ -628,13 +643,16 @@ impl App {
         if let Some(w) = &self.main {
             w.window.set_visible(false);
         }
-        if self.bar.is_none()
-            && let Some(mtm) = objc2::MainThreadMarker::new()
-        {
-            let hk = &self.settings.hotkeys;
-            let display = if matches!(self.settings.source, SourceKind::Display | SourceKind::Area) { self.settings.display } else { 0 };
-            let pause = hk.pause.map(|c| c.label()).unwrap_or_default();
-            self.bar = Some(recbar::RecordBar::new(mtm, display, self.bar_origin, &hk.record_label(), &pause));
+        if self.settings.teleprompter.enabled && !self.scripted() {
+            if self.prompter.is_none() {
+                self.open_prompter();
+            } else if let Some(p) = &mut self.prompter {
+                p.reset_script();
+                p.set_visible(true);
+            }
+            self.close_bar();
+        } else if self.bar.is_none() {
+            self.open_bar();
         }
         if countdown.is_none() {
             self.begin_capture();
@@ -654,6 +672,7 @@ impl App {
                 self.recording = None;
                 self.error = Some(format!("Couldn't start recording: {e:#}"));
                 self.close_bar();
+                self.close_prompter();
                 self.permission_note = permission_note();
                 push(Cmd::ShowWindow);
             }
@@ -663,6 +682,7 @@ impl App {
     fn stop_recording(&mut self) {
         let Some(rec) = self.recording.take() else { return };
         self.close_bar();
+        self.close_prompter();
         let Some(r) = rec.rec else {
             push(Cmd::ShowWindow);
             return;
@@ -691,10 +711,22 @@ impl App {
                 std::thread::spawn(move || objc2::rc::autoreleasepool(|_| r.cancel()));
             }
         }
-        // Restarting keeps the recording bar up for the new take.
+        // Restarting keeps the recording bar / prompter up for the new take.
         if !restarting {
             self.close_bar();
+            self.close_prompter();
             push(Cmd::ShowWindow);
+        }
+    }
+
+    fn open_bar(&mut self) {
+        if self.bar.is_none()
+            && let Some(mtm) = objc2::MainThreadMarker::new()
+        {
+            let hk = &self.settings.hotkeys;
+            let display = if matches!(self.settings.source, SourceKind::Display | SourceKind::Area) { self.settings.display } else { 0 };
+            let pause = hk.pause.map(|c| c.label()).unwrap_or_default();
+            self.bar = Some(recbar::RecordBar::new(mtm, display, self.bar_origin, &hk.record_label(), &pause));
         }
     }
 
@@ -703,6 +735,33 @@ impl App {
         if let Some(b) = self.bar.take() {
             self.bar_origin = Some(b.origin());
         }
+    }
+
+    fn open_prompter(&mut self) {
+        let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+        let hk = &self.settings.hotkeys;
+        let display = if matches!(self.settings.source, SourceKind::Display | SourceKind::Area) { self.settings.display } else { 0 };
+        let pause = hk.pause.map(|c| c.label()).unwrap_or_default();
+        self.prompter = Some(prompter::Prompter::new(mtm, display, &self.settings.teleprompter, &hk.record_label(), &pause));
+        if self.prompter_mic.is_none() && self.settings.teleprompter.auto_scroll {
+            let mic_name = self.settings.mic_id.as_deref();
+            match crate::capture::meter::MicMeter::start(mic_name) {
+                Ok(m) => self.prompter_mic = Some(m),
+                Err(e) => eprintln!("glide: teleprompter mic: {e:#}"),
+            }
+        }
+    }
+
+    fn close_prompter(&mut self) {
+        if let Some(p) = self.prompter.take() {
+            if p.placement() == crate::engine::prompter::Placement::Floating {
+                self.settings.teleprompter.custom_origin = Some(p.origin());
+                if !self.scripted() {
+                    self.settings.save();
+                }
+            }
+        }
+        self.prompter_mic = None;
     }
 
     fn handle(&mut self, el: &ActiveEventLoop, c: Cmd) {
@@ -831,15 +890,25 @@ impl App {
             Some(Recording { countdown_until: Some(t), .. }) => format!("{}", t.saturating_duration_since(Instant::now()).as_secs() + 1),
             _ => String::new(),
         };
+        let countdown = match &self.recording {
+            Some(Recording { rec: None, countdown_until: Some(t) }) => Some(t.saturating_duration_since(Instant::now()).as_secs() + 1),
+            _ => None,
+        };
         let paused = matches!(&self.recording, Some(Recording { rec: Some(r), .. }) if r.is_paused());
         if let Some(b) = &mut self.bar {
-            b.update(match &self.recording {
-                Some(Recording { rec: None, countdown_until: Some(t) }) => recbar::State::Countdown(t.saturating_duration_since(Instant::now()).as_secs() + 1),
-                _ => recbar::State::Recording { clock: clock.clone(), paused },
+            b.update(match countdown {
+                Some(n) => recbar::State::Countdown(n),
+                None => recbar::State::Recording { clock: clock.clone(), paused },
             });
         }
+        let rms = self.prompter_mic.as_ref().map_or(0.0, |m| m.take_rms());
+        let dt = self.last_tick.elapsed().as_secs_f64().clamp(0.0, 0.25);
+        if let Some(p) = &mut self.prompter {
+            p.tick(dt, rms, &clock, paused, countdown);
+        }
+        let prompter_visible = self.prompter.as_ref().is_some_and(|p| p.is_visible());
         if let Some(m) = &mut self.menubar {
-            m.update(&menubar::View { recording: self.recording.is_some(), paused, finishing: self.finishing, clock: &clock });
+            m.update(&menubar::View { recording: self.recording.is_some(), paused, finishing: self.finishing, prompter_visible, clock: &clock });
         }
     }
 
@@ -2029,7 +2098,9 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
-        if self.last_tick.elapsed() >= Duration::from_millis(100) {
+        let prompter_active = self.prompter.as_ref().is_some_and(|p| p.is_visible());
+        let tick_ms = if prompter_active { 50 } else { 100 };
+        if self.last_tick.elapsed() >= Duration::from_millis(tick_ms) {
             self.last_tick = Instant::now();
             self.tick(el);
         }
@@ -2039,7 +2110,7 @@ impl ApplicationHandler for App {
         };
         let live = self.recording.is_some() || self.finishing;
         let now = Instant::now();
-        let mut next = now + Duration::from_millis(if live { 200 } else { 500 });
+        let mut next = now + Duration::from_millis(if prompter_active { 50 } else if live { 200 } else { 500 });
         // Nothing to show while the window is hidden or covered.
         let shown = self.main.as_ref().is_some_and(|w| w.window.is_visible() != Some(false)) && !self.main_occluded;
         if animating && shown && let Some(w) = &self.main {

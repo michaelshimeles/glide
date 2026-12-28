@@ -56,6 +56,53 @@ pub struct Settings {
     pub ios_device: Option<String>,
     /// Window sizes (points) saved from the Resize menu.
     pub window_sizes: Vec<(u32, u32)>,
+    /// Pre-recording script and teleprompter overlay preferences.
+    pub teleprompter: TeleprompterSettings,
+}
+
+/// Teleprompter preferences, persisted with the rest of `settings.json`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TeleprompterSettings {
+    pub enabled: bool,
+    pub script: String,
+    /// Placement preset name: notch, top-left, top-right, bottom-left, bottom-right, floating.
+    pub placement: String,
+    /// Automatically scroll when speaking and pause when silent.
+    pub auto_scroll: bool,
+    /// Target reading speed (words per minute) when voice-scrolling.
+    pub wpm: f32,
+    /// Script text size in points.
+    pub font_size: f32,
+    /// Background opacity (0.20..=0.95) for seeing behind the prompter.
+    pub opacity: f32,
+    /// Remembered bottom-left origin in screen points for Floating placement.
+    pub custom_origin: Option<[f64; 2]>,
+}
+
+impl Default for TeleprompterSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            script: String::new(),
+            placement: crate::engine::prompter::Placement::Notch.as_str().to_string(),
+            auto_scroll: true,
+            wpm: 150.0,
+            font_size: 20.0,
+            opacity: 0.72,
+            custom_origin: None,
+        }
+    }
+}
+
+impl TeleprompterSettings {
+    pub fn placement_enum(&self) -> crate::engine::prompter::Placement {
+        crate::engine::prompter::Placement::parse(&self.placement)
+    }
+
+    pub fn set_placement(&mut self, p: crate::engine::prompter::Placement) {
+        self.placement = p.as_str().to_string();
+    }
 }
 
 /// Global shortcuts (None = unbound).
@@ -108,6 +155,7 @@ impl Default for Settings {
             hotkeys: Hotkeys::default(),
             ios_device: None,
             window_sizes: vec![],
+            teleprompter: TeleprompterSettings::default(),
         }
     }
 }
@@ -668,6 +716,81 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
         gap(ui, theme::GROUP_GAP);
     }
     toggle_row(ui, "System audio", &mut s.system_audio);
+
+    heading(ui, "Teleprompter");
+    toggle_row(ui, "Show while recording", &mut s.teleprompter.enabled);
+    if s.teleprompter.enabled {
+        gap(ui, theme::ROW_GAP);
+        let tp = &mut s.teleprompter;
+        let script_edit = egui::TextEdit::multiline(&mut tp.script)
+            .desired_rows(5)
+            .desired_width(f32::INFINITY)
+            .hint_text("Paste or type your script here…")
+            .font(theme::regular(theme::BODY));
+        egui::ScrollArea::vertical()
+            .id_salt("teleprompter-script-scroll")
+            .max_height(140.0)
+            .show(ui, |ui| {
+                ui.add(script_edit);
+            });
+        let parsed = crate::engine::prompter::Script::parse(&tp.script);
+        let est = crate::engine::prompter::format_duration(parsed.estimated_duration_secs(tp.wpm as f64));
+        ui.horizontal(|ui| {
+            caption(ui, &format!("{} words · ~{}", parsed.len(), est));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if !tp.script.is_empty() && ui.small_button("Clear").clicked() {
+                    tp.script.clear();
+                    action = Action::SaveSettings;
+                }
+            });
+        });
+        gap(ui, theme::ROW_GAP);
+        let mut place = tp.placement_enum();
+        let places: [(crate::engine::prompter::Placement, &str); 6] = [
+            (crate::engine::prompter::Placement::Notch, "Notch"),
+            (crate::engine::prompter::Placement::TopLeft, "Top left"),
+            (crate::engine::prompter::Placement::TopRight, "Top right"),
+            (crate::engine::prompter::Placement::BottomLeft, "Bottom left"),
+            (crate::engine::prompter::Placement::BottomRight, "Bottom right"),
+            (crate::engine::prompter::Placement::Floating, "Floating"),
+        ];
+        widgets::control_row(ui, "Placement", theme::CONTROL_H, |ui| {
+            let sel = place.label();
+            egui::ComboBox::from_id_salt("prompter-placement")
+                .width(OPTION_W)
+                .selected_text(sel)
+                .show_ui(ui, |ui| {
+                    for (val, name) in places {
+                        if ui.selectable_value(&mut place, val, name).changed() {
+                            tp.set_placement(place);
+                            action = Action::SaveSettings;
+                        }
+                    }
+                });
+        });
+        gap(ui, theme::ROW_GAP);
+        toggle_row(ui, "Scroll when speaking", &mut tp.auto_scroll);
+        widgets::disclosure("Prompter appearance").show(ui, |ui| {
+            widgets::control_row(ui, "Pace", theme::CONTROL_H, |ui| {
+                if ui.add_sized([OPTION_W, theme::CONTROL_H], egui::Slider::new(&mut tp.wpm, 80.0..=260.0).suffix(" WPM").step_by(5.0)).changed() {
+                    action = Action::SaveSettings;
+                }
+            });
+            widgets::control_row(ui, "Text size", theme::CONTROL_H, |ui| {
+                if ui.add_sized([OPTION_W, theme::CONTROL_H], egui::Slider::new(&mut tp.font_size, 14.0..=34.0).suffix(" pt").step_by(1.0)).changed() {
+                    action = Action::SaveSettings;
+                }
+            });
+            widgets::control_row(ui, "Opacity", theme::CONTROL_H, |ui| {
+                let mut pct = (tp.opacity * 100.0).round();
+                if ui.add_sized([OPTION_W, theme::CONTROL_H], egui::Slider::new(&mut pct, 25.0..=95.0).suffix("%").step_by(5.0)).changed() {
+                    tp.opacity = (pct / 100.0).clamp(0.25, 0.95);
+                    action = Action::SaveSettings;
+                }
+            });
+        });
+        caption(ui, "Hidden from screen recordings. Drag to reposition or hide anytime while recording.");
+    }
 
     heading(ui, "Recording");
     toggle_row(ui, "Record keystrokes", &mut s.keys);
