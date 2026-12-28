@@ -236,6 +236,29 @@ mod tests {
     }
 
     #[test]
+    fn gradient_presets_have_identical_rounded_geometry() {
+        let dir = std::env::temp_dir().join(format!("glide-swatches-{}", std::process::id()));
+        let path = dir.join("Swatches.glide");
+        crate::synth::write_package(&path, 1.0, 1280, 800).unwrap();
+        let mut ed = Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap();
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let output = render_background(&ctx, &mut ed, vec![]);
+        let swatches: Vec<_> = output.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::Shape::Mesh(mesh) if mesh.texture_id == egui::TextureId::default() && mesh.vertices.len() > 10 => {
+                let rect = egui::Rect::from_points(&mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>());
+                let sharp = mesh.vertices.iter().any(|v| [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()].contains(&v.pos));
+                Some((rect, !sharp))
+            }
+            _ => None,
+        }).collect();
+        assert_eq!(swatches.len(), GRADIENTS.len());
+        assert!(swatches.iter().all(|(rect, rounded)| rect.size() == vec2(32.0, 28.0) && *rounded), "{swatches:?}");
+        drop(ed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn legacy_wallpaper_has_no_thumbnails_and_changes_only_on_explicit_choice() {
         let dir = std::env::temp_dir().join(format!("glide-wallpaper-option-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -296,12 +319,31 @@ fn choose_image(ed: &mut Editor) -> Option<String> {
     }
 }
 
-fn swatch(ui: &mut Ui, size: egui::Vec2, selected: bool, paint: impl FnOnce(&egui::Painter, egui::Rect)) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+const SWATCH_SIZE: egui::Vec2 = vec2(34.0, 30.0);
+const SWATCH_RADIUS: u8 = 6;
+
+fn swatch(ui: &mut Ui, selected: bool, name: &str, paint: impl FnOnce(&egui::Painter, egui::Rect)) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(SWATCH_SIZE, Sense::click());
     paint(ui.painter(), rect);
-    let stroke = if selected { Stroke::new(2.5, pal(ui).accent_line) } else { Stroke::new(1.0, pal(ui).control_border) };
-    ui.painter().rect_stroke(rect, CornerRadius::same(6), stroke, egui::StrokeKind::Outside);
+    let stroke = if selected { Stroke::new(2.0, pal(ui).accent_line) } else { Stroke::new(1.0, pal(ui).control_border) };
+    ui.painter().rect_stroke(rect.shrink(1.0), CornerRadius::same(SWATCH_RADIUS), stroke, egui::StrokeKind::Inside);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
     resp.clicked()
+}
+
+fn gradient_swatch(painter: &egui::Painter, rect: egui::Rect, a: Color32, b: Color32) {
+    let outline = widgets::bubble_outline(rect.shrink(1.0), SWATCH_RADIUS.into(), 0.0);
+    let mut mesh = egui::Mesh::default();
+    for point in outline {
+        let t = ((point.x - rect.left()) / rect.width() + (point.y - rect.top()) / rect.height()) / 2.0;
+        mesh.colored_vertex(point, widgets::lerp_color(a, b, t));
+    }
+    let center = mesh.vertices.len() as u32;
+    mesh.colored_vertex(rect.center(), widgets::lerp_color(a, b, 0.5));
+    for i in 0..center {
+        mesh.add_triangle(center, i, (i + 1) % center);
+    }
+    painter.add(mesh);
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -349,19 +391,10 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
             Background::Gradient { angle, stops } => {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(theme::ROW_GAP, theme::ROW_GAP);
-                    for (_, a, b, ang) in GRADIENTS {
+                    for (name, a, b, ang) in GRADIENTS {
                         let (ca, cb) = (Color32::from_rgb(a[0], a[1], a[2]), Color32::from_rgb(b[0], b[1], b[2]));
                         let sel = stops.first().map(|s| s.0) == Some(Color::rgb(a[0], a[1], a[2]));
-                        if swatch(ui, vec2(34.0, 34.0), sel, |p, r| {
-                            let mut mesh = egui::Mesh::default();
-                            mesh.colored_vertex(r.left_top(), ca);
-                            mesh.colored_vertex(r.right_top(), widgets::lerp_color(ca, cb, 0.5));
-                            mesh.colored_vertex(r.right_bottom(), cb);
-                            mesh.colored_vertex(r.left_bottom(), widgets::lerp_color(ca, cb, 0.5));
-                            mesh.add_triangle(0, 1, 2);
-                            mesh.add_triangle(0, 2, 3);
-                            p.add(mesh);
-                        }) {
+                        if swatch(ui, sel, name, |p, r| gradient_swatch(p, r, ca, cb)) {
                             *angle = ang;
                             *stops = vec![(Color::rgb(a[0], a[1], a[2]), 0.0), (Color::rgb(b[0], b[1], b[2]), 1.0)];
                         }

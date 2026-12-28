@@ -677,6 +677,35 @@ mod tests {
     }
 
     #[test]
+    fn color_wells_are_uniform_and_open_the_full_picker() {
+        fn frame(ctx: &egui::Context, color: &mut crate::project::model::Color, events: Vec<egui::Event>) -> egui::FullOutput {
+            crate::app::test_frame(ctx, egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 400.0))),
+                events,
+                ..Default::default()
+            }, |ui| { color_edit(ui, color); })
+        }
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut color = crate::project::model::Color::rgb(255, 120, 80);
+        let before = frame(&ctx, &mut color, vec![]);
+        let wells: Vec<_> = before.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect) if rect.rect.size() == vec2(32.0, 28.0) => Some(rect),
+            _ => None,
+        }).collect();
+        assert!(wells.len() >= 2, "missing color well fill or border");
+        assert!(wells.iter().all(|rect| rect.corner_radius == CornerRadius::same(6)));
+        let button = |pressed| egui::Event::PointerButton {
+            pos: egui::pos2(17.0, 15.0), pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+        };
+        frame(&ctx, &mut color, vec![egui::Event::PointerMoved(egui::pos2(17.0, 15.0)), button(true)]);
+        frame(&ctx, &mut color, vec![button(false)]);
+        let open = frame(&ctx, &mut color, vec![]);
+        assert!(open.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Text(text) if text.galley.text().starts_with("R "))), "color picker did not open");
+    }
+
+    #[test]
     fn panel_text_contrast() {
         fn luminance(c: Color32) -> f32 {
             let [r, g, b, _] = egui::Rgba::from(c).to_array();
@@ -845,7 +874,27 @@ pub fn primary_sized(ui: &mut Ui, text: &str, size: egui::Vec2) -> Response {
 /// sRGB colour picker on a project colour.
 pub fn color_edit(ui: &mut Ui, c: &mut crate::project::model::Color) -> bool {
     let mut col = Color32::from_rgba_unmultiplied(c.0[0], c.0[1], c.0[2], c.0[3]);
-    let changed = egui::color_picker::color_edit_button_srgba(ui, &mut col, egui::color_picker::Alpha::Opaque).changed();
+    let mut hsva = egui::ecolor::Hsva::from_srgba_unmultiplied(col.to_srgba_unmultiplied());
+    let popup_id = ui.auto_id_with("color-picker");
+    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+    let mut response = symbol_button(ui, "Edit color", true, vec2(34.0, 30.0), false, |ui, center, _color| {
+        let rect = egui::Rect::from_center_size(center, vec2(34.0, 30.0)).shrink(1.0);
+        ui.painter().rect_filled(rect, 6, col);
+        let p = pal(ui);
+        let stroke = if open { Stroke::new(2.0, p.accent_line) } else { Stroke::new(1.0, p.control_border) };
+        ui.painter().rect_stroke(rect, 6, stroke, egui::StrokeKind::Inside);
+    }).on_hover_text("Click to edit color");
+    egui::Popup::menu(&response)
+        .id(popup_id)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.spacing_mut().slider_width = 275.0;
+            if egui::color_picker::color_picker_hsva_2d(ui, &mut hsva, egui::color_picker::Alpha::Opaque) {
+                response.mark_changed();
+            }
+        });
+    col = Color32::from(hsva);
+    let changed = response.changed();
     if changed {
         let [r, g, b, a] = col.to_srgba_unmultiplied();
         c.0 = [r, g, b, a];
@@ -897,19 +946,22 @@ pub fn icon_button_quiet_sized(ui: &mut Ui, icon: Icon, enabled: bool, size: egu
 }
 
 fn icon_button_tone(ui: &mut Ui, icon: Icon, enabled: bool, size: egui::Vec2, quiet: bool) -> Response {
+    let name = match icon {
+        Icon::AngleLeft => "Back to recording setup",
+        Icon::Cog => "Settings",
+        Icon::ArrowULeftUp => "Undo",
+        Icon::ArrowURightUp => "Redo",
+        _ => icon.slug(),
+    };
+    symbol_button(ui, name, enabled, size, quiet, |ui, center, color| icon.paint(ui, center, 16.0, color))
+}
+
+pub(super) fn symbol_button(ui: &mut Ui, name: &str, enabled: bool, size: egui::Vec2, quiet: bool,
+    paint: impl FnOnce(&Ui, egui::Pos2, Color32)) -> Response {
     let enabled = enabled && ui.is_enabled();
     let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     let p = pal(ui);
-    response.widget_info(|| {
-        let name = match icon {
-            Icon::AngleLeft => "Back to recording setup",
-            Icon::Cog => "Settings",
-            Icon::ArrowULeftUp => "Undo",
-            Icon::ArrowURightUp => "Redo",
-            _ => icon.slug(),
-        };
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name)
-    });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name));
     if enabled && response.hovered() {
         let fill = if response.is_pointer_button_down_on() { p.pressed } else { p.hover };
         ui.painter().rect_filled(rect, CornerRadius::same(5), fill);
@@ -924,7 +976,7 @@ fn icon_button_tone(ui: &mut Ui, icon: Icon, enabled: bool, size: egui::Vec2, qu
     } else {
         p.text
     };
-    icon.paint(ui, rect.center(), 16.0, color);
+    paint(ui, rect.center(), color);
     response
 }
 

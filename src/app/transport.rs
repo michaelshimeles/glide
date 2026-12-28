@@ -102,15 +102,12 @@ fn tools(ui: &mut Ui, camera: bool, scale: &mut f32) -> Option<Command> {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
         let bar = ui.available_rect_before_wrap();
-        let p = pal(ui);
         let additions = if camera { ADD } else { &ADD[..2] };
         let split = button_width(ui, "Split", true);
         let full = additions.iter().map(|(_, _, label, _)| button_width(ui, label, true) + theme::DETAIL_GAP).sum::<f32>();
-        let zoom_label = ui.painter().layout_no_wrap("View zoom".into(), FontId::proportional(theme::CAPTION), p.secondary);
-        let zoom_width = zoom_label.size().x + theme::ROW_GAP;
+        let zoom_width = 2.0 * theme::CONTROL_H + theme::DETAIL_GAP;
         let room = bar.width() - split - theme::SECTION_GAP - zoom_width;
-        let compact = room < full + 88.0;
-        let track = if compact { 120.0 } else { (room - full).min(120.0) };
+        let compact = room < full + theme::TASK_GAP;
         if widgets::icon_text_button(ui, Icon::Scissors, "Split", None).on_hover_text("Split at playhead (S)").clicked() {
             command = Some(Command::Split);
         }
@@ -131,19 +128,24 @@ fn tools(ui: &mut Ui, camera: bool, scale: &mut f32) -> Option<Command> {
             add_buttons(ui);
         }
 
-        ui.add_space((ui.available_width() - zoom_width - track).max(0.0));
-        let label = ui.label(zoom_label);
-        widgets::gap_x(ui, theme::ROW_GAP);
-        ui.visuals_mut().selection.bg_fill = p.accent_line;
-        ui.spacing_mut().slider_width = track;
-        ui.spacing_mut().slider_rail_height = theme::SLIDER_RAIL_H;
-        let response = ui.add(
-            egui::Slider::new(scale, 20.0..=400.0)
-                .logarithmic(true)
-                .show_value(false)
-                .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: theme::SLIDER_KNOB_ASPECT }),
-        ).labelled_by(label.id).on_hover_text("Zoom the timeline view");
-        widgets::repaint_compact_slider(ui, &response, f64::from(*scale), 20.0..=400.0, true, track);
+        ui.add_space((ui.available_width() - zoom_width).max(0.0));
+        let size = vec2(theme::CONTROL_H, theme::CONTROL_H);
+        let symbol = |ui: &mut Ui, name: &str, text: &str, enabled: bool| {
+            widgets::symbol_button(ui, name, enabled, size, true, |ui, center, color| {
+                ui.painter().text(center, egui::Align2::CENTER_CENTER, text, theme::semibold(theme::TITLE), color);
+            })
+        };
+        if symbol(ui, "Zoom out timeline view", "−", *scale > 20.0)
+            .on_hover_text("Zoom out the timeline view").clicked()
+        {
+            *scale = (*scale / 1.25).max(20.0);
+        }
+        widgets::gap_x(ui, theme::DETAIL_GAP);
+        if symbol(ui, "Zoom in timeline view", "+", *scale < 400.0)
+            .on_hover_text("Zoom in the timeline view").clicked()
+        {
+            *scale = (*scale * 1.25).min(400.0);
+        }
     });
     command
 }
@@ -187,15 +189,16 @@ mod tests {
                 let clock = label(&out, "125:34.5 / 167:12.0").unwrap();
                 let looping = label(&out, "Loop").unwrap();
                 let split = label(&out, "Split").unwrap();
-                let view = label(&out, "View zoom").unwrap();
+                let minus = label(&out, "−").unwrap();
+                let plus = label(&out, "+").unwrap();
                 assert!(clock.x < width / 2.0 && looping.x > width / 2.0);
-                assert!(split.x < 80.0 && view.x > width - 200.0);
+                assert!(split.x < 80.0 && minus.x > width - 80.0 && plus.x > width - 40.0);
                 assert!((clock.y - looping.y).abs() < 2.0);
-                assert!((split.y - view.y).abs() < 2.0);
+                assert!((split.y - minus.y).abs() < 2.0 && (minus.y - plus.y).abs() < 2.0);
                 assert!(split.y - looping.y >= theme::CONTROL_H + theme::GROUP_GAP - 1.0);
                 let compact = label(&out, "Add").is_some();
-                if width == 584.0 && camera { assert!(compact); }
-                if width >= 760.0 || !camera { assert!(!compact); }
+                if width == 584.0 && camera { assert!(!compact); }
+                if width >= 640.0 || !camera { assert!(!compact); }
                 assert_eq!(label(&out, "Add zoom effect").is_some(), !compact);
                 assert_eq!(label(&out, "Add mask").is_some(), !compact);
                 assert_eq!(label(&out, "Add camera layout").is_some(), camera && !compact);
@@ -226,11 +229,43 @@ mod tests {
     }
 
     #[test]
+    fn zoom_buttons_change_only_the_view_scale_and_stop_at_the_limits() {
+        fn frame(ctx: &Context, scale: &mut f32, events: Vec<Event>) -> FullOutput {
+            crate::app::test_frame(ctx, RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(924.0, 40.0))),
+                events,
+                ..Default::default()
+            }, |ui| { tools(ui, false, scale); })
+        }
+        fn click(ctx: &Context, scale: &mut f32, name: &str) {
+            let pos = label(&frame(ctx, scale, vec![]), name).unwrap();
+            let button = |pressed| Event::PointerButton {
+                pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+            };
+            frame(ctx, scale, vec![Event::PointerMoved(pos), button(true)]);
+            frame(ctx, scale, vec![button(false)]);
+        }
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let mut scale = 80.0;
+        click(&ctx, &mut scale, "+");
+        assert_eq!(scale, 100.0);
+        click(&ctx, &mut scale, "−");
+        assert_eq!(scale, 80.0);
+        scale = 400.0;
+        click(&ctx, &mut scale, "+");
+        assert_eq!(scale, 400.0);
+        scale = 20.0;
+        click(&ctx, &mut scale, "−");
+        assert_eq!(scale, 20.0);
+    }
+
+    #[test]
     fn compact_add_menu_dispatches_the_same_commands() {
         for &(expected, _, name, _) in ADD {
             let ctx = Context::default();
             theme::apply(&ctx);
-            let frame = |events| render(&ctx, 584.0, true, events);
+            let frame = |events| render(&ctx, 480.0, true, events);
             let click = |pos| {
                 let button = |pressed| Event::PointerButton {
                     pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
