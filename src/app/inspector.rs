@@ -28,10 +28,10 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
     egui::ScrollArea::vertical().id_salt(("inspector", panel, std::mem::discriminant(&ed.selection))).auto_shrink(false).show(ui, |ui| {
         let mut draft = ed.project.clone();
         match ed.selection {
-            Selection::Zoom(id) => zoom_panel(ui, ed, &mut draft, id),
+            Selection::Zoom(id) => zoom_panel(ui, &mut draft, id),
             Selection::Slice(id) => slice_panel(ui, &mut draft, id),
             Selection::Layout(id) => layout_panel(ui, &mut draft, id),
-            Selection::Mask(id) => mask_panel(ui, ed, &mut draft, id),
+            Selection::Mask(id) => mask_panel(ui, &mut draft, id),
             Selection::None => {
                 match ed.tab {
                     Tab::Background => background(ui, ed, &mut draft),
@@ -45,10 +45,8 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 }
             }
         }
-        if ui.input(|i| i.pointer.any_released()) {
-            // End of a drag: the next change starts a new undo step.
-        }
         ed.commit(draft);
+        selection_actions(ui, ed);
         // Actions that edit the project themselves run after the draft lands.
         match ed.deferred.take() {
             Some(Deferred::StartVoice) => ed.start_voiceover(),
@@ -59,14 +57,88 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
     });
 }
 
+fn selection_actions(ui: &mut Ui, ed: &mut Editor) {
+    let label = match ed.selection {
+        Selection::None => return,
+        Selection::Slice(_) => "Delete clip",
+        Selection::Zoom(_) => "Delete zoom",
+        Selection::Mask(_) => "Delete mask",
+        Selection::Layout(_) => "Delete camera layout",
+    };
+    let last_clip = matches!(ed.selection, Selection::Slice(_)) && ed.project.timeline.slices.len() <= 1;
+    widgets::gap(ui, theme::GROUP_GAP);
+    if panel_action(ui, "Done") {
+        ed.selection = Selection::None;
+    }
+    widgets::panel_divider(ui);
+    let delete = ui.add_enabled_ui(!last_clip, |ui| {
+        widgets::icon_text_button(ui, widgets::Icon::Trash, label, None)
+    }).inner;
+    if delete.on_hover_text(format!("{label} (⌫)")).on_disabled_hover_text("Keep at least one clip in the timeline.").clicked() {
+        ed.delete_selection();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use egui::{Context, Event, PointerButton, Pos2, RawInput, Rect};
 
+    #[test]
+    fn inspector_deletes_are_undoable_and_protect_the_last_clip() {
+        let dir = std::env::temp_dir().join(format!("glide-selection-{}", std::process::id()));
+        let path = dir.join("Selection.glide");
+        crate::synth::write_package(&path, 2.0, 640, 400).unwrap();
+        let mut ed = Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap();
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let render = |ed: &mut Editor, events| {
+            crate::app::test_frame(&ctx, RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 900.0))),
+                events,
+                ..Default::default()
+            }, |panel| ui(panel, ed))
+        };
+        let click = |ed: &mut Editor, name: &str| {
+            let out = render(ed, vec![]);
+            let pos = out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == name => Some(t.pos + t.galley.size() / 2.0),
+                _ => None,
+            }).expect("delete action");
+            let event = |pressed| Event::PointerButton {
+                pos, pressed, button: PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+            };
+            render(ed, vec![Event::PointerMoved(pos), event(true)]);
+            render(ed, vec![event(false)]);
+        };
+        ed.selection = Selection::Slice(ed.project.timeline.slices[0].id);
+        click(&mut ed, "Delete clip");
+        assert_eq!(ed.project.timeline.slices.len(), 1);
+        assert!(matches!(ed.selection, Selection::Slice(_)));
+        ed.seek(1000.0);
+        ed.split();
+        ed.selection = Selection::Slice(ed.project.timeline.slices[0].id);
+        for name in ["Delete clip", "Delete zoom", "Delete mask", "Delete camera layout"] {
+            match name {
+                "Delete zoom" => ed.add_zoom(),
+                "Delete mask" => ed.add_mask(),
+                "Delete camera layout" => ed.add_camera_layout(),
+                _ => {}
+            }
+            let before = ed.project.timeline.clone();
+            click(&mut ed, name);
+            assert_eq!(ed.selection, Selection::None, "{name}");
+            assert_ne!(ed.project.timeline, before, "{name}");
+            ed.undo();
+            assert_eq!(ed.project.timeline, before, "{name}");
+        }
+        drop(ed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     fn render_background(ctx: &Context, ed: &mut Editor, events: Vec<Event>) -> egui::FullOutput {
         let mut draft = ed.project.clone();
-        let output = ctx.run_ui(
+        let output = crate::app::test_frame(ctx,
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 800.0))),
                 events,
@@ -87,7 +159,7 @@ mod tests {
         theme::apply(&ctx);
         let width = super::super::rail::WIDTH;
         let render = |tab: &mut Tab, events| {
-            ctx.run_ui(RawInput {
+            crate::app::test_frame(&ctx, RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 600.0))),
                 events,
                 ..Default::default()
@@ -115,7 +187,7 @@ mod tests {
     fn motion_blur_rows_have_uniform_spacing_and_alignment() {
         let ctx = Context::default();
         theme::apply(&ctx);
-        let output = ctx.run_ui(
+        let output = crate::app::test_frame(&ctx,
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 240.0))),
                 ..Default::default()
@@ -762,9 +834,8 @@ fn animation(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
     });
 }
 
-fn zoom_panel(ui: &mut Ui, ed: &mut Editor, d: &mut Project, id: u64) {
+fn zoom_panel(ui: &mut Ui, d: &mut Project, id: u64) {
     let Some(z) = d.timeline.zooms.iter_mut().find(|z| z.id == id) else { return };
-    let mut delete = false;
     section(ui, "Zoom", |ui| {
         slider(ui, "Level", &mut z.scale, 1.0..=5.0, "×");
         let mut mode = match z.mode {
@@ -791,15 +862,7 @@ fn zoom_panel(ui: &mut Ui, ed: &mut Editor, d: &mut Project, id: u64) {
         if toggle_row(ui, "Enable zoom", &mut enabled) { z.disabled = !enabled; }
         widgets::panel_divider(ui);
         caption(ui, &format!("{} – {}", widgets::fmt_time(z.start), widgets::fmt_time(z.end)));
-        delete = panel_action(ui, "Delete zoom");
     });
-    if delete {
-        d.timeline.zooms.retain(|z| z.id != id);
-        ed.selection = Selection::None;
-    }
-    if panel_action(ui, "Done") {
-        ed.selection = Selection::None;
-    }
 }
 
 fn slice_panel(ui: &mut Ui, d: &mut Project, id: u64) {
@@ -837,10 +900,9 @@ fn layout_panel(ui: &mut Ui, d: &mut Project, id: u64) {
     });
 }
 
-fn mask_panel(ui: &mut Ui, ed: &mut Editor, d: &mut Project, id: u64) {
+fn mask_panel(ui: &mut Ui, d: &mut Project, id: u64) {
     use crate::project::model::{Mask, MaskKind};
     let Some(m) = d.timeline.masks.iter_mut().find(|m| m.id == id) else { return };
-    let mut delete = false;
     section(ui, "Mask", |ui| {
         let before = m.kind;
         widgets::choice(ui, &mut m.kind, &[(MaskKind::Blur, "Blur"), (MaskKind::Pixelate, "Pixelate"), (MaskKind::Highlight, "Highlight")]);
@@ -862,11 +924,5 @@ fn mask_panel(ui: &mut Ui, ed: &mut Editor, d: &mut Project, id: u64) {
         });
         widgets::panel_divider(ui);
         caption(ui, &format!("{} – {}", widgets::fmt_time(m.start), widgets::fmt_time(m.end)));
-        delete = panel_action(ui, "Delete mask");
-        if panel_action(ui, "Done") { ed.selection = Selection::None; }
     });
-    if delete {
-        d.timeline.masks.retain(|m| m.id != id);
-        ed.selection = Selection::None;
-    }
 }

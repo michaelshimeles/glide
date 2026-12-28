@@ -175,7 +175,10 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
                 ed.tick();
             }
         }
-        let out = ctx.run_ui(input, |ui| {
+        let mut out = ctx.run_ui(input, |ui| {
+            if shot.recents {
+                egui::Popup::open_id(ui.ctx(), home::recordings_menu_id());
+            }
             match &mut editor {
                 Some(ed) => {
                     let mut chrome = home::Chrome { settings: &mut settings, devices: &mut devices, projects: &projects, thumbs: &mut thumbs, action: home::Action::None };
@@ -185,21 +188,6 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
                     let mut script = shot.tab == Some(super::editor::Tab::Teleprompter);
                     home::start_view(ui, &mut settings, &mut devices, &projects, &mut thumbs, None, &live, &mut script);
                 }
-            }
-            // The recordings menu (a menu only opens from a click), under its
-            // toolbar button: left of Settings, with Export added in the editor.
-            if shot.recents {
-                let current = editor.as_ref().map(|e| e.package.root.clone());
-                let export = if editor.is_some() { 76.0 + theme::ROW_GAP } else { 0.0 };
-                let right = w - f32::from(theme::PANEL_INSET) - theme::CONTROL_H - theme::ROW_GAP - export;
-                egui::Area::new(egui::Id::new("recents-preview")).order(egui::Order::Foreground)
-                    .pivot(egui::Align2::RIGHT_TOP)
-                    .fixed_pos(egui::pos2(right, theme::TOOLBAR_H + 4.0))
-                    .show(ui.ctx(), |ui| {
-                        egui::Frame::popup(ui.style()).show(ui, |ui| {
-                            home::recents(ui, &projects, &mut thumbs, current.as_deref(), &settings.dir());
-                        });
-                    });
             }
             if key_dialog.is_some() {
                 super::key_settings::show(ui, &mut key_dialog, true);
@@ -211,6 +199,7 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
                 renderer.update_texture(&gpu.device, &gpu.queue, *id, d);
             }
         }
+        out.textures_delta.clear();
         last = Some(out);
     }
     let out = last.unwrap();

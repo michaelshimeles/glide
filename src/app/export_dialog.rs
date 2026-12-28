@@ -462,7 +462,7 @@ mod tests {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
         let mut settings = ExportSettings::default();
-        let output = ctx.run_ui(
+        let output = crate::app::test_frame(&ctx,
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(WIDTH - 2.0 * theme::PANEL_INSET as f32, 200.0))),
                 ..Default::default()
@@ -532,7 +532,7 @@ mod tests {
         theme::apply(&ctx);
         for state in ["settings", "gif", "fit", "prores", "progress", "done", "error"] {
             ed.preview_export(state);
-            let _ = ctx.run_ui(
+            let _ = crate::app::test_frame(&ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1320.0, 840.0))),
                     ..Default::default()

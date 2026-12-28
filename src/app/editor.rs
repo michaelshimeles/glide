@@ -843,46 +843,50 @@ impl Editor {
         response.on_hover_text("Apply or save a style preset");
     }
 
-    /// The editor window. `chrome` draws the app-level title-bar controls
-    /// (Back, the title, Recordings, Record) and collects their action.
-    pub fn ui(&mut self, ui: &mut Ui, egui_renderer: &mut egui_wgpu::Renderer, chrome: &mut super::home::Chrome) {
-        let ctx = ui.ctx().clone();
-        self.handle_keys(&ctx);
-        let p = pal(ui);
-
-        // Toolbar.
+    pub(super) fn toolbar(&mut self, ui: &mut Ui, chrome: &mut super::home::Chrome) {
+        const EXPORT_W: f32 = 76.0;
         egui::Panel::top("editor-toolbar")
             .exact_size(theme::TOOLBAR_H)
-            .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin { left: theme::toolbar_left(), right: theme::PANEL_INSET, top: 0, bottom: 0 }))
+            .frame(egui::Frame::new().fill(pal(ui).window).inner_margin(egui::Margin { left: theme::toolbar_left(), right: theme::PANEL_INSET, top: 0, bottom: 0 }))
             .show(ui, |ui| {
                 super::toolbar_drag(ui);
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
-                    chrome.title_left(ui, &self.project.name, Some(&self.package.root));
-                    widgets::gap_x(ui, theme::SECTION_GAP);
+                    // Center history on the window, independent of the project name.
+                    let bar = ui.available_rect_before_wrap();
+                    let center = bar.center().x - (f32::from(theme::toolbar_left()) - f32::from(theme::PANEL_INSET)) / 2.0;
+                    let edits = 2.0 * theme::CONTROL_H + theme::DETAIL_GAP + theme::GROUP_GAP
+                        + widgets::button_width(ui, "Presets", true);
+                    let trailing = chrome.record_width(ui) + theme::GROUP_GAP + theme::CONTROL_H + theme::GROUP_GAP + EXPORT_W;
+                    let edit_x = (center - edits / 2.0).min(bar.right() - trailing - theme::SECTION_GAP - edits);
+                    chrome.navigation(ui, &self.project.name, Some(&self.package.root), edit_x - theme::SECTION_GAP);
+                    ui.add_space((edit_x - ui.cursor().left()).max(0.0));
                     if widgets::icon_button(ui, widgets::Icon::ArrowULeftUp, !self.undo.is_empty()).on_hover_text("Undo ⌘Z").clicked() {
                         self.undo();
                     }
                     if widgets::icon_button(ui, widgets::Icon::ArrowURightUp, !self.redo.is_empty()).on_hover_text("Redo ⇧⌘Z").clicked() {
                         self.redo();
                     }
-                    widgets::gap_x(ui, theme::ROW_GAP);
+                    widgets::gap_x(ui, theme::GROUP_GAP);
                     self.presets_menu(ui);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if widgets::primary_sized(ui, "Export", vec2(76., theme::CONTROL_H)).clicked() {
-                            self.export.open = true;
-                        }
-                        widgets::gap_x(ui, theme::ROW_GAP);
-                        ui.add_enabled_ui(self.voice.is_none(), |ui| {
-                            super::key_settings::request_on_click(widgets::icon_button(ui, widgets::Icon::Cog, true));
-                        });
-                        widgets::gap_x(ui, theme::ROW_GAP);
-                        chrome.recordings_menu(ui, Some(&self.package.root));
-                        widgets::gap_x(ui, theme::SECTION_GAP);
-                        chrome.record_controls(ui);
-                    });
+
+                    ui.add_space((ui.available_width() - trailing).max(0.0));
+                    chrome.record_controls(ui);
+                    widgets::gap_x(ui, theme::GROUP_GAP);
+                    super::key_settings::request_on_click(widgets::icon_button(ui, widgets::Icon::Cog, self.voice.is_none()));
+                    widgets::gap_x(ui, theme::GROUP_GAP);
+                    if widgets::primary_sized(ui, "Export", vec2(EXPORT_W, theme::CONTROL_H)).on_hover_text("Export… (⌘E)").clicked() {
+                        self.export.open = true;
+                    }
                 });
             });
+    }
+
+    pub fn ui(&mut self, ui: &mut Ui, egui_renderer: &mut egui_wgpu::Renderer, chrome: &mut super::home::Chrome) {
+        let ctx = ui.ctx().clone();
+        self.handle_keys(&ctx);
+        let p = pal(ui);
+        self.toolbar(ui, chrome);
 
         // Inspector.
         egui::Panel::right("inspector")
@@ -908,7 +912,7 @@ impl Editor {
             .frame(egui::Frame::new().fill(p.sidebar).inner_margin(egui::Margin::symmetric(12, 8)))
             .show(ui, |ui| {
                 widgets::set_slider_background(ui, p.sidebar);
-                self.transport(ui);
+                super::transport::editor(ui, self);
                 widgets::gap(ui, theme::ROW_GAP);
                 timeline::ui(ui, self);
             });
@@ -948,8 +952,13 @@ impl Editor {
                         self.toggle_play();
                     }
                 }
-                if let Some(s) = &self.status {
-                    ui.painter().text(rect.left_bottom() + vec2(0.0, 14.0), egui::Align2::LEFT_TOP, s, egui::FontId::proportional(theme::CAPTION), p.secondary);
+                let status = if self.speech.busy() { Some("Analyzing speech…") } else { self.status.as_deref() };
+                if let Some(s) = status {
+                    // Fit status in the bottom preview margin above the timeline.
+                    let at = rect.left_bottom() + vec2(0.0, theme::DETAIL_GAP);
+                    let bounds = egui::Rect::from_min_size(at, vec2(avail.right() - at.x, theme::CAPTION_LINE_H));
+                    let text = RichText::new(s).size(theme::CAPTION).line_height(Some(theme::CAPTION_LINE_H)).color(p.secondary);
+                    ui.put(bounds, egui::Label::new(text).truncate()).on_hover_text(s);
                 }
                 // Just recorded: a quick way out without touching the editor.
                 if self.fresh && self.export.running.is_none() {
@@ -1001,110 +1010,27 @@ impl Editor {
         });
     }
 
-    fn transport(&mut self, ui: &mut Ui) {
-        let compact = ui.available_width() < 760.0;
-        let p = pal(ui);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
-            let play_icon = if self.is_playing() { widgets::Icon::Pause } else { widgets::Icon::Play };
-            let play = widgets::icon_button_sized(ui, play_icon, true, vec2(32.0, theme::PROPERTY_H));
-            play.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Play or pause"));
-            if play.on_hover_text("Play/Pause (Space)").clicked() {
-                self.toggle_play();
-            }
-            ui.label(
-                RichText::new(format!("{} / {}", fmt_time(self.playhead), fmt_time(self.duration())))
-                    .size(theme::CAPTION)
-                    .color(p.secondary),
-            );
-            if transport_toggle(ui, widgets::Icon::ArrowsRotateClockwise, "Loop", "Loop playback (L)", self.looping, compact).clicked() {
-                self.looping = !self.looping;
-            }
-            widgets::gap_x(ui, theme::GROUP_GAP);
-            if transport_icon(ui, widgets::Icon::Scissors, "Split", "Split at playhead (S)", true).clicked() {
-                self.split();
-            }
-            if transport_icon(ui, widgets::Icon::ZoomIn, "Add zoom", "Add zoom at playhead (Z)", true).clicked() {
-                self.add_zoom();
-            }
-            if transport_icon(ui, widgets::Icon::SquarePlus, "Add mask", "Blur, pixelate or highlight a region (M)", true).clicked() {
-                self.add_mask();
-            }
-            if self.rec.meta.camera.is_some()
-                && transport_icon(ui, widgets::Icon::Columns, "Add camera layout", "Add camera layout", true).clicked()
-            {
-                let src = self.source_at_playhead();
-                let dur_src = self.rec.meta.duration_ms;
-                self.edit(|p| {
-                    let id = p.timeline.new_id();
-                    p.timeline.layouts.push(crate::project::model::LayoutRange {
-                        id,
-                        start: src,
-                        end: (src + 3000.0).min(dur_src).max(src),
-                        kind: crate::project::model::LayoutKind::CameraOnly,
-                        ..Default::default()
-                    });
-                });
-            }
-            if transport_icon(
-                ui,
-                widgets::Icon::Trash,
-                "Delete selection",
-                "Delete selection (⌫)",
-                self.selection != Selection::None,
-            )
-            .clicked()
-            {
-                self.delete_selection();
-            }
-            widgets::gap_x(ui, theme::GROUP_GAP);
-            if ui.available_width() > 250.0 && (self.rec.meta.mic.is_some() || !self.project.timeline.voiceovers.is_empty()) {
-                let label = if self.speech.busy() { "Analyzing…" } else { "Speech" };
-                let selected = matches!(self.tab, Tab::Audio | Tab::Transcript) && self.selection == Selection::None;
-                if transport_toggle(ui, widgets::Icon::Waveform, label, "Open speech cleanup and transcript", selected, compact).clicked() {
-                    self.tab = Tab::Transcript;
-                    self.selection = Selection::None;
-                }
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.visuals_mut().selection.bg_fill = p.accent_line;
-                ui.spacing_mut().slider_width = if compact { 86.0 } else { 120.0 };
-                ui.spacing_mut().slider_rail_height = theme::SLIDER_RAIL_H;
-                let track_width = ui.spacing().slider_width;
-                let value_range = 20.0f32..=400.0f32;
-                let response = ui.add(
-                    egui::Slider::new(&mut self.px_per_sec, value_range.clone())
-                        .logarithmic(true)
-                        .show_value(false)
-                        .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: theme::SLIDER_KNOB_ASPECT }),
-                );
-                let paint_range = f64::from(*value_range.start())..=f64::from(*value_range.end());
-                widgets::repaint_compact_slider(ui, &response, self.px_per_sec as f64, paint_range, true, track_width);
-                if !compact {
-                    widgets::caption(ui, "Timeline zoom");
-                }
+    pub(super) fn add_camera_layout(&mut self) {
+        let src = self.source_at_playhead();
+        let dur_src = self.rec.meta.duration_ms;
+        let mut new_id = 0;
+        self.edit(|p| {
+            let id = p.timeline.new_id();
+            new_id = id;
+            p.timeline.layouts.push(crate::project::model::LayoutRange {
+                id,
+                start: src,
+                end: (src + 3000.0).min(dur_src).max(src),
+                kind: crate::project::model::LayoutKind::CameraOnly,
+                ..Default::default()
             });
         });
+        self.selection = Selection::Layout(new_id);
     }
 
     fn export_sheet(&mut self, ctx: &egui::Context) {
         super::export_dialog::show(ctx, self);
     }
-}
-
-pub(crate) fn transport_icon(ui: &mut Ui, icon: widgets::Icon, label: &str, tip: &str, enabled: bool) -> egui::Response {
-    let response = widgets::icon_button_quiet_sized(ui, icon, enabled, vec2(theme::CONTROL_H, theme::PROPERTY_H));
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled && ui.is_enabled(), label));
-    response.on_hover_text(tip)
-}
-
-pub(crate) fn transport_toggle(ui: &mut Ui, icon: widgets::Icon, label: &str, tip: &str, selected: bool, compact: bool) -> egui::Response {
-    let response = if compact {
-        widgets::icon_toggle_sized(ui, icon, label, selected, true, vec2(theme::CONTROL_H, theme::PROPERTY_H))
-    } else {
-        widgets::icon_text_button(ui, icon, label, true, selected)
-    };
-    response.on_hover_text(tip)
 }
 
 pub(crate) fn res_label(h: u32) -> String {

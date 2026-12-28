@@ -96,24 +96,7 @@ fn lanes(ranges: &[(f64, f64)]) -> Vec<usize> {
 /// disabled and empty.
 pub fn empty(ui: &mut Ui) {
     let p = pal(ui);
-    ui.add_enabled_ui(false, |ui| {
-        ui.horizontal(|ui| {
-            let compact = ui.available_width() < 760.0;
-            ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
-            let _ = super::widgets::icon_button_sized(ui, super::icons::Icon::Play, true, vec2(32.0, theme::PROPERTY_H));
-            ui.label(RichText::new("0:00.0 / 0:00.0").size(theme::CAPTION).color(p.secondary));
-            let _ = super::editor::transport_toggle(ui, super::icons::Icon::ArrowsRotateClockwise, "Loop", "Loop playback (L)", false, compact);
-            super::widgets::gap_x(ui, theme::GROUP_GAP);
-            for (icon, label, tip) in [
-                (super::icons::Icon::Scissors, "Split", "Split at playhead (S)"),
-                (super::icons::Icon::ZoomIn, "Add zoom", "Add zoom at playhead (Z)"),
-                (super::icons::Icon::SquarePlus, "Add mask", "Blur, pixelate or highlight a region (M)"),
-                (super::icons::Icon::Trash, "Delete selection", "Delete selection (⌫)"),
-            ] {
-                let _ = super::editor::transport_icon(ui, icon, label, tip, true);
-            }
-        });
-    });
+    super::transport::empty(ui);
     super::widgets::gap(ui, theme::ROW_GAP);
     let width = ui.available_width() - 4.0;
     let (rect, _) = ui.allocate_exact_size(vec2(width, RULER_H + 3.0 * (TRACK_H + GAP) + 4.0), Sense::hover());

@@ -2,7 +2,7 @@ use super::*;
 use egui::{Context, Event, FullOutput, PointerButton, Pos2, Shape};
 
 fn render(ctx: &Context, dialog: &mut Option<Dialog>, events: Vec<Event>) -> FullOutput {
-    ctx.run_ui(
+    crate::app::test_frame(ctx,
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(800.0, 700.0))),
             events,

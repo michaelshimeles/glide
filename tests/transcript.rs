@@ -136,7 +136,7 @@ fn click_words_and_copy_clean_text_in_the_inspector() {
     let ctx = egui::Context::default();
     glide::app::theme::install_fonts(&ctx);
     let frame = |ed: &mut Editor, events| {
-        ctx.run_ui(
+        let mut out = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     Pos2::ZERO,
@@ -146,7 +146,9 @@ fn click_words_and_copy_clean_text_in_the_inspector() {
                 ..Default::default()
             },
             |ui| glide::app::inspector::ui(ui, ed),
-        )
+        );
+        out.textures_delta.clear();
+        out
     };
     let find = |out: &egui::FullOutput, text: &str| {
         out.shapes.iter().find_map(|s| match &s.shape {

@@ -96,6 +96,7 @@ enum TextButtonKind {
     Quiet,
     Menu,
     IconText,
+    Toggle,
 }
 
 /// Flat toolbar and toggle buttons keep exactly the same bounds in every state.
@@ -116,14 +117,17 @@ fn text_button(
         vec2(width, height),
         if enabled { Sense::click() } else { Sense::hover() },
     );
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled && ui.is_enabled(), selected, label)
+    response.widget_info(|| match kind {
+        TextButtonKind::Toggle => egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, selected, label),
+        TextButtonKind::IconText | TextButtonKind::Quiet => egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label),
+        _ => egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, selected, label),
     });
     let p = pal(ui);
     let menu = kind == TextButtonKind::Menu;
+    let leading_icon = matches!(kind, TextButtonKind::IconText | TextButtonKind::Toggle);
     let fill = if !enabled {
         Color32::TRANSPARENT
-    } else if selected && menu {
+    } else if selected && (menu || kind == TextButtonKind::Toggle) {
         p.pressed
     } else if selected {
         theme::accent()
@@ -142,22 +146,24 @@ fn text_button(
     }
     let color = if !enabled {
         p.tertiary
+    } else if selected && kind == TextButtonKind::Toggle {
+        p.text
     } else if selected && !menu {
         theme::ON_YELLOW
-    } else if matches!(kind, TextButtonKind::Quiet | TextButtonKind::IconText) {
+    } else if kind == TextButtonKind::Quiet || leading_icon {
         if response.hovered() { p.text } else { p.secondary }
     } else {
         p.text
     };
     let font = egui::FontId::proportional(theme::BODY);
-    let icon_room = if kind == TextButtonKind::IconText {
+    let icon_room = if leading_icon {
         0.0
     } else if icon.is_some() || (menu && selected) {
         20.0
     } else {
         0.0
     };
-    let left = rect.left() + 8.0 + if kind == TextButtonKind::IconText { 20.0 } else { 0.0 };
+    let left = rect.left() + 8.0 + if leading_icon { 20.0 } else { 0.0 };
     let max_width = (rect.right() - 8.0 - icon_room - left).max(0.0);
     let mut job = egui::text::LayoutJob::simple_singleline(label.to_owned(), font, color);
     job.wrap.max_width = max_width;
@@ -167,7 +173,7 @@ fn text_button(
     let at = egui::pos2(left, rect.center().y - galley.size().y / 2.0);
     ui.painter().galley(at, galley, color);
     if let Some(icon) = icon {
-        let center = if kind == TextButtonKind::IconText {
+        let center = if leading_icon {
             egui::pos2(rect.left() + 16.0, rect.center().y)
         } else {
             egui::pos2(rect.right() - 16.0, rect.center().y)
@@ -187,15 +193,19 @@ fn label_width(ui: &Ui, label: &str) -> f32 {
         .x
 }
 
+pub(super) fn button_width(ui: &Ui, label: &str, has_icon: bool) -> f32 {
+    label_width(ui, label) + 16.0 + if has_icon { 20.0 } else { 0.0 }
+}
+
 /// A borderless button with an optional trailing Chunk icon.
 pub fn flat_button(ui: &mut Ui, label: &str, icon: Option<Icon>, selected: bool) -> Response {
-    let width = label_width(ui, label) + 16.0 + if icon.is_some() { 20.0 } else { 0.0 };
+    let width = button_width(ui, label, icon.is_some());
     text_button(ui, label, icon, selected, true, width, theme::CONTROL_H, TextButtonKind::Flat)
 }
 
 /// Tertiary action: discoverable, but quieter than the document and primary action.
 pub fn flat_button_quiet(ui: &mut Ui, label: &str, icon: Option<Icon>, selected: bool) -> Response {
-    let width = label_width(ui, label) + 16.0 + if icon.is_some() { 20.0 } else { 0.0 };
+    let width = button_width(ui, label, icon.is_some());
     text_button(ui, label, icon, selected, true, width, theme::CONTROL_H, TextButtonKind::Quiet)
 }
 
@@ -251,19 +261,13 @@ pub fn menu_checkbox(ui: &mut Ui, label: &str, on: &mut bool) -> Response {
     response
 }
 
-/// A compact transport button with a leading Chunk icon and a text label.
-pub fn icon_text_button(ui: &mut Ui, icon: Icon, label: &str, enabled: bool, selected: bool) -> Response {
-    let width = label_width(ui, label) + 36.0;
-    text_button(
-        ui,
-        label,
-        Some(icon),
-        selected,
-        enabled,
-        width,
-        theme::PROPERTY_H,
-        TextButtonKind::IconText,
-    )
+/// A checked toggle keeps the same label and footprint as its unchecked state.
+pub(super) fn icon_text_button(ui: &mut Ui, icon: Icon, label: &str, checked: Option<bool>) -> Response {
+    let width = button_width(ui, label, true);
+    let kind = if checked.is_some() { TextButtonKind::Toggle } else { TextButtonKind::IconText };
+    let selected = checked.unwrap_or(false);
+    let icon = if selected { Icon::Checkmark } else { icon };
+    text_button(ui, label, Some(icon), selected, true, width, theme::CONTROL_H, kind)
 }
 
 fn slider_background_id() -> egui::Id {
@@ -436,7 +440,7 @@ mod tests {
     use super::*;
 
     fn render_compact_slider(ctx: &egui::Context, value: &mut f64, track_rect: &mut egui::Rect, events: Vec<egui::Event>) -> egui::FullOutput {
-        ctx.run_ui(
+        crate::app::test_frame(ctx,
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(120.0, 40.0))),
                 events,
@@ -463,7 +467,7 @@ mod tests {
         theme::apply(&ctx);
         for shape in crate::project::model::CameraShape::ALL {
             let mut c = crate::project::model::CameraStyle { shape, size: 0.333, border: 2.5, ..Default::default() };
-            let _ = ctx.run_ui(egui::RawInput {
+            let _ = crate::app::test_frame(&ctx, egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(280., 800.))),
                 ..Default::default()
             }, |ui| {
@@ -478,7 +482,7 @@ mod tests {
         let ctx = egui::Context::default();
         for spacing in [4., 8.] {
             let mut bounds = (0., 0.);
-            let output = ctx.run_ui(Default::default(), |ui| {
+            let output = crate::app::test_frame(&ctx, Default::default(), |ui| {
                 ui.spacing_mut().item_spacing.y = spacing;
                 bounds.0 = ui.label("Above").rect.bottom();
                 panel_divider(ui);
@@ -496,7 +500,7 @@ mod tests {
     fn horizontal_gap_includes_automatic_item_spacing() {
         let ctx = egui::Context::default();
         for spacing in [4.0, 8.0] {
-            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let _ = crate::app::test_frame(&ctx, egui::RawInput::default(), |ui| {
                 ui.spacing_mut().item_spacing.x = spacing;
                 ui.horizontal(|ui| {
                     let left = ui.label("Before").rect.right();
@@ -514,7 +518,7 @@ mod tests {
         theme::apply(&ctx);
         let render_flat = |events, selected| {
             let mut bounds = None;
-            let _ = ctx.run_ui(
+            let _ = crate::app::test_frame(&ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(320.0, 100.0))),
                     events,
@@ -543,7 +547,7 @@ mod tests {
 
         let render_menu = |selected| {
             let mut bounds = None;
-            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let _ = crate::app::test_frame(&ctx, egui::RawInput::default(), |ui| {
                 ui.allocate_ui(vec2(240.0, 100.0), |ui| {
                     bounds = Some(menu_item(ui, "Window", selected).rect);
                 });
@@ -556,19 +560,19 @@ mod tests {
     }
 
     #[test]
-    fn compact_icon_toggles_keep_their_bounds() {
+    fn loop_toggle_keeps_its_bounds() {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
         let render = |events, selected| {
             let mut bounds = None;
-            let _ = ctx.run_ui(
+            let _ = crate::app::test_frame(&ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(80.0, 60.0))),
                     events,
                     ..Default::default()
                 },
                 |ui| {
-                    bounds = Some(icon_toggle_sized(ui, Icon::Waveform, "Speech", selected, true, vec2(30.0, 30.0)).rect);
+                    bounds = Some(icon_text_button(ui, Icon::ArrowsRotateClockwise, "Loop", Some(selected)).rect);
                 },
             );
             bounds.unwrap()
@@ -593,8 +597,8 @@ mod tests {
     fn auto_sized_controls_fit_their_labels() {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
-        let output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let response = icon_text_button(ui, Icon::Scissors, "Split", true, false);
+        let output = crate::app::test_frame(&ctx, egui::RawInput::default(), |ui| {
+            let response = icon_text_button(ui, Icon::Scissors, "Split", None);
             assert!(response.rect.width() >= label_width(ui, "Split") + 36.0);
         });
         assert!(output.shapes.iter().any(|shape| matches!(
@@ -602,7 +606,7 @@ mod tests {
             egui::Shape::Text(text) if text.galley.text() == "Split" && !text.galley.elided
         )));
 
-        let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let output = crate::app::test_frame(&ctx, egui::RawInput::default(), |ui| {
             let mut format = 0;
             segmented(ui, &mut format, &[(0, "GIF"), (1, "MP4")]);
             assert!(ui.min_rect().width() >= 70.0, "segments collapsed: {:?}", ui.min_rect());
@@ -619,7 +623,7 @@ mod tests {
     fn inputs_and_dropdowns_have_exactly_the_same_height() {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
-        let _ = ctx.run_ui(
+        let _ = crate::app::test_frame(&ctx,
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(500.0, 100.0))),
                 ..Default::default()
@@ -637,7 +641,7 @@ mod tests {
                 });
             },
         );
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let _ = crate::app::test_frame(&ctx, egui::RawInput::default(), |ui| {
             let mut value = 0.5;
             stepped_slider(ui, "Amount", &mut value, 0.0..=1.0, "%", 0.01);
             assert!((ui.min_rect().height() - theme::CONTROL_H).abs() < 0.01, "slider row was {:?}", ui.min_rect());
@@ -711,7 +715,7 @@ mod tests {
                     modifiers: egui::Modifiers::NONE,
                 });
             }
-            let _ = ctx.run_ui(input, |ui| {
+            let _ = crate::app::test_frame(&ctx, input, |ui| {
                 let response = switch(ui, "Camera", &mut on);
                 assert!(response.rect.height() >= theme::CONTROL_H);
                 response.request_focus();
@@ -897,7 +901,14 @@ fn icon_button_tone(ui: &mut Ui, icon: Icon, enabled: bool, size: egui::Vec2, qu
     let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     let p = pal(ui);
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled && ui.is_enabled(), icon.slug())
+        let name = match icon {
+            Icon::AngleLeft => "Back to recording setup",
+            Icon::Cog => "Settings",
+            Icon::ArrowULeftUp => "Undo",
+            Icon::ArrowURightUp => "Redo",
+            _ => icon.slug(),
+        };
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name)
     });
     if enabled && response.hovered() {
         let fill = if response.is_pointer_button_down_on() { p.pressed } else { p.hover };
@@ -912,36 +923,6 @@ fn icon_button_tone(ui: &mut Ui, icon: Icon, enabled: bool, size: egui::Vec2, qu
         p.secondary
     } else {
         p.text
-    };
-    icon.paint(ui, rect.center(), 16.0, color);
-    response
-}
-
-/// Icon-only toggle for compact transports. Selection never changes its bounds.
-pub fn icon_toggle_sized(ui: &mut Ui, icon: Icon, label: &str, selected: bool, enabled: bool, size: egui::Vec2) -> Response {
-    let enabled = enabled && ui.is_enabled();
-    let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
-    let p = pal(ui);
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled && ui.is_enabled(), selected, label)
-    });
-    if selected {
-        ui.painter().rect_filled(rect, CornerRadius::same(6), theme::accent());
-    } else if enabled && response.hovered() {
-        let fill = if response.is_pointer_button_down_on() { p.pressed } else { p.hover };
-        ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
-    }
-    if response.has_focus() {
-        ui.painter().rect_stroke(rect, 6, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
-    }
-    let color = if !enabled {
-        p.tertiary
-    } else if selected {
-        theme::ON_YELLOW
-    } else if response.hovered() {
-        p.text
-    } else {
-        p.secondary
     };
     icon.paint(ui, rect.center(), 16.0, color);
     response

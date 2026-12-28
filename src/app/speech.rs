@@ -376,7 +376,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let _ = ctx.run_ui(input, |ui| {
+            let _ = crate::app::test_frame(&ctx, input, |ui| {
                 action = cut_row(ui, 11, &"a long repeated phrase ".repeat(6), "12:30.0 · −2.3 s", selected, false);
                 assert!(ui.min_rect().width() <= width + 0.5);
             });

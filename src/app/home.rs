@@ -1015,6 +1015,10 @@ pub struct Chrome<'a> {
     pub action: Action,
 }
 
+pub(super) fn recordings_menu_id() -> egui::Id {
+    egui::Id::new("toolbar-recordings")
+}
+
 impl Chrome<'_> {
     pub(super) fn script_panel(&mut self, ui: &mut Ui) {
         let action = script_settings(ui, &mut self.settings.teleprompter);
@@ -1027,17 +1031,14 @@ impl Chrome<'_> {
         }
     }
 
-    /// Back, when a recording is open, then the plain window title. Recent
-    /// recordings live in the persistent toolbar menu instead.
-    pub fn title_left(&mut self, ui: &mut Ui, title: &str, open: Option<&Path>) {
+    /// Keep the library next to the title on both screens. Only the title elides.
+    pub(super) fn navigation(&mut self, ui: &mut Ui, title: &str, open: Option<&Path>, right: f32) {
         if open.is_some() && widgets::icon_button(ui, widgets::Icon::AngleLeft, true).on_hover_text("Back to recording setup").clicked() {
             self.set(Action::Back);
         }
-        // Reserve room for the editing controls after the title and the global
-        // controls on the right at the minimum window width.
-        let reserve = 690.0;
+        let reserve = theme::GROUP_GAP + widgets::button_width(ui, "Recordings", true);
         let mut job = egui::text::LayoutJob::simple_singleline(title.to_owned(), theme::semibold(theme::BODY), pal(ui).text);
-        job.wrap.max_width = (ui.available_width() - reserve).clamp(120.0, 360.0);
+        job.wrap.max_width = (right - ui.cursor().left() - reserve).clamp(1.0, 360.0);
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
         let galley = ui.fonts_mut(|f| f.layout_job(job));
@@ -1046,40 +1047,35 @@ impl Chrome<'_> {
         if elided {
             response.on_hover_text(title);
         }
-    }
-
-    /// Persistent recordings menu, immediately left of Settings in every
-    /// toolbar, so the library stays reachable from recording setup and the
-    /// editor alike.
-    pub fn recordings_menu(&mut self, ui: &mut Ui, open: Option<&Path>) {
+        widgets::gap_x(ui, theme::GROUP_GAP);
         let dir = self.settings.dir();
         let mut a = Action::None;
         let r = widgets::flat_button_quiet(ui, "Recordings", Some(widgets::Icon::AngleDown), false);
-        egui::Popup::menu(&r).show(|ui| {
+        egui::Popup::menu(&r).id(recordings_menu_id()).show(|ui| {
             a = recents(ui, self.projects, self.thumbs, open, &dir);
         });
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Recordings"));
         r.on_hover_text("Open a recent recording or show the recordings folder");
         self.set(a);
     }
 
+    pub(super) fn record_width(&self, ui: &Ui) -> f32 {
+        let label = format!("Record {}", source_name(self.settings.source));
+        ui.painter().layout_no_wrap(label, egui::FontId::proportional(theme::BODY), pal(ui).text).size().x
+            + 32.0 + theme::DETAIL_GAP + theme::CONTROL_H
+    }
+
     /// The main button records immediately. Its chevron edits the next capture.
     pub fn record_controls(&mut self, ui: &mut Ui) {
+        let mut a = normalize_source(self.settings);
+        let width = self.record_width(ui);
         let s = &mut *self.settings;
-        let mut a = normalize_source(s);
-        ui.spacing_mut().item_spacing.x = 1.;
         let source = source_name(s.source);
         let label = format!("Record {source}");
         let p = pal(ui);
-        let text_width = ui
-            .painter()
-            .layout_no_wrap(label.clone(), theme::semibold(theme::BODY), p.text)
-            .size()
-            .x;
-        let main_w = text_width + 32.0;
-        let menu_w = 30.0;
+        let menu_w = theme::CONTROL_H;
         let gap = theme::DETAIL_GAP;
-        let (group, _) = ui.allocate_exact_size(vec2(main_w + gap + menu_w, theme::CONTROL_H), Sense::hover());
+        let main_w = width - menu_w - gap;
+        let (group, _) = ui.allocate_exact_size(vec2(width, theme::CONTROL_H), Sense::hover());
         let main_rect = egui::Rect::from_min_size(group.min, vec2(main_w, theme::CONTROL_H));
         let menu_rect = egui::Rect::from_min_size(egui::pos2(main_rect.right() + gap, group.top()), vec2(menu_w, theme::CONTROL_H));
         let main = ui.interact(main_rect, ui.id().with("record-main"), Sense::click());
@@ -1088,30 +1084,22 @@ impl Chrome<'_> {
         menu.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Recording options"));
 
         let painter = ui.painter();
-        painter.rect_filled(group, CornerRadius::same(7), p.control);
-        let main_corners = CornerRadius { nw: 7, sw: 7, ..Default::default() };
-        let menu_corners = CornerRadius { ne: 7, se: 7, ..Default::default() };
-        for (rect, response, corners) in [(main_rect, &main, main_corners), (menu_rect, &menu, menu_corners)] {
+        for (rect, response) in [(main_rect, &main), (menu_rect, &menu)] {
             if response.hovered() {
                 let fill = if response.is_pointer_button_down_on() { p.pressed } else { p.hover };
-                painter.rect_filled(rect, corners, fill);
+                painter.rect_filled(rect, 6, fill);
             }
-        }
-        // One outer stroke, never an internal vertical divider.
-        painter.rect_stroke(group, CornerRadius::same(7), Stroke::new(1.0, p.control_border), egui::StrokeKind::Inside);
-        if main.has_focus() {
-            painter.rect_stroke(main_rect, main_corners, Stroke::new(1.5, p.accent_line), egui::StrokeKind::Inside);
-        }
-        if menu.has_focus() {
-            painter.rect_stroke(menu_rect, menu_corners, Stroke::new(1.5, p.accent_line), egui::StrokeKind::Inside);
+            if response.has_focus() {
+                painter.rect_stroke(rect, 6, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
+            }
         }
         painter.circle_filled(egui::pos2(main_rect.left() + 10.0, main_rect.center().y), 4.0, RED);
         painter.text(
             egui::pos2(main_rect.left() + 22.0, main_rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
-            theme::semibold(theme::BODY),
-            p.text,
+            egui::FontId::proportional(theme::BODY),
+            if main.hovered() { p.text } else { p.secondary },
         );
         widgets::Icon::AngleDown.paint(ui, menu_rect.center(), 12.0, p.secondary);
 
@@ -1131,6 +1119,7 @@ impl Chrome<'_> {
                 a = Action::Back;
             }
         });
+        menu.on_hover_text("Recording options");
         if main.on_hover_text(format!("{}  ({})", source_summary(s, self.devices), s.hotkeys.record_label())).clicked() {
             a = Action::Record;
         }
@@ -1272,8 +1261,7 @@ fn bubble_rect(style: &crate::project::model::CameraStyle, frame: egui::Rect, ca
 fn outline_mesh(pts: &[egui::Pos2], c: egui::Pos2, tex: egui::TextureId, color: Color32, uv: impl Fn(egui::Pos2) -> egui::Pos2) -> egui::Mesh {
     let mut m = egui::Mesh::with_texture(tex);
     let n = pts.len() as u32;
-    m.colored_vertex(c, color);
-    m.vertices[0].uv = uv(c);
+    m.vertices.push(egui::epaint::Vertex { pos: c, uv: uv(c), color });
     for (i, &p) in pts.iter().enumerate() {
         let (prev, next) = (pts[(i + pts.len() - 1) % pts.len()], pts[(i + 1) % pts.len()]);
         let t = next - prev;
@@ -1381,11 +1369,9 @@ pub fn start_view(
         .show(ui, |ui| {
             super::toolbar_drag(ui);
             ui.horizontal_centered(|ui| {
-                chrome.title_left(ui, "New recording", None);
+                chrome.navigation(ui, "New recording", None, ui.max_rect().right() - theme::CONTROL_H - theme::SECTION_GAP);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     super::key_settings::request_on_click(widgets::icon_button(ui, widgets::Icon::Cog, true));
-                    widgets::gap_x(ui, theme::ROW_GAP);
-                    chrome.recordings_menu(ui, None);
                 });
             });
         });
@@ -1485,7 +1471,7 @@ mod tests {
         for auto_scroll in [true, false] {
             let mut tp = TeleprompterSettings { auto_scroll, script: "A long script. ".repeat(200), ..Default::default() };
             let before = tp.clone();
-            let output = ctx.run_ui(egui::RawInput {
+            let output = crate::app::test_frame(&ctx, egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(280., 800.))),
                 ..Default::default()
             }, |ui| {
@@ -1508,7 +1494,7 @@ mod tests {
         let mut settings = Settings { mic: false, system_audio: false, countdown: false, ..Default::default() };
         let render = |s: &mut Settings, events| {
             let mut action = Action::None;
-            let _ = ctx.run_ui(egui::RawInput {
+            let _ = crate::app::test_frame(&ctx, egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 80.))),
                 events, ..Default::default()
             }, |ui| {
@@ -1549,16 +1535,11 @@ mod tests {
         let mut thumbs = Thumbs::default();
         let mut chrome = Chrome { settings: &mut settings, devices: &mut devices, projects: &[], thumbs: &mut thumbs, action: Action::None };
         let mut main_w = 0.0;
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
-            main_w = ui
-                .painter()
-                .layout_no_wrap("Record Display".into(), theme::semibold(theme::BODY), pal(ui).text)
-                .size()
-                .x
-                + 32.0;
+        let _ = crate::app::test_frame(&ctx, egui::RawInput::default(), |ui| {
+            main_w = chrome.record_width(ui) - theme::DETAIL_GAP - theme::CONTROL_H;
         });
         let mut render = |events| {
-            let output = ctx.run_ui(
+            let output = crate::app::test_frame(&ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 40.0))),
                     events,
@@ -1591,38 +1572,40 @@ mod tests {
     #[test]
     fn editor_title_leaves_room_for_capture_and_editing() {
         let ctx = egui::Context::default();
-        theme::install_fonts(&ctx);
         theme::apply(&ctx);
-        let mut settings = Settings { source: SourceKind::Device, ..Default::default() };
+        let dir = std::env::temp_dir().join(format!("glide-toolbar-{}", std::process::id()));
+        let path = dir.join("Toolbar.glide");
+        crate::synth::write_package(&path, 1.0, 640, 400).unwrap();
+        let mut editor = crate::app::editor::Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap();
+        editor.project.name = "Long recording name ".repeat(20);
+        let mut settings = Settings { projects_dir: Some(dir.clone()), ..Default::default() };
         let mut devices = Devices::default();
         let mut thumbs = Thumbs::default();
         let mut chrome = Chrome { settings: &mut settings, devices: &mut devices, projects: &[], thumbs: &mut thumbs, action: Action::None };
-        let width = 980. - theme::TRAFFIC_LIGHTS_W - f32::from(theme::PANEL_INSET);
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(width, theme::TOOLBAR_H))),
-            ..Default::default()
-        };
-        let _ = ctx.run_ui(input, |ui| {
-            ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
-                chrome.title_left(ui, &"Long recording name ".repeat(20), Some(Path::new("test.glide")));
-                // History buttons, presets and a draggable gap.
-                ui.add_space(220.);
-                let left = ui.cursor().left();
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // Export, Settings, Recordings and the record controls.
-                    let _ = widgets::primary_sized(ui, "Export", vec2(76., theme::CONTROL_H));
-                    widgets::gap_x(ui, theme::ROW_GAP);
-                    let _ = widgets::icon_button(ui, widgets::Icon::Cog, true);
-                    widgets::gap_x(ui, theme::ROW_GAP);
-                    chrome.recordings_menu(ui, Some(Path::new("test.glide")));
-                    widgets::gap_x(ui, theme::SECTION_GAP);
-                    chrome.record_controls(ui);
-                    assert!(ui.cursor().right() >= left, "controls overlap: {} < {left}", ui.cursor().right());
-                    assert!(ui.min_rect().height() <= theme::TOOLBAR_H);
-                });
-            });
-        });
+        for (source, name) in source_options() {
+            chrome.settings.source = source;
+            for width in [980.0, 1320.0] {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 640.0))),
+                    ..Default::default()
+                };
+                let out = crate::app::test_frame(&ctx, input, |ui| editor.toolbar(ui, &mut chrome));
+                let texts = text_shapes(&out);
+                let find = |label: &str| texts.iter().find(|t| t.0 == label).unwrap();
+                let title = find(&editor.project.name);
+                let library = find("Recordings");
+                let presets = find("Presets");
+                let record = find(&format!("Record {name}"));
+                let export = find("Export");
+                assert!(title.3 && title.1.x + title.2.x < library.1.x);
+                assert!(library.1.x + library.2.x + 100.0 < presets.1.x);
+                assert!(presets.1.x + presets.2.x + theme::SECTION_GAP < record.1.x);
+                assert!(record.1.x + record.2.x + 80.0 < export.1.x);
+                assert!((width - 58.0 - export.1.x - export.2.x / 2.0).abs() < 1.0);
+            }
+        }
+        drop(editor);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Rendered text, its position and size, whether it was elided and its
@@ -1647,7 +1630,7 @@ mod tests {
         let mut thumbs = Thumbs::default();
         for script in [false, true] {
             let mut show_script = script;
-            let output = ctx.run_ui(egui::RawInput {
+            let output = crate::app::test_frame(&ctx, egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(980., 630.))),
                 ..Default::default()
             }, |ui| {
@@ -1676,7 +1659,7 @@ mod tests {
         }];
         let mut thumbs = Thumbs::default();
         let render = |projects: &[ProjectEntry], thumbs: &mut Thumbs| {
-            let output = ctx.run_ui(egui::RawInput {
+            let output = crate::app::test_frame(&ctx, egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(380., 620.))),
                 ..Default::default()
             }, |ui| {
@@ -1750,7 +1733,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let output = ctx.run_ui(input, |ui| {
+            let output = crate::app::test_frame(&ctx, input, |ui| {
                 record_settings(ui, s, dev, None);
                 assert!(ui.min_rect().width() <= width + 1.0, "{:?}: {:?}", s.source, ui.min_rect());
             });
