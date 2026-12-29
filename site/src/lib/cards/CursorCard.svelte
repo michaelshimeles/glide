@@ -2,7 +2,7 @@
 	import { span } from '#lib/ease.js';
 	import { loop } from '#lib/motion.svelte.js';
 	import Canvas, { type Trail } from '#lib/ui/Canvas.svelte';
-	import Chips from '#lib/ui/Chips.svelte';
+	import Icon from '#lib/ui/Icon.svelte';
 	import { Recording } from '#lib/ui/recording.js';
 	import { button, type Point } from '#lib/ui/screen.js';
 	import Fit from './Fit.svelte';
@@ -41,7 +41,7 @@
 			<Canvas
 				width={466}
 				height={300}
-				gradient="night"
+				gradient="slate"
 				padding={3.3}
 				zoom={1}
 				level={1.7}
@@ -57,12 +57,23 @@
 		</div>
 		<div class="row">
 			<span>Smoothing</span>
-			<Chips items={['Smooth', 'Medium', 'Rapid', 'Off']} selected={smooth ? 'Smooth' : 'Off'} />
+			<span class="combo">{smooth ? 'Balanced' : 'Off'} <Icon name="angle-down" size={12} /></span>
 		</div>
 	</Fit>
 </div>
 
 <style>
+	.combo {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		width: 172px;
+		height: 30px;
+		padding: 0 8px;
+		background: var(--control);
+		border-radius: 6px;
+	}
+
 	.card-visual {
 		background: radial-gradient(ellipse 70% 60% at 50% 0%, rgba(110, 150, 255, 0.08), transparent);
 	}

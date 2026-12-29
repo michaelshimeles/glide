@@ -76,7 +76,7 @@
 		box-sizing: border-box;
 		position: relative;
 		width: 280px;
-		padding: var(--gap-subgroup, 16px) var(--gap-sibling, 8px);
+		padding: var(--gap-subgroup, 16px);
 		border: 1px solid var(--control-edge);
 		border-radius: 10px;
 		background: var(--popover);

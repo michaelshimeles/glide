@@ -13,8 +13,9 @@
 <div class="card-visual app" {@attach clock.observe}>
 	<Fit width={506} height={304}>
 		<div class="panel">
-			<Playback currentTime={playhead} duration={DURATION} playing />
+			<Playback currentTime={playhead} duration={DURATION} />
 			<Timeline
+				playing
 				duration={DURATION}
 				width={446}
 				{playhead}

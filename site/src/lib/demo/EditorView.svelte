@@ -45,18 +45,18 @@
 				<Icon name="arrow-rotate-left" size={16} />
 				<Icon name="arrow-rotate-right" size={16} />
 			</span>
-			<span class="button">Presets <Icon name="angle-down" size={12} class="chevron" /></span>
 		</div>
 		<div class="trailing">
 			<span class="record-wrap">
 				<span class="record-group">
 					<span class="record-main"><Icon name="circle" size={8} class="record-dot" />Record Window</span>
-					<span class={['record-menu', { pressed: pressed === 'record-options' }]}><Icon name="angle-down" size={12} class="chevron" /></span>
+					<span class={['record-menu', { pressed: pressed === 'record-options' }]} data-target="record-options"><Icon name="angle-down" size={12} class="chevron" /></span>
 				</span>
 				{#if recordOptions}
 					<div class="record-popover"><RecordingOptions source="Window" microphone /></div>
 				{/if}
 			</span>
+			<Icon name="columns" size={16} class="settings" />
 			<Icon name="cog" size={16} class="settings" />
 			<span class={['primary', { pressed: pressed === 'export' }]} data-target="export">Export</span>
 		</div>
@@ -97,7 +97,7 @@
 		style:width="{EDITOR.playback.w}px"
 		style:height="{EDITOR.playback.h}px"
 	>
-		<Playback currentTime={r} duration={REC.duration} {playing} pressed={pressed === 'play'} />
+		<Playback currentTime={r} duration={REC.duration} />
 	</div>
 
 	<Inspector {tab} {smoothing} gradient={gradient.id} {padding} {roundness} {pressed} />
@@ -107,6 +107,8 @@
 			duration={REC.duration}
 			width={EDITOR.timeline.w}
 			playhead={r}
+			{playing}
+			playPressed={pressed === 'play'}
 			step={500}
 			loopPressed={pressed === 'loop'}
 			zooms={REC.zooms.map((z, i) => ({ start: z.start, end: z.end, label: '1.8× Auto', shown: zooms[i] }))}
@@ -271,7 +273,6 @@
 	.icons {
 		display: flex;
 		gap: var(--gap-detail, 4px);
-		margin-right: var(--gap-subgroup, 16px);
 		color: var(--secondary);
 	}
 

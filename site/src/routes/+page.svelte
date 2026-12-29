@@ -68,12 +68,12 @@
 		},
 		{
 			title: 'Framed for you',
-			body: 'Gradients, a solid color or your own image, with padding, rounded corners and a shadow. Add a laptop, phone or tablet frame, and save the look as a preset.',
+			body: 'Choose from seven gradients, pick a solid color or use your own image. Adjust padding, corners and shadows, then save the look as a preset.',
 			Visual: StyleCard
 		},
 		{
 			title: 'Edit on a timeline',
-			body: 'Split, trim and speed up the slow parts, typing included. Blur, pixelate or highlight with masks, caption on your Mac with Whisper, and add a voice-over or music.',
+			body: 'Split, trim or speed up a clip. To remove filler words, send narration to Mistral with your API key. Preview each cut, restore words and copy the final transcript.',
 			Visual: TimelineCard
 		},
 		{

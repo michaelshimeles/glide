@@ -17,6 +17,8 @@
 		/** Width of the tracks in pixels. */
 		width: number;
 		playhead: number;
+		playing?: boolean;
+		playPressed?: boolean;
 		step: number;
 		clips?: Segment[];
 		zooms?: Segment[];
@@ -34,6 +36,8 @@
 		duration,
 		width,
 		playhead,
+		playing = false,
+		playPressed = false,
 		step,
 		clips = [{ start: 0, end: duration, label: 'Clip' }],
 		zooms = [],
@@ -72,6 +76,9 @@
 <div class="timeline" style:width="{width}px">
 	<div class="toolbar">
 		<div class="edits">
+			<span class="button play" class:pressed={playPressed} data-target="play">
+				<Icon name={playing ? 'pause' : 'play'} size={16} />{playing ? 'Pause' : 'Play'}
+			</span>
 			<span class="button" data-target="split" title="Split at playhead (S)">
 				<Icon name="scissors" size={16} />Split
 			</span>
@@ -168,6 +175,13 @@
 		height: var(--control-height, 30px);
 		font-size: var(--body-size, 13px);
 	}
+
+	.play {
+		width: 80px;
+		justify-content: center;
+	}
+
+	.play.pressed { background: var(--separator); }
 
 	.edits {
 		flex-shrink: 0;
@@ -367,7 +381,7 @@
 
 	.playhead {
 		position: absolute;
-		top: 0;
+		top: 16px;
 		bottom: 0;
 		width: 2px;
 		margin-left: -1px;

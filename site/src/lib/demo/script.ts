@@ -30,15 +30,14 @@ export const EDITOR = {
 export const TARGETS = {
 	window: { x: 1168.1, y: 99 },
 	record: { x: 656, y: 752 },
-	play: { x: 474, y: 512 },
-	recordOptions: { x: 1147, y: 19.5 },
+	play: { x: 52, y: 580 },
+	recordOptions: { x: 1101, y: 19.5 },
 	cursor: { x: 974, y: 114 },
 	background: { x: 974, y: 70 },
-	smooth: { x: 1059.8, y: 261 },
-	off: { x: 1272.1, y: 261 },
-	gradients: { x: 1040, y: 142, step: 48 },
-	padding: { x: 1204, y: 443 },
-	roundness: { x: 1204, y: 481 },
+	smoothing: { x: 1214, y: 261 },
+	gradients: { x: 1036.57, y: 138.57, step: 41.14 },
+	padding: { x: 1128, y: 436 },
+	roundness: { x: 1128, y: 474 },
 	export: { x: 1262, y: 19.5 },
 	go: { x: 786, y: 589 }
 };
@@ -129,9 +128,9 @@ export const playing = (t: number) =>
 	(t > T.smooth + 150 && t < T.smooth + 150 + REC.duration - 1150);
 
 export function gradient(t: number): { id: GradientId; from?: GradientId; fade: number } {
-	const order: GradientId[] = ['dusk', 'ocean', 'candy', 'forest'];
+	const order: GradientId[] = ['lavender', 'candy', 'sunset', 'peach'];
 	const i = T.gradients.filter((s) => t >= s).length;
-	if (i === 0) return { id: 'dusk', fade: 1 };
+	if (i === 0) return { id: order[0], fade: 1 };
 	return { id: order[i], from: order[i - 1], fade: span(t, T.gradients[i - 1], T.gradients[i - 1] + 320) };
 }
 
@@ -149,12 +148,11 @@ const AFTER: Glide[] = [
 	{ start: 7500, end: 7650, to: fromApp(TARGETS.recordOptions) },
 	{ start: 8900, end: 9400, to: fromApp(TARGETS.play) },
 	{ start: 12_100, end: 12_600, to: fromApp(TARGETS.cursor) },
-	{ start: 12_950, end: 13_300, to: fromApp(TARGETS.off) },
-	{ start: 14_450, end: 14_800, to: fromApp(TARGETS.smooth) },
+	{ start: 12_950, end: 13_300, to: fromApp(TARGETS.smoothing) },
 	{ start: 16_950, end: 17_300, to: fromApp(TARGETS.background) },
-	{ start: 17_600, end: 17_950, to: fromApp(gradientTarget('ocean')) },
-	{ start: 18_200, end: 18_450, to: fromApp(gradientTarget('candy')) },
-	{ start: 18_700, end: 18_950, to: fromApp(gradientTarget('forest')) },
+	{ start: 17_600, end: 17_950, to: fromApp(gradientTarget('candy')) },
+	{ start: 18_200, end: 18_450, to: fromApp(gradientTarget('sunset')) },
+	{ start: 18_700, end: 18_950, to: fromApp(gradientTarget('peach')) },
 	{ start: 19_250, end: 19_650, to: fromApp(knob(TARGETS.padding, 9, 40)) },
 	{ start: T.padding[1], end: T.padding[2], to: fromApp(knob(TARGETS.padding, 14, 40)), drag: true },
 	{ start: 20_400, end: 20_800, to: fromApp(knob(TARGETS.roundness, 20, 60)) },
@@ -197,12 +195,12 @@ export const CLICKS: { t: number; target: string }[] = [
 	{ t: T.options, target: 'record-options' },
 	{ t: T.play, target: 'play' },
 	{ t: T.cursor, target: 'cursor' },
-	{ t: T.off, target: 'off' },
-	{ t: T.smooth, target: 'smooth' },
+	{ t: T.off, target: 'smoothing' },
+	{ t: T.smooth, target: 'smoothing' },
 	{ t: T.background, target: 'background' },
-	{ t: T.gradients[0], target: 'gradient:ocean' },
-	{ t: T.gradients[1], target: 'gradient:candy' },
-	{ t: T.gradients[2], target: 'gradient:forest' },
+	{ t: T.gradients[0], target: 'gradient:candy' },
+	{ t: T.gradients[1], target: 'gradient:sunset' },
+	{ t: T.gradients[2], target: 'gradient:peach' },
 	{ t: T.export, target: 'export' },
 	{ t: T.go, target: 'go' }
 ];

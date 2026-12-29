@@ -68,7 +68,7 @@
 				r={playhead(t)}
 				playing={playing(t)}
 				tab={t >= T.cursor && t < T.background ? 'cursor' : 'background'}
-				smoothing={t >= T.off && t < T.smooth ? 'Off' : 'Smooth'}
+				smoothing={t >= T.off && t < T.smooth ? 'Off' : 'Balanced'}
 				gradient={gradient(t)}
 				padding={padding(t)}
 				roundness={roundness(t)}

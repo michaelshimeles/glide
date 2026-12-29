@@ -1,17 +1,17 @@
 <script lang="ts">
-	/** An inspector row: label, value field and slider. `value` runs from 0 to 1. */
+	/** An inspector row: label, slider and value field. `value` runs from 0 to 1. */
 	let { label, value, text, active = false }: { label: string; value: number; text: string; active?: boolean } =
 		$props();
 </script>
 
 <div class="row">
 	<span class="label">{label}</span>
-	<span class="field">{text}</span>
 	<span class="slider">
 		<span class="rail"></span>
 		<span class="fill" style:width="{value * 100}%"></span>
 		<span class={['knob', { active }]} style:left="calc(7px + {value} * (100% - 30px))"></span>
 	</span>
+	<span class="field">{text}</span>
 </div>
 
 <style>

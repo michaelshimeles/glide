@@ -1,6 +1,6 @@
 <script lang="ts" module>
 	export type Tab = 'background' | 'cursor';
-	export type Smoothing = 'Smooth' | 'Off';
+	export type Smoothing = 'Balanced' | 'Off';
 </script>
 
 <script lang="ts">
@@ -25,7 +25,6 @@
 	/** The editor's inspector (`inspector.rs`) with the Canvas and Cursor tabs. */
 	let { tab, smoothing, gradient, padding, roundness, pressed = null }: Props = $props();
 
-	const SMOOTHING = ['Smooth', 'Medium', 'Rapid', 'Off'];
 </script>
 
 {#snippet toggle(label: string, on: boolean)}
@@ -43,11 +42,14 @@
 			<h5>Background</h5>
 			<Segmented items={['Gradient', 'Color', 'Image']} selected={0} stretch />
 			<GradientSwatches selected={gradient} pressed={pressed?.startsWith('gradient:') ? (pressed.slice(9) as GradientId) : null} />
-			<Slider label="Angle" value={GRADIENTS[gradient].angle / 360} text="{GRADIENTS[gradient].angle}°" />
+			<Slider label="Angle" value={0.25} text="90°" />
 			<div class="row color-row">
 				<span>From</span>
 				<ColorWell color={GRADIENTS[gradient].from} />
 			</div>
+			{#if gradient === 'candy'}
+				<div class="row color-row"><span>Middle</span><ColorWell color={GRADIENTS.candy.middle} /></div>
+			{/if}
 			<div class="row color-row">
 				<span>To</span>
 				<ColorWell color={GRADIENTS[gradient].to} />
@@ -90,13 +92,18 @@
 			<Slider label="Size" value={(1.5 - 0.5) / 3.5} text="1.5×" />
 			<div class="row">
 				<span>Style</span>
-				<Segmented items={['Touch', 'Vector', 'System']} selected={2} />
+				<span class="combo">Original cursor <Icon name="angle-down" size={12} /></span>
 			</div>
 		</section>
 		<section>
 			<h5>Movement</h5>
-			<Segmented items={SMOOTHING} stretch selected={SMOOTHING.indexOf(smoothing)} pressed={SMOOTHING.findIndex((l) => l.toLowerCase() === pressed)} />
-			{#if smoothing !== 'Off'}<span class="label"><Icon name="angle-right" size={12} class="chevron" />Customize</span>{/if}
+			<div class="row">
+				<span>Smoothing</span>
+				<span class="combo" class:pressed={pressed === 'smoothing'} data-target="smoothing">
+					{smoothing} <Icon name="angle-down" size={12} />
+				</span>
+			</div>
+			{#if smoothing !== 'Off'}<span class="label"><Icon name="angle-right" size={12} class="chevron" />Adjust smoothing</span>{/if}
 			<Slider label="Tilt" value={0.5} text="50%" />
 		</section>
 		<section>
@@ -146,8 +153,7 @@
 	}
 
 	section > :global(.segmented span) { flex-basis: auto; }
-	.row :global(.segmented) { width: 172px; }
-	.row :global(.segmented span) { flex: 1 0 auto; padding-inline: 3px; text-align: center; }
+	.combo.pressed { background: var(--separator); }
 	section :global(.field) { width: 68px; line-height: 16px; }
 	section :global(.row:has(.slider)) { height: var(--control-height, 30px); }
 

@@ -1,11 +1,12 @@
-/** The six gradient presets in the native inspector, in the same order. */
+/** Canvas presets in the same order as project/model.rs. */
 export const GRADIENTS = {
-	dusk: { name: 'Dusk', angle: 135, from: '#ff7850', to: '#8246dc' },
-	ocean: { name: 'Ocean', angle: 120, from: '#28a0ff', to: '#14dcbe' },
-	candy: { name: 'Candy', angle: 90, from: '#ff6ec4', to: '#7873f5' },
-	forest: { name: 'Forest', angle: 160, from: '#1e785a', to: '#96d278' },
-	night: { name: 'Night', angle: 180, from: '#141828', to: '#463c78' },
-	paper: { name: 'Paper', angle: 180, from: '#f5f5f0', to: '#dcdcd7' }
+	lavender: { name: 'Lavender', from: '#b698f6', to: '#95c5ea' },
+	candy: { name: 'Cotton candy', from: '#c8ddf4', middle: '#f5ccd4', to: '#b9a5ca' },
+	sunset: { name: 'Sunset', from: '#f7ba2b', to: '#ea5358' },
+	peach: { name: 'Peach', from: '#ffcba8', to: '#f86392' },
+	slate: { name: 'Slate', from: '#848d94', to: '#61696b' },
+	lime: { name: 'Lime', from: '#fafa00', to: '#70970c' },
+	citrus: { name: 'Citrus', from: '#ff930f', to: '#fffa5c' }
 } as const;
 
 export type GradientId = keyof typeof GRADIENTS;
@@ -14,5 +15,6 @@ export const GRADIENT_IDS = Object.keys(GRADIENTS) as GradientId[];
 /** Native gradient angles use the CSS convention: 0° points up, 90° right. */
 export const gradientCss = (id: GradientId) => {
 	const gradient = GRADIENTS[id];
-	return `linear-gradient(${gradient.angle}deg, ${gradient.from}, ${gradient.to})`;
+	const middle = 'middle' in gradient ? `${gradient.middle} 50%, ` : '';
+	return `linear-gradient(90deg, ${gradient.from}, ${middle}${gradient.to})`;
 };

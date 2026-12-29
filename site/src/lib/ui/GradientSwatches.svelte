@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { GRADIENT_IDS, GRADIENTS, type GradientId } from './gradient.js';
+	import { GRADIENT_IDS, GRADIENTS, gradientCss, type GradientId } from './gradient.js';
 
 	type Props = {
 		selected: GradientId;
@@ -19,12 +19,6 @@
 	let tileWidth = $derived(tileSize ?? width ?? height ?? 40);
 	let tileHeight = $derived(tileSize ?? height ?? width ?? 40);
 
-	// The native picker paints a diagonal mesh for every preset. Canvas angles
-	// remain in gradient.ts and are intentionally not used for these thumbnails.
-	const tileGradientCss = (id: GradientId) => {
-		const gradient = GRADIENTS[id];
-		return `linear-gradient(135deg, ${gradient.from}, ${gradient.to})`;
-	};
 </script>
 
 <div class={['swatches', { fixed }]} style:column-gap="{gap}px">
@@ -36,7 +30,7 @@
 			title={GRADIENTS[id].name}
 			data-target="gradient:{id}"
 		>
-			<span class="paint" style:background={tileGradientCss(id)}></span>
+			<span class="paint" style:background={gradientCss(id)}></span>
 		</span>
 	{/each}
 </div>

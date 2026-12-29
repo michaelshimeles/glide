@@ -22,7 +22,7 @@
 	<div
 		class="frame"
 		role="img"
-		aria-label="Demo: Glide records a window and opens recording options, then edits playback with automatic zooms. Cursor smoothing is switched off and on, the background changes from Dusk to Ocean, Candy and Forest with more padding and rounder corners, and the video exports at 3.9 times real time."
+		aria-label="Glide records a window and zooms in on clicks. The demo compares recorded and smoothed cursor movement, tries four gradients, adjusts padding and corners, then exports the video."
 		{@attach fit}
 		{@attach player.observe}
 	>
