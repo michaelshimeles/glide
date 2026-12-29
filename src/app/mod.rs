@@ -1867,25 +1867,29 @@ impl App {
                 });
             });
         }
-        resp.context_menu(|ui| {
+        widgets::context_menu_with_id(ui, &resp, egui::Id::new("window-picker-context-menu")).show(|ui| {
+            widgets::menu_contents(ui, widgets::CONTEXT_MENU_W);
             let Some(id) = wm.menu_for else {
                 ui.close();
                 return;
             };
-            if ui.button("Bring to front").clicked() {
+            if widgets::menu_item(ui, "Bring to front", false).clicked() {
                 if let Err(e) = crate::capture::winsize::raise(id) {
                     home::set_resize_note(Some(format!("{e:#}")));
                 }
                 refresh = true;
+                ui.close();
             }
-            if ui.button("Ignore this window").clicked() {
+            if widgets::menu_item(ui, "Ignore this window", false).clicked() {
                 winpick::ignore(id);
                 if wm.selected == Some(id) {
                     wm.selected = None;
                 }
+                ui.close();
             }
-            if ui.button("Reset ignored windows").clicked() {
+            if widgets::menu_item(ui, "Reset ignored windows", false).clicked() {
                 winpick::reset_ignored();
+                ui.close();
             }
         });
         if visible.is_empty() {

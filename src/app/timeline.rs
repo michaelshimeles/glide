@@ -8,13 +8,33 @@ use super::editor::{Editor, Selection};
 use super::theme::{self, pal};
 use crate::project::model::{LayoutKind, Mask, MaskKind, Zoom, ZoomMode};
 
-const RULER_H: f32 = 18.0;
+const LABEL_H: f32 = theme::CAPTION_LINE_H;
+const RULER_H: f32 = LABEL_H + 18.0;
 const TRACK_H: f32 = 40.0;
 const GAP: f32 = theme::ROW_GAP;
 const EDGE: f32 = 7.0;
 /// Row of "data may be visible" warnings above the masks (only when any).
 const WARN_H: f32 = 20.0;
 const SPEECH_H: f32 = 24.0;
+const HANDLE_HALF_W: f32 = 7.0;
+
+fn paint_playhead(painter: &egui::Painter, tracks: Rect, x: f32, active: bool) {
+    let top = tracks.top() + LABEL_H + 1.0;
+    let line = [pos2(x, top + 12.0), pos2(x, tracks.bottom() - 1.0)];
+    let edge = theme::ON_YELLOW;
+    painter.line_segment(line, Stroke::new(3.0, edge));
+    painter.line_segment(line, Stroke::new(1.5, theme::YELLOW));
+
+    // Rounded shoulders taper into the stem at the exact playback position.
+    let w = HANDLE_HALF_W;
+    let points = [
+        (-w + 3., 0.), (w - 3., 0.), (w - 1., 0.75), (w, 3.),
+        (w, 9.), (w - 0.75, 10.5), (0., 16.),
+        (-w + 0.75, 10.5), (-w, 9.), (-w, 3.), (-w + 1., 0.75),
+    ].map(|(dx, dy)| pos2(x + dx, top + dy));
+    let fill = if active { theme::blend(theme::YELLOW, Color32::from_white_alpha(64)) } else { theme::YELLOW };
+    painter.add(egui::Shape::convex_polygon(points.to_vec(), fill, Stroke::new(1., edge)));
+}
 
 /// Ranges where content under a mask moved, in playback ms (cut parts
 /// don't show).
@@ -123,6 +143,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
     let dur = ed.duration().max(1.0);
     let width = (dur as f32 / 1000.0 * ed.px_per_sec).max(ui.available_width() - 4.0);
     let drag_id = ui.id().with("timeline-drag");
+    let panel_clip = ui.clip_rect();
     egui::ScrollArea::horizontal().id_salt("timeline-scroll").auto_shrink(false).show(ui, |ui| {
         let (rect, bg) = ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
         let px_per_ms = ed.px_per_sec / 1000.0;
@@ -137,8 +158,9 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         let mut t = 0.0;
         while t * 1000.0 <= dur {
             let x = x_of(t * 1000.0);
-            painter.line_segment([pos2(x, ruler.bottom() - 5.0), pos2(x, ruler.bottom())], Stroke::new(1.0, p.tertiary));
-            painter.text(pos2(x + 3.0, ruler.top() + 1.0), egui::Align2::LEFT_TOP, super::widgets::fmt_time(t * 1000.0), egui::FontId::proportional(theme::CAPTION), p.secondary);
+            painter.line_segment([pos2(x, ruler.top() + LABEL_H), pos2(x, ruler.bottom())], Stroke::new(1.0, p.tertiary));
+            let label = painter.layout_no_wrap(super::widgets::fmt_time(t * 1000.0), egui::FontId::proportional(theme::CAPTION), p.secondary);
+            painter.galley(pos2(x + 3.0, ruler.top() + 1.0), label, p.secondary);
             t += step_s;
         }
 
@@ -448,9 +470,13 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 ed.selection = Selection::None;
             }
         }
-        if (bg.secondary_clicked() && hit.is_some()) || bg.context_menu_opened() {
-            bg.context_menu(|ui| {
-                if ed.selection == Selection::None || super::inspector::delete_action(ui, ed) {
+        let context_id = egui::Id::new("timeline-context-menu");
+        if (bg.secondary_clicked() && hit.is_some())
+            || egui::Popup::is_id_open(ui.ctx(), context_id)
+        {
+            super::widgets::context_menu_with_id(ui, &bg, context_id).show(|ui| {
+                super::widgets::menu_contents(ui, super::widgets::CONTEXT_MENU_W);
+                if ed.selection == Selection::None || super::inspector::menu_delete_action(ui, ed) {
                     ui.close();
                 }
             });
@@ -556,12 +582,17 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             }
         }
         let x = x_of(ed.playhead);
-        let line = [pos2(x, rect.top()), pos2(x, rect.bottom())];
-        painter.line_segment(line, Stroke::new(4., theme::ON_YELLOW));
-        painter.line_segment(line, Stroke::new(2., theme::YELLOW));
-        let cap = pos2(x, rect.top() + 8.0);
-        super::icons::Icon::AngleDown.paint(ui, cap, 14.0, theme::ON_YELLOW);
-        super::icons::Icon::AngleDown.paint(ui, cap, 12.0, theme::YELLOW);
+        // Let the handle use the panel inset at either end of the timeline.
+        let viewport = painter.clip_rect();
+        if viewport.x_range().contains(x) {
+            let mut head = painter.clone();
+            head.set_clip_rect(viewport.expand2(vec2(HANDLE_HALF_W + 1., 0.)).intersect(panel_clip));
+            let hovered = bg.hovered() && pointer.is_some_and(|pos| ruler.contains(pos) && (pos.x - x).abs() <= HANDLE_HALF_W);
+            if hovered {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            }
+            paint_playhead(&head, rect, x, hovered || matches!(drag, Some(Drag::Playhead)));
+        }
         if let Some(action)=speech_action { super::speech::perform(ed,action); }
         if ed.is_playing() || ed.speech.scroll_timeline {
             ed.speech.scroll_timeline=false;
@@ -606,7 +637,16 @@ mod tests {
             frame(ed, vec![Event::PointerMoved(pos), event(true)]);
             frame(ed, vec![event(false)]);
         };
-        frame(&mut ed, vec![]);
+        for ms in [0., 1000., 1120.] {
+            ed.seek(ms);
+            let output = frame(&mut ed, vec![]);
+            for label in ["0:00.0", "0:01.0"] {
+                assert!(output.shapes.iter().any(|s| matches!(&s.shape,
+                    egui::Shape::Text(t) if t.galley.text() == label && t.pos.y + t.galley.size().y <= LABEL_H
+                )), "ruler label {label} missing or overlapping the handle at {ms} ms");
+            }
+        }
+        ed.seek(0.);
         for (row, lane, expected, label) in [
             (2, 0, first_mask, "Delete mask"), (2, 1, second_mask, "Delete mask"),
             (3, 0, first_layout, "Delete camera layout"), (3, 1, second_layout, "Delete camera layout"),

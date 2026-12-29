@@ -72,5 +72,41 @@ fn button(ui: &mut Ui, tab: Option<Tab>, label: &str, selected: bool) -> bool {
     if response.clicked() {
         ui.ctx().request_repaint();
     }
-    response.on_hover_text(label).clicked()
+    if response.hovered() && !response.is_pointer_button_down_on() {
+        let frame = egui::Frame::popup(ui.style())
+            .inner_margin(egui::Margin::symmetric(12, 8))
+            .shadow(egui::epaint::Shadow::NONE);
+        egui::Popup::from_response(&response)
+            .kind(egui::PopupKind::Tooltip)
+            .frame(frame)
+            .align(egui::RectAlign::LEFT)
+            .gap(super::theme::ROW_GAP)
+            .interactable(false)
+            .show(|ui| { ui.label(label); });
+    }
+    response.clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hover_shows_panel_name_on_the_left_without_a_delay() {
+        let ctx = egui::Context::default();
+        super::super::theme::apply(&ctx);
+        let render = |events| {
+            crate::app::test_frame(&ctx, egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(800., 600.))),
+                events,
+                ..Default::default()
+            }, |ui| { editor(ui, None); })
+        };
+        render(vec![]);
+        render(vec![egui::Event::PointerMoved(egui::pos2(774., 74.))]);
+        let out = render(vec![]);
+        assert!(out.shapes.iter().any(|s| matches!(&s.shape,
+            egui::Shape::Text(t) if t.galley.text() == "Cursor"
+                && t.pos.x + t.galley.size().x < 800. - WIDTH)));
+    }
 }

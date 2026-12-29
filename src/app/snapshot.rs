@@ -11,6 +11,15 @@ use super::theme;
 use crate::render::Gpu;
 use crate::render::gpu::read_texture;
 
+/// Right-click positions used by the `--menu` review snapshots.
+fn menu_click_pos(name: &str) -> Option<egui::Pos2> {
+    match name {
+        "recent-context" => Some(egui::pos2(300.0, 118.0)),
+        "timeline-context" => Some(egui::pos2(220.0, 738.0)),
+        _ => None,
+    }
+}
+
 pub struct Shot<'a> {
     /// Editor for this project, or the home view when None.
     pub project: Option<&'a Path>,
@@ -33,6 +42,8 @@ pub struct Shot<'a> {
     pub recents: bool,
     /// Draw the recording source and capture menu.
     pub record_options: bool,
+    /// Open one menu, submenu, context menu, picker or combo list for review.
+    pub menu: Option<String>,
     /// Render one transport state without the rest of the editor.
     pub transport_state: Option<String>,
     /// Start view: show a live preview, of the main display ("display") or
@@ -48,7 +59,8 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
     ctx.set_theme(if shot.dark { egui::Theme::Dark } else { egui::Theme::Light });
     theme::apply(&ctx);
     let ppp = 2.0f32;
-    let (w, h) = if shot.transport_state.is_some() { (640.0, 192.0) } else { shot.size };
+    let compact_add = shot.menu.as_deref() == Some("id:add-menu");
+    let (w, h) = if compact_add { (640., 320.) } else if shot.transport_state.is_some() { (640.0, 192.0) } else { shot.size };
 
     let mut editor = match shot.project {
         Some(p) => Some(Editor::open(p, gpu.clone())?),
@@ -73,6 +85,9 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
         ed.seek(shot.playhead_ms);
     }
     let mut settings = Settings::default();
+    if shot.menu.as_deref() == Some("id:clear-script-menu") {
+        settings.teleprompter.script = "Welcome to the recording.".into();
+    }
     if let Some(dir) = std::env::var_os("GLIDE_OUTPUT_DIR") {
         settings.projects_dir = Some(dir.into());
     }
@@ -160,6 +175,25 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
             ..Default::default()
         };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
+        if let Some(pos) = shot.menu.as_deref().and_then(menu_click_pos) {
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Secondary,
+                modifiers: egui::Modifiers::NONE,
+            };
+            match i {
+                2 => input.events.extend([egui::Event::PointerMoved(pos), button(true)]),
+                3 => input.events.push(button(false)),
+                _ => {}
+            }
+        }
+        if let Some(menu) = &shot.menu {
+            ctx.data_mut(|d| {
+                d.insert_temp(egui::Id::new("snapshot-menu-request"), menu.clone());
+                d.insert_temp(egui::Id::new("snapshot-menu-used"), false);
+            });
+        }
         // Thumbnails load on background threads.
         let wait = match (i, editor.is_some()) {
             (4, _) if shot.recents => 5000,
@@ -180,7 +214,14 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
             }
         }
         let mut out = ctx.run_ui(input, |ui| {
-            if let Some(state) = &shot.transport_state {
+            if let Some(menu) = shot.menu.as_deref() {
+                if let Some(id) = menu.strip_prefix("id:") {
+                    egui::Popup::open_id(ui.ctx(), egui::Id::new(id));
+                } else if menu.starts_with("submenu:") {
+                    egui::Popup::open_id(ui.ctx(), egui::Id::new(if shot.window { "resize-menu" } else { "presets-menu" }));
+                }
+            }
+            if let Some(state) = shot.transport_state.as_deref().or(compact_add.then_some("idle")) {
                 let background = if ui.visuals().dark_mode {
                     egui::Color32::from_rgb(0x1c, 0x1c, 0x1e)
                 } else {
@@ -190,9 +231,9 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
                     .frame(egui::Frame::new().fill(background).inner_margin(egui::Margin::same(32)))
                     .show(ui, |ui| {
                         super::transport::set_preview(ui, state);
-                        super::transport::transport(ui, "0:00.0", "0:48.7", state.as_str() == "playing");
+                        super::transport::clock(ui, "0:00.0", "0:48.7", None);
                         super::widgets::gap(ui, theme::GROUP_GAP);
-                        super::transport::tools(ui, false, state.as_str() == "selected", &mut 20.0);
+                        super::transport::tools(ui, compact_add, state == "playing", state == "selected", &mut 20.0);
                     });
             } else {
                 if shot.recents {

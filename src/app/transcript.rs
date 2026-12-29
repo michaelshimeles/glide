@@ -8,12 +8,32 @@ use super::{
 use crate::engine::cleanup::transcript;
 use egui::{Align, Color32, RichText, Sense, Ui, vec2};
 
+fn key_banner(ui: &mut Ui, enabled: bool) {
+    let p = pal(ui);
+    egui::Frame::new()
+        .fill(theme::YELLOW.gamma_multiply(0.10))
+        .corner_radius(8)
+        .inner_margin(theme::GROUP_GAP as i8)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
+            ui.label(RichText::new("Mistral API key required").font(theme::semibold(theme::BODY)).color(p.accent_text));
+            widgets::caption(ui, "Add a key to transcribe new audio and remove filler words.");
+            widgets::gap(ui, theme::ROW_GAP);
+            if !enabled {
+                ui.disable();
+            }
+            if ui.add_sized([ui.available_width(), theme::CONTROL_H], egui::Button::new("Add API key")).clicked() {
+                super::key_settings::request(ui.ctx());
+            }
+        });
+}
+
 pub fn panel(ui: &mut Ui, ed: &mut Editor) {
-    widgets::heading_text(ui, "Transcript");
     let tl = &ed.project.timeline;
     let colors = pal(ui);
     let enabled = ed.voice.is_none() && ed.export.running.is_none();
     if tl.speech_tracks.is_empty() {
+        widgets::heading_text(ui, "Transcript");
         if !tl.speech.is_empty() && !ed.speech.busy() {
             widgets::caption(
                 ui,
@@ -34,6 +54,10 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                 "Remove fillers to review the full transcript and copy the cleaned text.",
             );
             widgets::gap(ui, theme::GROUP_GAP);
+            if !ed.speech.busy() && ed.speech.key_missing() {
+                key_banner(ui, ed.voice.is_none());
+                widgets::gap(ui, theme::GROUP_GAP);
+            }
             speech::panel(ui, ed);
             if let Some(super::editor::Deferred::Speech(action)) = ed.deferred.take() {
                 speech::perform(ed, action);
@@ -46,65 +70,34 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
         .iter()
         .map(|t| transcript::visible(tl, t, &ed.preview.scene.map))
         .collect();
-    let now = ui.input(|i| i.time);
-    ui.horizontal(|ui| {
-        widgets::segmented(
-            ui,
-            &mut ed.speech.clean,
-            &[(false, "Review"), (true, "Clean")],
-        );
-        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            let copied = now < ed.speech.copied_until;
-            if ui
-                .add_sized([118., theme::CONTROL_H], egui::Button::new(if copied { "Copied" } else { "Copy clean text" }))
-                .clicked()
-            {
-                ui.ctx().copy_text(
-                    tracks
-                        .iter()
-                        .map(|words| transcript::clean_text(words))
-                        .collect::<Vec<_>>()
-                        .join("\n\n"),
-                );
-                ed.speech.copied_until = now + 1.5;
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(1510));
-            }
-        });
-    });
-    let clean = ed.speech.clean;
     let count = tracks
         .iter()
         .flatten()
         .filter(|w| w.removed.is_none())
         .count();
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), theme::BODY_LINE_H), egui::Layout::left_to_right(Align::Center), |ui| {
+        ui.heading(RichText::new("Transcript").font(theme::semibold(theme::BODY)).color(colors.text));
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            let unit = if count == 1 { "word" } else { "words" };
+            widgets::caption(ui, &format!("{count} {unit}"));
+        });
+    });
+    // Keep the text in place when the last cut is restored.
+    let summary = if tl.speech.is_empty() { "No cuts applied".to_owned() } else { speech::summary(tl) };
+    widgets::caption(ui, &summary);
     widgets::gap(ui, theme::GROUP_GAP);
-    let mut summary = format!("{count} words");
-    if !tl.speech.is_empty() {
-        summary.push_str(&format!(" · {}", speech::summary(tl)));
-    }
-    ui.label(
-        RichText::new(summary)
-            .font(theme::semibold(theme::BODY)),
-    );
+    widgets::choice(ui, &mut ed.speech.clean, &[(false, "Review cuts"), (true, "Final text")]);
+    let clean = ed.speech.clean;
     if !transcript::covers_narration(tl) {
         widgets::caption(
             ui,
-            "New voice-overs are missing here. Turn cleanup off and on in Audio to analyze them.",
+            "To include new voice-overs, select Analyse in Audio.",
         );
     }
-    widgets::caption(
-        ui,
-        if clean {
-            "Click a word to jump to it."
-        } else {
-            "Click crossed-out words to restore them. Click underlined words to cut them again."
-        },
-    );
     if let Some(note) = &ed.speech.notice {
         widgets::caption(ui, note);
     }
-    widgets::panel_divider(ui);
+    widgets::gap(ui, theme::SECTION_GAP);
     let mut action = None;
     let mut seek = None;
     let red = if ui.visuals().dark_mode {
@@ -113,8 +106,10 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
         Color32::from_rgb(176, 56, 49)
     };
     let mut followed = false;
+    let text_height = (ui.available_height() - theme::TASK_GAP - theme::CONTROL_H).max(0.);
     egui::ScrollArea::vertical()
         .id_salt("transcript-text")
+        .max_height(text_height)
         .auto_shrink(false)
         .show(ui, |ui| {
             for (track, words) in tracks.iter().enumerate() {
@@ -163,6 +158,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                         seek = Some(at);
                     }
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().interact_size.y = theme::BODY_LINE_H;
                         ui.spacing_mut().item_spacing = vec2(theme::DETAIL_GAP, theme::DETAIL_GAP);
                         for (i, w) in paragraph.iter().enumerate() {
                             let next = paragraph[i + 1..].iter().find(|v| v.removed.is_none());
@@ -170,7 +166,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                             let active = w.removed.is_none()
                                 && w.start <= ed.playhead
                                 && ed.playhead < until;
-                            let mut text = RichText::new(w.text).size(theme::BODY).color(colors.text);
+                            let mut text = RichText::new(w.text).size(theme::BODY).line_height(Some(theme::BODY_LINE_H)).color(colors.text);
                             let mut edit = None;
                             if let Some(index) = w.removed {
                                 text = text.strikethrough().color(red);
@@ -205,13 +201,13 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                             if resp.secondary_clicked() && enabled {
                                 seek = Some(w.start);
                             }
-                            if edit.is_some() {
-                                resp.on_hover_text(if w.removed.is_some() {
-                                    "Restore phrase · Right-click to seek"
-                                } else {
-                                    "Remove phrase · Right-click to seek"
-                                });
-                            }
+                            resp.on_hover_text(if w.removed.is_some() {
+                                "Restore this phrase · Right-click to jump here"
+                            } else if edit.is_some() {
+                                "Cut this phrase · Right-click to jump here"
+                            } else {
+                                "Jump to this word"
+                            });
                         }
                     });
                     first = last;
@@ -219,6 +215,16 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
             }
             widgets::gap(ui, theme::GROUP_GAP);
         });
+    widgets::panel_divider(ui);
+    let now = ui.input(|i| i.time);
+    let label = if now < ed.speech.copied_until { "Copied" } else { "Copy final text" };
+    if ui.add_sized([ui.available_width(), theme::CONTROL_H], egui::Button::new(label)).clicked() {
+        ui.ctx().copy_text(
+            tracks.iter().map(|words| transcript::clean_text(words)).collect::<Vec<_>>().join("\n\n"),
+        );
+        ed.speech.copied_until = now + 1.5;
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(1510));
+    }
     if let Some(action) = action {
         speech::perform(ed, action);
     }

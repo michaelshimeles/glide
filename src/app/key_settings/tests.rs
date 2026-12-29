@@ -39,7 +39,7 @@ fn text_pos(output: &FullOutput, label: &str) -> Pos2 {
 }
 
 fn click(ctx: &Context, dialog: &mut Option<Dialog>, label: &str) -> FullOutput {
-    // Allow the modal to recenter after changing modes.
+    // Allow the dropdown to resize after changing modes.
     render(ctx, dialog, vec![]);
     let pos = text_pos(&render(ctx, dialog, vec![]), label);
     let button = |pressed| Event::PointerButton {
@@ -79,6 +79,74 @@ fn context() -> Context {
     let ctx = Context::default();
     theme::install_fonts(&ctx);
     ctx
+}
+
+#[test]
+fn command_comma_opens_settings_without_a_pointer() {
+    let ctx = context();
+    theme::apply(&ctx);
+    let mut dialog = None;
+    let input = egui::RawInput {
+        events: vec![Event::Key {
+            key: Key::Comma, physical_key: None, pressed: true, repeat: false,
+            modifiers: Modifiers::COMMAND,
+        }],
+        ..Default::default()
+    };
+    let _ = crate::app::test_frame(&ctx, input, |ui| {
+        show_with(ui, &mut dialog, true, Dialog::new);
+    });
+    assert!(dialog.is_some());
+}
+
+#[test]
+fn dropdown_tracks_settings_and_only_dismisses_on_outside_click() {
+    let ctx = context();
+    theme::apply(&ctx);
+    let mut dialog = Some(Dialog::preview("empty").unwrap());
+    let mut anchor = egui::Rect::NOTHING;
+    for _ in 0..4 {
+        let _ = crate::app::test_frame(&ctx, egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(800., 700.))),
+            ..Default::default()
+        }, |ui| {
+            let response = ui.put(egui::Rect::from_min_size(egui::pos2(560., 12.), vec2(90., 30.)), egui::Button::new("Settings"));
+            anchor = response.rect;
+            request_on_click(response);
+            show(ui, &mut dialog, true);
+        });
+    }
+    let popup = ctx.memory(|m| m.area_rect(popup_id())).unwrap();
+    assert_eq!(popup.right(), anchor.right());
+    assert_eq!(popup.top(), anchor.bottom() + theme::ROW_GAP);
+    assert_eq!(popup.width(), OUTER_W);
+    for (pos, inside) in [(popup.min + vec2(28., 24.), true), (egui::pos2(20., 500.), false)] {
+        let button = |pressed| Event::PointerButton {
+            pos, pressed, button: PointerButton::Primary, modifiers: Modifiers::NONE,
+        };
+        render(&ctx, &mut dialog, vec![Event::PointerMoved(pos), button(true)]);
+        render(&ctx, &mut dialog, vec![button(false)]);
+        assert_eq!(dialog.is_some(), inside);
+    }
+}
+
+#[test]
+fn descriptions_wrap_without_stretching_words() {
+    for state in ["empty", "remove", "error"] {
+        let ctx = context();
+        theme::apply(&ctx);
+        let mut dialog = Some(Dialog::preview(state).unwrap());
+        render(&ctx, &mut dialog, vec![]);
+        let out = render(&ctx, &mut dialog, vec![]);
+        let description = out.shapes.iter().find_map(|shape| match &shape.shape {
+            Shape::Text(t) if t.galley.text().contains("Mistral") && t.galley.rows.len() > 1 => Some(t),
+            _ => None,
+        }).unwrap();
+        assert!(!description.galley.job.justify);
+        assert_eq!(description.galley.job.sections[0].format.line_height, Some(theme::BODY_LINE_H));
+        let popup = ctx.memory(|m| m.area_rect(popup_id())).unwrap();
+        assert_eq!(description.pos.x - popup.left(), 17.);
+    }
 }
 
 #[test]

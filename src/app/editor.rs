@@ -7,7 +7,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use egui::{Align, Color32, CornerRadius, Layout, RichText, Sense, Stroke, Ui, vec2};
+use egui::{Align, Color32, CornerRadius, Layout, Sense, Stroke, Ui, vec2};
 
 use super::player::AudioPreview;
 use super::preview::Preview;
@@ -783,17 +783,22 @@ impl Editor {
 
     fn presets_menu(&mut self, ui: &mut Ui) {
         use crate::project::presets;
-        let response = widgets::flat_button_quiet(ui, "Presets", Some(widgets::Icon::AngleDown), false);
-        egui::Popup::menu(&response).show(|ui| {
-            ui.set_min_width(220.0);
+        let response = widgets::icon_button(ui, widgets::Icon::Columns, true);
+        widgets::menu_popup_sized(ui, &response, widgets::MENU_W)
+            .id(egui::Id::new("presets-menu"))
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+            widgets::menu_contents(ui, widgets::MENU_W);
             let list = presets::list();
             let default = presets::default_name();
+            widgets::menu_heading(ui, "Presets");
+            widgets::menu_section(ui, "Apply");
             if list.is_empty() {
-                ui.label(RichText::new("No presets yet").color(pal(ui).secondary));
+                widgets::menu_item_enabled(ui, "No presets yet", false, false);
             }
             for p in &list {
                 let label = if default.as_deref() == Some(p.name.as_str()) { format!("{}  (default)", p.name) } else { p.name.clone() };
-                if ui.button(label).on_hover_text("Apply this style").clicked() {
+                if widgets::menu_item(ui, &label, false).on_hover_text("Apply this style").clicked() {
                     match presets::load(p) {
                         Ok(style) => {
                             self.edit(|d| presets::apply(&mut d.style, &style));
@@ -804,23 +809,32 @@ impl Editor {
                     ui.close();
                 }
             }
-            ui.separator();
-            ui.label(RichText::new("Save current style as").color(pal(ui).secondary));
+            widgets::panel_divider(ui);
+            widgets::menu_section(ui, "Save current style as");
             ui.horizontal(|ui| {
-                let field = ui.add(widgets::singleline_text_edit(&mut self.preset_name).hint_text("Preset name").desired_width(140.0));
+                let save_w = 64.0;
+                let field_w = (ui.available_width() - save_w - theme::ROW_GAP).max(80.0);
+                let field = ui.add(
+                    widgets::singleline_text_edit(&mut self.preset_name)
+                        .hint_text("Preset name")
+                        .desired_width(field_w),
+                );
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if (ui.add_enabled(!self.preset_name.trim().is_empty(), egui::Button::new("Save")).clicked() || enter)
-                    && !self.preset_name.trim().is_empty()
-                {
+                let save = ui.add_enabled(
+                    !self.preset_name.trim().is_empty(),
+                    egui::Button::new("Save").min_size(vec2(save_w, theme::CONTROL_H)),
+                );
+                if (save.clicked() || enter) && !self.preset_name.trim().is_empty() {
                     match presets::save(&self.preset_name, &self.project.style, Some(&self.package.root)) {
                         Ok(p) => self.status = Some(format!("Saved preset “{}”", p.name)),
                         Err(e) => self.status = Some(format!("Couldn't save preset: {e:#}")),
                     }
                     self.preset_name.clear();
+                    ui.close();
                 }
             });
             if !list.is_empty() {
-                ui.separator();
+                widgets::panel_divider(ui);
                 widgets::menu_button(ui, "Default for new recordings", |ui| {
                     if widgets::menu_item(ui, "None", default.is_none()).clicked() {
                         let _ = presets::set_default(None);
@@ -835,7 +849,7 @@ impl Editor {
                 });
                 widgets::menu_button(ui, "Delete preset", |ui| {
                     for p in &list {
-                        if ui.button(&p.name).clicked() {
+                        if widgets::menu_item(ui, &p.name, false).clicked() {
                             if let Err(e) = presets::delete(p) {
                                 self.status = Some(format!("Couldn't delete preset: {e:#}"));
                             }
@@ -845,7 +859,7 @@ impl Editor {
                 });
             }
         });
-        response.on_hover_text("Apply or save a style preset");
+        response.on_hover_text("Presets · Apply or save a style");
     }
 
     pub(super) fn toolbar(&mut self, ui: &mut Ui, chrome: &mut super::home::Chrome) {
@@ -860,10 +874,9 @@ impl Editor {
                     // Center history on the window, independent of the project name.
                     let bar = ui.available_rect_before_wrap();
                     let center = bar.center().x - (f32::from(theme::toolbar_left()) - f32::from(theme::PANEL_INSET)) / 2.0;
-                    let edits = 2.0 * theme::CONTROL_H + theme::DETAIL_GAP + theme::GROUP_GAP
-                        + widgets::button_width(ui, "Presets", true);
-                    let trailing = chrome.record_width(ui) + theme::GROUP_GAP + theme::CONTROL_H + theme::GROUP_GAP + EXPORT_W;
-                    let edit_x = (center - edits / 2.0).min(bar.right() - trailing - theme::SECTION_GAP - edits);
+                    let pair_width = 2.0 * theme::CONTROL_H + theme::DETAIL_GAP;
+                    let trailing = pair_width + 2.0 * theme::GROUP_GAP + chrome.record_width(ui) + EXPORT_W;
+                    let edit_x = center - pair_width / 2.0;
                     chrome.navigation(ui, &self.project.name, Some(&self.package.root), edit_x - theme::SECTION_GAP);
                     ui.add_space((edit_x - ui.cursor().left()).max(0.0));
                     if widgets::icon_button(ui, widgets::Icon::ArrowRotateLeft, !self.undo.is_empty()).on_hover_text("Undo ⌘Z").clicked() {
@@ -872,13 +885,11 @@ impl Editor {
                     if widgets::icon_button(ui, widgets::Icon::ArrowRotateRight, !self.redo.is_empty()).on_hover_text("Redo ⇧⌘Z").clicked() {
                         self.redo();
                     }
-                    widgets::gap_x(ui, theme::GROUP_GAP);
-                    self.presets_menu(ui);
-
                     ui.add_space((ui.available_width() - trailing).max(0.0));
-                    chrome.record_controls(ui);
-                    widgets::gap_x(ui, theme::GROUP_GAP);
+                    self.presets_menu(ui);
                     super::key_settings::request_on_click(widgets::icon_button(ui, widgets::Icon::Cog, self.voice.is_none()));
+                    widgets::gap_x(ui, theme::GROUP_GAP);
+                    chrome.record_controls(ui);
                     widgets::gap_x(ui, theme::GROUP_GAP);
                     if widgets::primary_sized(ui, "Export", vec2(EXPORT_W, theme::CONTROL_H)).on_hover_text("Export… (⌘E)").clicked() {
                         self.export.open = true;
@@ -922,13 +933,13 @@ impl Editor {
                 timeline::ui(ui, self);
             });
 
-        // Keep the transport on the preview surface, above the timeline boundary.
+        // Reserve only the time strip below the preview.
         let canvas = if ui.visuals().dark_mode { Color32::from_rgb(0x1c, 0x1c, 0x1e) } else { Color32::from_rgb(0xe4, 0xe4, 0xe7) };
         egui::Panel::bottom("preview-playback")
-            .exact_size(super::transport::PLAY_SIZE + theme::GROUP_GAP)
+            .exact_size(super::transport::CLOCK_H)
             .resizable(false)
             .show_separator_line(false)
-            .frame(egui::Frame::new().fill(canvas).inner_margin(egui::Margin { bottom: theme::GROUP_GAP as i8, ..Default::default() }))
+            .frame(egui::Frame::new().fill(p.window))
             .show(ui, |ui| super::transport::playback(ui, self));
 
         // Preview.
@@ -965,14 +976,6 @@ impl Editor {
                     } else {
                         self.toggle_play();
                     }
-                }
-                let status = if self.speech.busy() { Some("Analyzing speech…") } else { self.status.as_deref() };
-                if let Some(s) = status {
-                    // Fit status in the bottom preview margin above the timeline.
-                    let at = egui::pos2(avail.left(), rect.bottom() + theme::DETAIL_GAP);
-                    let bounds = egui::Rect::from_min_size(at, vec2(avail.width(), theme::CAPTION_LINE_H));
-                    let text = RichText::new(s).size(theme::CAPTION).line_height(Some(theme::CAPTION_LINE_H)).color(p.secondary);
-                    ui.put(bounds, egui::Label::new(text).truncate()).on_hover_text(s);
                 }
                 // Just recorded: a quick way out without touching the editor.
                 if self.fresh && self.export.running.is_none() {

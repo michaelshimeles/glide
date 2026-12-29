@@ -63,15 +63,140 @@ pub fn disclosure(title: impl Into<egui::WidgetText>) -> egui::CollapsingHeader 
     })
 }
 
+/// Headless snapshot requests, set only by `snapshot::render`.
+fn snapshot_request(ui: &Ui) -> Option<String> {
+    ui.ctx().data(|d| d.get_temp::<String>(egui::Id::new("snapshot-menu-request")))
+}
+
+fn snapshot_claim(ui: &Ui, name: &str) -> bool {
+    if ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("snapshot-menu-used")).unwrap_or(false)) {
+        return false;
+    }
+    let claimed = snapshot_request(ui).as_deref() == Some(name);
+    if claimed {
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("snapshot-menu-used"), true));
+    }
+    claimed
+}
+
+/// Shared geometry for every dropdown menu, popup and combo-box list.
+pub const MENU_W: f32 = 280.0;
+pub const MENU_SUB_W: f32 = 220.0;
+pub const CONTEXT_MENU_W: f32 = 220.0;
+pub const MENU_INSET: i8 = theme::GROUP_GAP as i8;
+
+pub fn menu_frame(ui: &Ui) -> egui::Frame {
+    egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(MENU_INSET))
+}
+
+/// Give a menu's contents the same padded width and 4/8 pt rhythm everywhere.
+/// The area bounds include the popup frame's 1 pt stroke per side.
+pub fn menu_contents(ui: &mut Ui, outer_width: f32) {
+    ui.set_width((outer_width - 2.0 * f32::from(MENU_INSET) - 2.0).max(0.0));
+    ui.spacing_mut().menu_margin = egui::Margin::same(MENU_INSET);
+    ui.spacing_mut().item_spacing = vec2(theme::ROW_GAP, theme::DETAIL_GAP);
+}
+
+pub fn menu_popup<'a>(ui: &Ui, response: &'a Response) -> egui::Popup<'a> {
+    egui::Popup::menu(response)
+        .style(egui::style::StyleModifier::default())
+        .frame(menu_frame(ui))
+        .gap(theme::ROW_GAP)
+}
+
+/// A click-opened menu with an explicit outer width, matching `menu_contents`.
+pub fn menu_popup_sized<'a>(ui: &Ui, response: &'a Response, outer_width: f32) -> egui::Popup<'a> {
+    menu_popup(ui, response).width(outer_width - 2.0)
+}
+
+pub fn context_menu<'a>(ui: &Ui, response: &'a Response) -> egui::Popup<'a> {
+    egui::Popup::context_menu(response)
+        .style(egui::style::StyleModifier::default())
+        .frame(menu_frame(ui))
+        .gap(0.0)
+        .width(CONTEXT_MENU_W - 2.0)
+}
+
+pub fn context_menu_with_id<'a>(ui: &Ui, response: &'a Response, id: egui::Id) -> egui::Popup<'a> {
+    context_menu(ui, response).id(id)
+}
+
+/// Right-click menu for a row inside another popup. It keeps its own open
+/// state instead of using egui's single popup slot, so opening it does not
+/// replace the surrounding dropdown.
+pub fn nested_context_menu(ui: &Ui, response: &Response, id: egui::Id, add: impl FnOnce(&mut Ui)) {
+    let ctx = ui.ctx().clone();
+    let pass = ctx.cumulative_pass_nr();
+    let pos = if response.secondary_clicked() {
+        ctx.pointer_hover_pos().unwrap_or(response.rect.left_top())
+    } else {
+        // A closed parent must not restore a stale context menu when reopened.
+        let Some((last, pos)) = ctx.data(|d| d.get_temp::<(u64, egui::Pos2)>(id)) else { return };
+        if last + 1 < pass { return; }
+        pos
+    };
+    let mut is_open = true;
+    let out = egui::Popup::new(id, ctx.clone(), egui::PopupAnchor::Position(pos), ui.layer_id())
+        .kind(egui::PopupKind::Menu)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
+        .align(egui::RectAlign::TOP_START)
+        .style(egui::style::StyleModifier::default())
+        .frame(menu_frame(ui))
+        .gap(0.0)
+        .width(CONTEXT_MENU_W - 2.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .open_bool(&mut is_open)
+        .show(|ui| {
+            menu_contents(ui, CONTEXT_MENU_W);
+            add(ui);
+        });
+    if out.is_none() || !is_open {
+        ctx.data_mut(|d| d.remove::<(u64, egui::Pos2)>(id));
+    } else {
+        ctx.data_mut(|d| d.insert_temp(id, (pass, pos)));
+    }
+}
+
+pub fn menu_heading(ui: &mut Ui, title: &str) {
+    let p = pal(ui);
+    ui.label(RichText::new(title).font(theme::semibold(theme::BODY)).color(p.text));
+    gap(ui, theme::GROUP_GAP);
+}
+
+pub fn menu_section(ui: &mut Ui, title: &str) -> Response {
+    let p = pal(ui);
+    let label = ui.label(
+        RichText::new(title)
+            .font(theme::semibold(theme::CAPTION))
+            .line_height(Some(theme::CAPTION_LINE_H))
+            .color(p.secondary),
+    );
+    gap(ui, theme::ROW_GAP);
+    label
+}
+
+fn menu_popup_style() -> egui::style::StyleModifier {
+    egui::style::StyleModifier::new(|style| {
+        style.spacing.menu_margin = egui::Margin::same(MENU_INSET);
+        style.spacing.item_spacing = vec2(theme::ROW_GAP, theme::DETAIL_GAP);
+    })
+}
+
 /// Combo boxes use the same Chunk chevron as every other disclosure.
 pub fn combo_box(
+    ui: &Ui,
     id: &'static str,
     width: f32,
     selected: impl Into<egui::WidgetText>,
 ) -> egui::ComboBox {
+    if snapshot_claim(ui, &format!("combo:{id}")) {
+        let button_id = ui.make_persistent_id(egui::IdSalt::new(id));
+        egui::Popup::open_id(ui.ctx(), button_id.with("popup"));
+    }
     egui::ComboBox::from_id_salt(id)
         .width(width)
         .selected_text(selected)
+        .popup_style(menu_popup_style())
         .icon(|ui, rect, visuals, _| Icon::AngleDown.paint(ui, rect.center(), 12.0, visuals.fg_stroke.color))
 }
 
@@ -96,6 +221,7 @@ enum TextButtonKind {
     Quiet,
     Menu,
     MenuControl,
+    MenuIcon,
     IconText,
     Toggle,
 }
@@ -121,14 +247,16 @@ fn text_button(
     if kind != TextButtonKind::MenuControl {
         response.widget_info(|| match kind {
             TextButtonKind::Toggle => egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, selected, label),
-            TextButtonKind::IconText | TextButtonKind::Quiet => egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label),
+            TextButtonKind::IconText | TextButtonKind::Quiet | TextButtonKind::MenuIcon => {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label)
+            }
             TextButtonKind::MenuControl => unreachable!(),
             _ => egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, selected, label),
         });
     }
     let p = pal(ui);
-    let menu = matches!(kind, TextButtonKind::Menu | TextButtonKind::MenuControl);
-    let leading_icon = matches!(kind, TextButtonKind::IconText | TextButtonKind::Toggle);
+    let menu = matches!(kind, TextButtonKind::Menu | TextButtonKind::MenuControl | TextButtonKind::MenuIcon);
+    let leading_icon = matches!(kind, TextButtonKind::IconText | TextButtonKind::Toggle | TextButtonKind::MenuIcon);
     let fill = if !enabled {
         Color32::TRANSPARENT
     } else if selected && (menu || kind == TextButtonKind::Toggle) {
@@ -148,13 +276,15 @@ fn text_button(
     if response.has_focus() {
         ui.painter().rect_stroke(rect, 6, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
     }
-    let color = if !enabled {
+    let color = if !enabled && menu {
+        p.secondary
+    } else if !enabled {
         p.tertiary
     } else if selected && kind == TextButtonKind::Toggle {
         p.text
     } else if selected && !menu {
         theme::ON_YELLOW
-    } else if kind == TextButtonKind::Quiet || leading_icon {
+    } else if kind == TextButtonKind::Quiet || (leading_icon && kind != TextButtonKind::MenuIcon) {
         if response.hovered() { p.text } else { p.secondary }
     } else {
         p.text
@@ -220,13 +350,32 @@ pub fn flat_button_sized(ui: &mut Ui, label: &str, icon: Option<Icon>, selected:
 
 /// A full-width menu row with a stable hover frame and a Chunk checkmark.
 pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> Response {
+    menu_item_enabled(ui, label, selected, true)
+}
+
+pub fn menu_item_enabled(ui: &mut Ui, label: &str, selected: bool, enabled: bool) -> Response {
     let available = ui.available_width();
     let width = if available.is_finite() { available.max(140.0) } else { 140.0 };
-    text_button(ui, label, None, selected, true, width, theme::PROPERTY_H, TextButtonKind::Menu)
+    text_button(ui, label, None, selected, enabled, width, theme::PROPERTY_H, TextButtonKind::Menu)
+}
+
+/// A full-width menu action with a leading Chunk icon.
+pub fn menu_icon_item(ui: &mut Ui, label: &str, icon: Icon) -> Response {
+    menu_icon_item_enabled(ui, label, icon, true)
+}
+
+pub fn menu_icon_item_enabled(ui: &mut Ui, label: &str, icon: Icon, enabled: bool) -> Response {
+    let available = ui.available_width();
+    let width = if available.is_finite() { available.max(140.0) } else { 140.0 };
+    text_button(ui, label, Some(icon), false, enabled, width, theme::PROPERTY_H, TextButtonKind::MenuIcon)
 }
 
 /// A menu row which opens another menu, with a Chunk trailing chevron.
 pub fn menu_button(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) -> Response {
+    menu_button_sized(ui, label, MENU_SUB_W, add)
+}
+
+pub fn menu_button_sized(ui: &mut Ui, label: &str, outer_width: f32, add: impl FnOnce(&mut Ui)) -> Response {
     let available = ui.available_width();
     let width = if available.is_finite() { available.max(140.0) } else { 140.0 };
     let response = text_button(
@@ -239,7 +388,20 @@ pub fn menu_button(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) -> Respo
         theme::PROPERTY_H,
         TextButtonKind::Menu,
     );
-    egui::Popup::menu(&response).show(add);
+    use egui::containers::menu::{MenuConfig, MenuState, SubMenu};
+    let submenu_id = SubMenu::id_from_widget_id(response.id);
+    if snapshot_claim(ui, &format!("submenu:{label}")) {
+        // MenuState drops an open item that wasn't shown last pass; mark it
+        // shown this pass so the snapshot can open it before it has ever been drawn.
+        MenuState::mark_shown(ui.ctx(), submenu_id);
+        MenuState::from_ui(ui, |state, _| state.open_item = Some(submenu_id));
+    }
+    SubMenu::new()
+        .config(MenuConfig::new().style(menu_popup_style()))
+        .show(ui, &response, |ui| {
+            menu_contents(ui, outer_width);
+            add(ui);
+        });
     response
 }
 
@@ -336,7 +498,7 @@ pub fn repaint_compact_slider(
 ) {
     let track_width = track_width.min(response.rect.width());
     let track = egui::Rect::from_min_size(
-        egui::pos2(response.rect.right() - track_width, response.rect.top()),
+        response.rect.min,
         vec2(track_width, response.rect.height()),
     );
     let painter = ui.painter();
@@ -426,13 +588,16 @@ pub fn stepped_slider(ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::Ra
         let slider = egui::Slider::new(v, range)
             .clamping(egui::SliderClamping::Edits)
             .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: theme::SLIDER_KNOB_ASPECT });
-        let r = ui.add(
-            (if step > 0. { slider.step_by(step) } else { slider })
-                .suffix(suffix)
-                .max_decimals(2)
-                .custom_formatter(|n, _| format!("{n:.2}").trim_end_matches('0').trim_end_matches('.').to_owned())
-                .trailing_fill(true),
-        );
+        // Anchor the pair on the right, with the track before the editable value.
+        let r = ui.allocate_ui_with_layout(vec2(width, theme::PROPERTY_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.add(
+                (if step > 0. { slider.step_by(step) } else { slider })
+                    .suffix(suffix)
+                    .max_decimals(2)
+                    .custom_formatter(|n, _| format!("{n:.2}").trim_end_matches('0').trim_end_matches('.').to_owned())
+                    .trailing_fill(true),
+            )
+        }).inner;
         repaint_compact_slider(ui, &r, *v, value_range, false, track_width);
         changed = r.changed();
     });
@@ -670,7 +835,7 @@ mod tests {
             },
             |ui| {
                 ui.horizontal(|ui| {
-                    let combo = combo_box("height-check", theme::PROPERTY_W, "Auto").show_ui(ui, |_| {}).response;
+                    let combo = combo_box(ui, "height-check", theme::PROPERTY_W, "Auto").show_ui(ui, |_| {}).response;
                     let mut number = 1.0;
                     let input = ui.add(egui::DragValue::new(&mut number));
                     let mut text = String::new();
@@ -916,6 +1081,9 @@ pub fn color_edit(ui: &mut Ui, c: &mut crate::project::model::Color) -> bool {
     let mut col = Color32::from_rgba_unmultiplied(c.0[0], c.0[1], c.0[2], c.0[3]);
     let mut hsva = egui::ecolor::Hsva::from_srgba_unmultiplied(col.to_srgba_unmultiplied());
     let popup_id = ui.auto_id_with("color-picker");
+    if snapshot_claim(ui, "color") {
+        egui::Popup::open_id(ui.ctx(), popup_id);
+    }
     let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
     let side = vec2(theme::COLOR_TILE_SIDE, theme::COLOR_TILE_SIDE);
     let mut response = symbol_button(ui, "Edit color", true, side, false, |ui, center, _color| {
@@ -925,15 +1093,22 @@ pub fn color_edit(ui: &mut Ui, c: &mut crate::project::model::Color) -> bool {
         let stroke = if open { Stroke::new(2.0, p.accent_line) } else { Stroke::new(1.0, p.control_border) };
         ui.painter().rect_stroke(rect, 6, stroke, egui::StrokeKind::Inside);
     }).on_hover_text("Click to edit color");
-    egui::Popup::menu(&response)
+    const PICKER: f32 = 275.0;
+    const PICKER_OUTER: f32 = PICKER + 2.0 * MENU_INSET as f32 + 2.0;
+    let mut picked = false;
+    menu_popup_sized(ui, &response, PICKER_OUTER)
         .id(popup_id)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
-            ui.spacing_mut().slider_width = 275.0;
+            menu_contents(ui, PICKER_OUTER);
+            ui.spacing_mut().slider_width = PICKER;
             if egui::color_picker::color_picker_hsva_2d(ui, &mut hsva, egui::color_picker::Alpha::Opaque) {
-                response.mark_changed();
+                picked = true;
             }
         });
+    if picked {
+        response.mark_changed();
+    }
     col = Color32::from(hsva);
     let changed = response.changed();
     if changed {
@@ -948,6 +1123,7 @@ pub fn singleline_text_edit<'t>(text: &'t mut dyn egui::TextBuffer) -> egui::Tex
     egui::TextEdit::singleline(text)
         .min_size(vec2(0.0, theme::CONTROL_H))
         .margin(egui::Margin::symmetric(8, theme::DETAIL_GAP as i8))
+        .vertical_align(egui::Align::Center)
         .font(egui::FontId::proportional(theme::BODY))
 }
 
@@ -966,7 +1142,7 @@ pub fn fmt_time(ms: f64) -> String {
 pub fn icon_button(ui: &mut Ui, icon: Icon, enabled: bool) -> Response {
     let toolbar = matches!(
         icon,
-        Icon::AngleLeft | Icon::Cog | Icon::ArrowRotateLeft | Icon::ArrowRotateRight | Icon::ArrowULeftUp | Icon::ArrowURightUp
+        Icon::AngleLeft | Icon::Columns | Icon::Cog | Icon::ArrowRotateLeft | Icon::ArrowRotateRight | Icon::ArrowULeftUp | Icon::ArrowURightUp
     );
     let size = if toolbar { vec2(theme::CONTROL_H, theme::CONTROL_H) } else { vec2(26.0, 22.0) };
     if toolbar {
@@ -990,6 +1166,7 @@ fn icon_button_tone(ui: &mut Ui, icon: Icon, enabled: bool, size: egui::Vec2, qu
     let name = match icon {
         Icon::AngleLeft => "Back to recording setup",
         Icon::Cog => "Settings",
+        Icon::Columns => "Presets",
         Icon::ArrowRotateLeft | Icon::ArrowULeftUp => "Undo",
         Icon::ArrowRotateRight | Icon::ArrowURightUp => "Redo",
         _ => icon.slug(),
@@ -1093,7 +1270,7 @@ pub fn camera_look(ui: &mut Ui, c: &mut crate::project::model::CameraStyle) -> b
     });
     if !c.shape.is_square() {
         row(ui, "Aspect ratio", |ui| {
-            combo_box("camera-aspect", theme::PROPERTY_W, match c.aspect {
+            combo_box(ui, "camera-aspect", theme::PROPERTY_W, match c.aspect {
                 CameraAspect::Original => "Original", CameraAspect::Vertical => "9:16",
                 CameraAspect::Horizontal => "16:9", CameraAspect::Square => "1:1",
             }).show_ui(ui, |ui| {

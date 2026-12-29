@@ -19,6 +19,8 @@ pub const ON_YELLOW: Color32 = Color32::from_rgb(0x21, 0x1c, 0x09);
 /// Section headings use body size with semibold weight instead of a fourth size.
 pub const TITLE: f32 = 17.0;
 pub const BODY: f32 = 13.0;
+/// Comfortable line advance for wrapped 13 pt paragraphs.
+pub const BODY_LINE_H: f32 = 18.0;
 pub const CAPTION: f32 = 11.0;
 /// Comfortable line height for small, wrapping text.
 pub const CAPTION_LINE_H: f32 = 16.0;

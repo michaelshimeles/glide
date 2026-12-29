@@ -9,7 +9,7 @@ use egui::{Align, Color32, RichText, Sense, Ui, vec2};
 
 use super::editor::{Deferred, Editor, Selection, Tab};
 use super::theme::{self, pal};
-use super::widgets::{self, caption, fmt_time, switch};
+use super::widgets::{self, caption, fmt_time};
 use crate::engine::cleanup::review;
 use crate::fillers::{self, Draft};
 use crate::project::model::Timeline;
@@ -30,10 +30,20 @@ pub struct State {
     pub(super) notice: Option<String>,
     pub(super) clean: bool,
     pub(super) copied_until: f64,
+    key_missing: Option<bool>,
 }
 
 impl State {
+    pub(super) fn key_missing(&mut self) -> bool {
+        // Check only item metadata, once per project or Settings change.
+        *self.key_missing.get_or_insert_with(|| {
+            std::env::var_os("MISTRAL_API_KEY").is_none()
+                && matches!(crate::mistral_key::STORE.present(), Ok(false))
+        })
+    }
+
     pub(super) fn key_changed(&mut self) {
+        self.key_missing = None;
         if self
             .notice
             .as_deref()
@@ -232,12 +242,26 @@ pub fn poll(ed: &mut Editor) {
 
 const ACTION_W: f32 = 88.;
 
+fn detail_row(ui: &mut Ui, title: egui::Label, detail: &str, controls: impl FnOnce(&mut Ui, egui::Response)) {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), 40.), egui::Layout::left_to_right(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
+        let width = ui.available_width() - ACTION_W - theme::ROW_GAP;
+        let details = ui.allocate_ui_with_layout(vec2(width, 34.), egui::Layout::top_down(Align::Min), |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
+            ui.add(title);
+            caption(ui, detail);
+        });
+        controls(ui, details.response);
+    });
+}
+
 pub(super) fn summary(tl: &Timeline) -> String {
     let count = tl.speech.len();
     let seconds = tl.speech.iter().map(|m| m.saved_ms(tl)).sum::<f64>() / 1000.;
     let unit = if count == 1 { "cut" } else { "cuts" };
     let result = if tl.speech.iter().any(|m| m.voice_id.is_some()) { "of narration" } else { "saved" };
-    format!("{count} {unit} · {seconds:.1} s {result}")
+    format!("{count} {unit} · {seconds:.1} sec {result}")
 }
 
 pub fn panel(ui: &mut Ui, ed: &mut Editor) {
@@ -246,42 +270,43 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
     let has_voice = !tl.voiceovers.is_empty();
     let available = has_voice || ed.rec.meta.mic.is_some();
     let busy = ed.speech.busy();
+    let saved = crate::engine::cleanup::transcript::covers_narration(tl);
     let enabled = ed.voice.is_none() && ed.export.running.is_none();
     let mut action = None;
     ui.scope(|ui| {
-        widgets::control_row(ui, "Remove fillers", theme::CONTROL_H, |ui| {
-            let mut on = active || busy;
-            ui.add_enabled_ui(enabled && (available || active || busy), |ui| {
-                let label = if busy { "Cancel cleanup" } else if active { "Restore all cuts" } else { "Remove fillers" };
-                if switch(ui, label, &mut on).on_hover_text(label).changed() {
-                    action = Some(if busy { Action::Cancel } else if active { Action::RestoreAll } else { Action::Start });
-                }
-            });
-        });
-        if busy {
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-                widgets::Icon::Activity.paint(ui, rect.center(), 16.0, pal(ui).secondary);
-                caption(ui, "Analyzing speech…");
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("Cancel").clicked() {
-                        action = Some(Action::Cancel);
-                    }
-                });
-            });
+        let (label, command, tip) = if busy {
+            ("Cancel", Action::Cancel, "Cancel speech analysis")
         } else if active {
-            ui.horizontal(|ui| {
-                caption(ui, &summary(tl));
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add_enabled(enabled, egui::Button::new("Re-analyse").min_size(vec2(ACTION_W, theme::PROPERTY_H)))
-                        .on_hover_text("Replace current speech cuts. Sends narration to Mistral if it isn’t cached.")
-                        .clicked()
-                    {
-                        action = Some(Action::Reanalyze);
-                    }
-                });
-            });
-            widgets::gap(ui, theme::ROW_GAP);
+            ("Analyse", Action::Reanalyze, "Replace current cuts. Uncached narration is sent to Mistral.")
+        } else if saved {
+            ("Analyse", Action::Start, "Reapply saved cuts offline")
+        } else {
+            ("Analyse", Action::Start, "Find and remove filler words")
+        };
+        let mut button = |ui: &mut Ui| {
+            let button = egui::Button::new(label).min_size(vec2(ACTION_W, theme::CONTROL_H));
+            if ui.add_enabled(busy || (enabled && (available || saved || active)), button).on_hover_text(tip).clicked() {
+                action = Some(command);
+            }
+        };
+        if busy || active {
+            let detail = if busy { "Analysing speech…".to_owned() } else { summary(tl) };
+            detail_row(ui, egui::Label::new("Remove fillers"), &detail, |ui, _| button(ui));
+        } else {
+            // Give the longer disclosure about uploading audio the full panel width.
+            widgets::control_row(ui, "Remove fillers", theme::CONTROL_H, button);
+            if saved {
+                caption(ui, "Saved cuts can be reapplied offline.");
+            } else if !available {
+                caption(ui, "Record a voice-over or use a recording with microphone audio.");
+            } else if has_voice {
+                caption(ui, "Sends full voice-overs to Mistral. Only narration is shortened.");
+            } else {
+                caption(ui, "Sends the full microphone track to Mistral. Cuts shorten video and audio together.");
+            }
+        }
+        if active && !busy {
+            widgets::gap(ui, theme::GROUP_GAP);
             egui::ScrollArea::vertical().id_salt("speech-joins").max_height(220.).auto_shrink([false, true]).show(ui, |ui| {
                 for (i, mark) in tl.speech.iter().enumerate() {
                     let selected = ed.speech.focus == Some(i);
@@ -303,14 +328,6 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                     }
                 }
             });
-        } else if crate::engine::cleanup::transcript::covers_narration(tl) {
-            caption(ui, "Turn on to reapply saved cuts offline.");
-        } else if !available {
-            caption(ui, "Record a voice-over or use a recording with microphone audio.");
-        } else if has_voice {
-            caption(ui, "Sends full voice-overs to Mistral. Only narration is shortened.");
-        } else {
-            caption(ui, "Sends the full microphone track to Mistral. Cuts shorten video and audio together.");
         }
         if let Some(note) = &ed.speech.notice {
             widgets::gap(ui, theme::ROW_GAP);
@@ -327,34 +344,30 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
 
 fn cut_row(ui: &mut Ui, i: usize, words: &str, timing: &str, selected: bool, playing: bool) -> Option<Action> {
     let mut action = None;
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), 40.), egui::Layout::left_to_right(Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
-        let icon = if playing { widgets::Icon::Pause } else { widgets::Icon::Play };
-        let play = widgets::icon_button(ui, icon, true);
-        let label = if playing { "Pause" } else { "Play" };
-        play.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), format!("{label} cut {}", i+1)));
-        if play.has_focus() {
-            ui.painter().rect_stroke(play.rect, 5, egui::Stroke::new(1.5, pal(ui).text), egui::StrokeKind::Inside);
+    let label = egui::Label::new(format!("{}.  {words}", i+1)).selectable(false);
+    let label = if selected { label.wrap() } else { label.truncate() };
+    detail_row(ui, label, timing, |ui, details| {
+        let preview = details.interact(Sense::click());
+        let verb = if playing { "Pause" } else { "Preview" };
+        preview.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), format!("{verb} cut {}", i+1)));
+        if preview.has_focus() {
+            ui.painter().rect_stroke(preview.rect, 5, egui::Stroke::new(1.5, pal(ui).text), egui::StrokeKind::Inside);
         }
-        if play.on_hover_text(format!("{label} cut {}", i+1)).clicked() {
+        if preview.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{verb} cut: {words}")).clicked() {
             action = Some(Action::Listen(i));
         }
-        let width = ui.available_width() - ACTION_W - theme::ROW_GAP;
-        ui.allocate_ui_with_layout(vec2(width, 34.), egui::Layout::top_down(Align::Min), |ui| {
-            ui.set_width(width);
-            ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
-            let label = egui::Label::new(format!("{}.  {words}", i+1)).sense(Sense::click());
-            let label = if selected { label.wrap() } else { label.truncate() };
-            if ui.add(label).on_hover_text(words).clicked() {
-                action = Some(Action::Listen(i));
-            }
-            caption(ui, timing);
-        });
-        if ui.add_sized(vec2(ACTION_W, theme::PROPERTY_H), egui::Button::new("Restore"))
-            .on_hover_text(format!("Restore cut {}", i+1)).clicked()
-        {
+        let restore = ui.add_sized(vec2(ACTION_W, theme::PROPERTY_H), egui::Button::new("Restore"))
+            .on_hover_text("Restore this cut · Right-click to restore all cuts");
+        if restore.clicked() {
             action = Some(Action::Restore(i));
         }
+        widgets::context_menu(ui, &restore).show(|ui| {
+            widgets::menu_contents(ui, widgets::CONTEXT_MENU_W);
+            if widgets::menu_item(ui, "Restore all cuts", false).clicked() {
+                action = Some(Action::RestoreAll);
+                ui.close();
+            }
+        });
     });
     action
 }
@@ -365,7 +378,7 @@ mod tests {
     use egui::{Context, Event, PointerButton, Pos2, RawInput, Rect};
 
     #[test]
-    fn long_cut_keeps_play_and_restore_in_their_columns() {
+    fn long_cut_keeps_preview_and_restore_in_their_columns() {
         let ctx = Context::default();
         theme::apply(&ctx);
         let width = theme::PANEL_W - 2. * f32::from(theme::PANEL_INSET);

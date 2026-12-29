@@ -9,15 +9,6 @@ use crate::engine::geom::v2;
 use crate::engine::spring::SpringConfig;
 use crate::project::model::*;
 
-const GRADIENTS: [(&str, [u8; 3], [u8; 3], f64); 6] = [
-    ("Dusk", [255, 120, 80], [130, 70, 220], 135.0),
-    ("Ocean", [40, 160, 255], [20, 220, 190], 120.0),
-    ("Candy", [255, 110, 196], [120, 115, 245], 90.0),
-    ("Forest", [30, 120, 90], [150, 210, 120], 160.0),
-    ("Night", [20, 24, 40], [70, 60, 120], 180.0),
-    ("Paper", [245, 245, 240], [220, 220, 215], 180.0),
-];
-
 pub fn ui(ui: &mut Ui, ed: &mut Editor) {
     ui.spacing_mut().item_spacing.y = theme::ROW_GAP;
     if ed.selection == Selection::None && ed.tab == Tab::Transcript {
@@ -81,6 +72,26 @@ pub(super) fn delete_action(ui: &mut Ui, ed: &mut Editor) -> bool {
         widgets::icon_text_button(ui, widgets::Icon::Trash, label, None)
     }).inner;
     if delete.on_hover_text(format!("{label} (⌫)")).on_disabled_hover_text("Keep at least one clip in the timeline.").clicked() {
+        ed.delete_selection();
+        return true;
+    }
+    false
+}
+
+/// The same delete command as a full-width row for the timeline context menu.
+pub(super) fn menu_delete_action(ui: &mut Ui, ed: &mut Editor) -> bool {
+    let label = match ed.selection {
+        Selection::None => return false,
+        Selection::Slice(_) => "Delete clip",
+        Selection::Zoom(_) => "Delete zoom",
+        Selection::Mask(_) => "Delete mask",
+        Selection::Layout(_) => "Delete camera layout",
+    };
+    let last_clip = matches!(ed.selection, Selection::Slice(_)) && ed.project.timeline.slices.len() <= 1;
+    let delete = widgets::menu_icon_item_enabled(ui, label, widgets::Icon::Trash, !last_clip)
+        .on_hover_text(format!("{label} (⌫)"))
+        .on_disabled_hover_text("Keep at least one clip in the timeline.");
+    if delete.clicked() {
         ed.delete_selection();
         return true;
     }
@@ -253,13 +264,24 @@ mod tests {
             _ => None,
         }).collect();
         assert_eq!(swatches.len(), GRADIENTS.len());
-        assert!(swatches.iter().all(|(rect, rounded)| rect.size() == vec2(38.0, 38.0) && *rounded), "{swatches:?}");
+        let side = (280. - 6. * theme::ROW_GAP) / 7. - 2.;
+        assert!(swatches.iter().all(|(rect, rounded)| (rect.size() - vec2(side, side)).length() < 0.1 && *rounded), "{swatches:?}");
         let first = swatches.first().unwrap().0;
         assert!((first.left() - 1.0).abs() < 0.01);
         assert!(swatches.iter().all(|(rect, _)| (rect.center().y - first.center().y).abs() < 0.01), "tiles wrapped: {swatches:?}");
-        assert!((swatches.last().unwrap().0.right() - 279.0).abs() < 0.01, "tiles do not fill the 280 pt row: {swatches:?}");
+        // Seven fractional tile widths accumulate a fraction of a pixel of layout rounding.
+        assert!((swatches.last().unwrap().0.right() - 279.0).abs() < 0.125, "tiles do not fill the 280 pt row: {swatches:?}");
         for pair in swatches.windows(2) {
             assert!((pair[1].0.left() - pair[0].0.right() - theme::ROW_GAP - 2.0).abs() < 0.01);
+        }
+        for ((rect, _), &(_, stops)) in swatches.iter().zip(GRADIENTS) {
+            let pos = rect.center();
+            let button = |pressed| Event::PointerButton {
+                pos, pressed, button: PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+            };
+            render_background(&ctx, &mut ed, vec![Event::PointerMoved(pos), button(true)]);
+            render_background(&ctx, &mut ed, vec![button(false)]);
+            assert_eq!(ed.project.style.background, Background::Gradient { angle: 90., stops: stops.to_vec() });
         }
         drop(ed);
         std::fs::remove_dir_all(dir).unwrap();
@@ -342,15 +364,26 @@ fn swatch(ui: &mut Ui, side: f32, selected: bool, name: &str, paint: impl FnOnce
     resp.clicked()
 }
 
-fn gradient_swatch(painter: &egui::Painter, rect: egui::Rect, a: Color32, b: Color32) {
-    let outline = widgets::bubble_outline(rect.shrink(1.0), SWATCH_RADIUS.into(), 0.0);
+fn gradient_swatch(painter: &egui::Painter, rect: egui::Rect, stops: &[(Color, f64)]) {
+    let rect = rect.shrink(1.0);
+    let outline = widgets::bubble_outline(rect, SWATCH_RADIUS.into(), 0.0);
+    let rgb = |(Color([r, g, b, _]), _): (Color, f64)| Color32::from_rgb(r, g, b);
+    let left = rgb(stops[0]);
+    let right = rgb(stops[stops.len() - 1]);
+    let middle = if stops.len() == 3 { rgb(stops[1]) } else { widgets::lerp_color(left, right, 0.5) };
     let mut mesh = egui::Mesh::default();
-    for point in outline {
-        let t = ((point.x - rect.left()) / rect.width() + (point.y - rect.top()) / rect.height()) / 2.0;
-        mesh.colored_vertex(point, widgets::lerp_color(a, b, t));
+    for (i, &point) in outline.iter().enumerate() {
+        let t = (point.x - rect.left()) / rect.width();
+        let color = if t < 0.5 { widgets::lerp_color(left, middle, t * 2.) } else { widgets::lerp_color(middle, right, t * 2. - 1.) };
+        mesh.colored_vertex(point, color);
+        // Split both horizontal edges so the 50% stop spans the full height.
+        let next = outline[(i + 1) % outline.len()];
+        if (point.x < rect.center().x) != (next.x < rect.center().x) {
+            mesh.colored_vertex(egui::pos2(rect.center().x, point.y), middle);
+        }
     }
     let center = mesh.vertices.len() as u32;
-    mesh.colored_vertex(rect.center(), widgets::lerp_color(a, b, 0.5));
+    mesh.colored_vertex(rect.center(), middle);
     for i in 0..center {
         mesh.add_triangle(center, i, (i + 1) % center);
     }
@@ -402,24 +435,23 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
             Background::Gradient { angle, stops } => {
                 let side = gradient_tile_side(ui);
                 ui.horizontal(|ui| {
-                    // No trailing automatic gap: six squares and five explicit
-                    // gaps consume exactly the parent's available width.
+                    // Explicit gaps keep the swatches in a single row.
                     ui.spacing_mut().item_spacing = vec2(0.0, theme::ROW_GAP);
-                    for (index, (name, a, b, ang)) in GRADIENTS.into_iter().enumerate() {
+                    for (index, &(name, preset)) in GRADIENTS.iter().enumerate() {
                         if index > 0 {
                             ui.add_space(theme::ROW_GAP);
                         }
-                        let (ca, cb) = (Color32::from_rgb(a[0], a[1], a[2]), Color32::from_rgb(b[0], b[1], b[2]));
-                        let sel = stops.first().map(|s| s.0) == Some(Color::rgb(a[0], a[1], a[2]));
-                        if swatch(ui, side, sel, name, |p, r| gradient_swatch(p, r, ca, cb)) {
-                            *angle = ang;
-                            *stops = vec![(Color::rgb(a[0], a[1], a[2]), 0.0), (Color::rgb(b[0], b[1], b[2]), 1.0)];
+                        if swatch(ui, side, stops == preset, name, |p, r| gradient_swatch(p, r, preset)) {
+                            *angle = 90.;
+                            *stops = preset.to_vec();
                         }
                     }
                 });
                 slider(ui, "Angle", angle, 0.0..=360.0, "°");
+                let count = stops.len();
                 for (i, (c, _)) in stops.iter_mut().enumerate() {
-                    widgets::control_row(ui, if i == 0 { "From" } else { "To" }, theme::COLOR_TILE_SIDE, |ui| {
+                    let label = if i == 0 { "From" } else if i + 1 == count { "To" } else { "Middle" };
+                    widgets::control_row(ui, label, theme::COLOR_TILE_SIDE, |ui| {
                         widgets::color_edit(ui, c);
                     });
                 }
@@ -456,7 +488,7 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
     divided_section(ui, "Frame", |ui| {
         row(ui, "Aspect ratio", |ui| {
             let label = Aspect::PRESETS.iter().find(|(_, a)| *a == s.aspect).map_or("Custom", |(n, _)| n);
-            widgets::combo_box("aspect", theme::PROPERTY_W, label).show_ui(ui, |ui| {
+            widgets::combo_box(ui, "aspect", theme::PROPERTY_W, label).show_ui(ui, |ui| {
                 for (n, a) in Aspect::PRESETS {
                     widgets::selectable_value(ui, &mut s.aspect, a, n);
                 }
@@ -466,7 +498,7 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
             use crate::project::model::DeviceFrame as D;
             let options = [(D::None, "None"), (D::Laptop, "Laptop"), (D::Phone, "Phone"), (D::Tablet, "Tablet")];
             let name = options.iter().find(|(d, _)| *d == s.device).unwrap().1;
-            widgets::combo_box("device-frame", theme::PROPERTY_W, name).show_ui(ui, |ui| {
+            widgets::combo_box(ui, "device-frame", theme::PROPERTY_W, name).show_ui(ui, |ui| {
                 for (value, label) in options { widgets::selectable_value(ui, &mut s.device, value, label); }
             });
         });
@@ -520,13 +552,28 @@ fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &st
 fn spring_picker(ui: &mut Ui, id: &str, cfg: &mut Option<SpringConfig>, presets: &[(&str, Option<SpringConfig>)]) {
     let options: Vec<_> = presets.iter().map(|(name, preset)| (*preset, *name)).collect();
     widgets::choice(ui, cfg, &options);
+    spring_controls(ui, id, cfg, "Customize");
+}
+
+fn spring_controls(ui: &mut Ui, id: &str, cfg: &mut Option<SpringConfig>, title: &str) {
     if let Some(c) = cfg {
-        widgets::disclosure("Customize").id_salt(id).show(ui, |ui| {
+        widgets::disclosure(title).id_salt(id).show(ui, |ui| {
             slider(ui, "Rigidity", &mut c.stiffness, 5.0..=1500.0, "");
             slider(ui, "Smoothness", &mut c.damping, 5.0..=200.0, "");
             slider(ui, "Momentum", &mut c.mass, 0.1..=15.0, "");
         });
     }
+}
+
+fn cursor_picker<T: Copy + PartialEq>(ui: &mut Ui, id: &'static str, label: &str, value: &mut T, choices: &[(T, &str)]) {
+    let selected = choices.iter().find(|(v, _)| v == value).map_or("Custom", |(_, name)| *name);
+    widgets::control_row(ui, label, theme::CONTROL_H, |ui| {
+        widgets::combo_box(ui, id, theme::PROPERTY_W, selected).show_ui(ui, |ui| {
+            for &(option, name) in choices {
+                widgets::selectable_value(ui, value, option, name);
+            }
+        });
+    });
 }
 
 fn cursor(ui: &mut Ui, d: &mut Project, no_data: bool) {
@@ -538,22 +585,20 @@ fn cursor(ui: &mut Ui, d: &mut Project, no_data: bool) {
         let mut show = !c.hide;
         if toggle_row(ui, "Show cursor", &mut show) { c.hide = !show; }
         slider(ui, "Size", &mut c.size, 0.5..=4.0, "×");
-        widgets::control_row(ui, "Style", theme::CONTROL_H, |ui| {
-            segmented(ui, &mut c.skin, &[(CursorSkin::Touch, "Touch"), (CursorSkin::Vector, "Vector"), (CursorSkin::System, "System")]);
-        });
+        cursor_picker(ui, "cursor-style", "Style", &mut c.skin, &[
+            (CursorSkin::System, "Original cursor"),
+            (CursorSkin::Vector, "Vector cursor"),
+            (CursorSkin::Touch, "Touch circle"),
+        ]);
     });
     divided_section(ui, "Movement", |ui| {
-        spring_picker(
-            ui,
-            "Smoothing",
-            &mut c.smoothing,
-            &[
-                ("Smooth", Some(SpringConfig::CURSOR_SMOOTH)),
-                ("Medium", Some(SpringConfig::CURSOR_MEDIUM)),
-                ("Rapid", Some(SpringConfig::CURSOR_RAPID)),
-                ("Off", None),
-            ],
-        );
+        cursor_picker(ui, "cursor-motion", "Smoothing", &mut c.smoothing, &[
+            (None, "Off"),
+            (Some(SpringConfig::CURSOR_RAPID), "Responsive"),
+            (Some(SpringConfig::CURSOR_SMOOTH), "Balanced"),
+            (Some(SpringConfig::CURSOR_MEDIUM), "Gentle"),
+        ]);
+        spring_controls(ui, "Smoothing", &mut c.smoothing, "Adjust smoothing");
         percent(ui, "Tilt", &mut c.tilt, 0.0..=1.0);
     });
     divided_section(ui, "Visibility and looping", |ui| {
@@ -702,7 +747,7 @@ fn transcribe_controls(ui: &mut Ui, ed: &mut Editor) {
             if m.is_downloaded() { format!("{} (downloaded)", m.name()) } else { format!("{} ({} MB download)", m.name(), m.size_mb()) }
         };
         row(ui, "Model", |ui| {
-            widgets::combo_box("whisper-model", theme::PROPERTY_W, label(model)).show_ui(ui, |ui| {
+            widgets::combo_box(ui, "whisper-model", theme::PROPERTY_W, label(model)).show_ui(ui, |ui| {
                 for m in Model::ALL {
                     widgets::selectable_value(ui, &mut model, m, &label(m));
                 }
@@ -731,7 +776,6 @@ fn audio(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
     let narration = !d.timeline.voiceovers.is_empty();
     let a = &mut d.style.audio;
     section(ui, "Audio mix", |ui| {
-        volume(ui, "Master volume", &mut a.volume, 2.);
         let peaks = *ed.peaks.lock().unwrap_or_else(|e| e.into_inner());
         let silent = |p: Option<f32>| peaks.is_some() && super::editor::TrackPeaks::silent(p);
         if mic {
@@ -743,6 +787,7 @@ fn audio(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
                 caption(ui, "The microphone track is silent.");
             }
         }
+        volume(ui, "Master volume", &mut a.volume, 2.);
         if system {
             let mut on = !a.mute_system;
             if toggle_row(ui, "System audio", &mut on) {
@@ -928,7 +973,7 @@ fn slice_panel(ui: &mut Ui, d: &mut Project, id: u64) {
     section(ui, "Clip", |ui| {
         caption(ui, &format!("Source {} – {}", widgets::fmt_time(s.start), widgets::fmt_time(s.end)));
         row(ui, "Speed", |ui| {
-            widgets::combo_box("clip-speed", theme::PROPERTY_W, format!("{}×", s.speed)).show_ui(ui, |ui| {
+            widgets::combo_box(ui, "clip-speed", theme::PROPERTY_W, format!("{}×", s.speed)).show_ui(ui, |ui| {
                 for sp in [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 8.0] {
                     widgets::selectable_value(ui, &mut s.speed, sp, &format!("{sp}×"));
                 }

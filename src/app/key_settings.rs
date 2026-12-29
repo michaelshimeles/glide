@@ -10,20 +10,39 @@ use zeroize::{Zeroize, Zeroizing};
 // Four equal columns, with the last two reserved for footer actions.
 const COL: f32 = 96.;
 const WIDTH: f32 = 4. * COL + 3. * theme::ROW_GAP;
+/// Outer popup width: content plus the shared 16 pt menu padding and 1 pt stroke.
+const OUTER_W: f32 = WIDTH + 2.0 * (widgets::MENU_INSET as f32) + 2.0;
 const FIELD_INSET: f32 = 8.;
+fn popup_id() -> Id {
+    Id::new("mistral-settings")
+}
 
 fn request_id() -> Id {
     Id::new("open-mistral-settings")
 }
 
+fn anchor_id() -> Id {
+    Id::new("mistral-settings-anchor")
+}
+
 pub fn button(ui: &mut Ui) {
-    request_on_click(ui.button("Settings"));
+    if ui.button("Settings").clicked() {
+        request(ui.ctx());
+    }
+}
+
+/// Inline actions open the same dropdown anchored to the toolbar cog.
+pub(super) fn request(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(request_id(), true));
 }
 
 pub fn request_on_click(response: egui::Response) {
+    let ctx = response.ctx.clone();
+    // Remember the control every frame so the dropdown stays anchored under it.
+    ctx.data_mut(|d| d.insert_temp(anchor_id(), response.rect));
     let response = response.on_hover_text("Settings · Mistral API key  ⌘,");
     if response.clicked() {
-        response.ctx.data_mut(|d| d.insert_temp(request_id(), true));
+        request(&ctx);
     }
 }
 
@@ -127,11 +146,8 @@ impl Dialog {
     }
 
     fn field(&mut self, ui: &mut Ui) -> bool {
-        let label = ui.label(
-            RichText::new(if self.saved { "New API key" } else { "API key" })
-                .font(theme::semibold(theme::BODY)),
-        );
-        widgets::gap(ui, theme::ROW_GAP);
+        let field_label = if self.saved { "New API key" } else { "API key" };
+        let label = widgets::menu_section(ui, field_label);
         let enter = ui
             .horizontal(|ui| {
                 let p = theme::pal(ui);
@@ -208,20 +224,19 @@ impl Dialog {
         let removing = self.mode == Mode::Remove;
         let editing = !self.saved || self.mode == Mode::Replace;
         let size = vec2(COL, theme::CONTROL_H);
-        ui.heading(
-            RichText::new(if removing {
-                "Remove Mistral API key?"
-            } else {
-                "Mistral API key"
-            })
-            .font(theme::semibold(theme::TITLE)),
-        );
-        widgets::gap(ui, theme::ROW_GAP);
-        ui.label(if removing {
+        widgets::menu_heading(ui, if removing {
+            "Remove Mistral API key?"
+        } else {
+            "Mistral API key"
+        });
+        let description = if removing {
             "This removes the key from macOS Keychain for both the app and CLI. Your edits stay intact. The key stays valid at Mistral."
         } else {
             "When you remove fillers, Glide sends narration to Mistral for transcription and cut suggestions. Mistral bills your account."
-        });
+        };
+        ui.add(egui::Label::new(
+            RichText::new(description).line_height(Some(theme::BODY_LINE_H)),
+        ));
         if self.environment_override {
             widgets::gap(ui, theme::GROUP_GAP);
             ui.label(RichText::new("Using MISTRAL_API_KEY").font(theme::semibold(theme::BODY)));
@@ -245,7 +260,9 @@ impl Dialog {
         }
         if let Some(error) = &self.error {
             widgets::gap(ui, theme::ROW_GAP);
-            ui.colored_label(red, error);
+            ui.add(egui::Label::new(
+                RichText::new(error).line_height(Some(theme::BODY_LINE_H)).color(red),
+            ));
         }
         widgets::panel_divider(ui);
         let mut changed = false;
@@ -315,10 +332,24 @@ impl Dialog {
     }
 }
 
+/// Used only when no Settings control has been drawn yet (isolated previews).
+fn fallback_anchor(ctx: &egui::Context) -> egui::Rect {
+    let screen = ctx.content_rect();
+    let size = egui::vec2(theme::CONTROL_H, theme::CONTROL_H);
+    let gap = theme::GROUP_GAP as f32;
+    egui::Rect::from_min_size(
+        egui::pos2(screen.right() - gap - size.x, screen.top() + 8.0),
+        size,
+    )
+}
+
 /// Return true after a successful save or removal.
 pub fn show(ui: &mut Ui, dialog: &mut Option<Dialog>, available: bool) -> bool {
+    show_with(ui, dialog, available, Dialog::open)
+}
+
+fn show_with(ui: &mut Ui, dialog: &mut Option<Dialog>, available: bool, load: impl FnOnce() -> Dialog) -> bool {
     let ctx = ui.ctx().clone();
-    let dark = ui.visuals().dark_mode;
     let requested = ctx
         .data_mut(|data| data.remove_temp::<bool>(request_id()))
         .unwrap_or(false)
@@ -328,29 +359,39 @@ pub fn show(ui: &mut Ui, dialog: &mut Option<Dialog>, available: bool) -> bool {
         return false;
     }
     if requested && dialog.is_none() {
-        *dialog = Some(Dialog::open());
+        *dialog = Some(load());
     }
     let Some(state) = dialog else { return false };
-    let palette = theme::palette(dark);
-    let out = egui::Modal::new(Id::new("mistral-settings"))
-        .frame(
-            egui::Frame::new()
-                .fill(palette.popover)
-                .stroke(Stroke::new(0.5, palette.control_border))
-                .corner_radius(14)
-                .inner_margin(Margin::same(theme::SECTION_GAP as i8))
-                .shadow(egui::epaint::Shadow {
-                    offset: [0, 12],
-                    blur: 40,
-                    spread: 0,
-                    color: Color32::from_black_alpha(if dark { 90 } else { 45 }),
-                }),
-        )
-        .show(&ctx, |ui| state.draw(ui));
-    if out.should_close() {
+    let anchor = ctx
+        .data(|data| data.get_temp::<egui::Rect>(anchor_id()))
+        .unwrap_or_else(|| fallback_anchor(&ctx));
+    let mut open = true;
+    let out = egui::Popup::new(
+        popup_id(),
+        ctx.clone(),
+        egui::PopupAnchor::ParentRect(anchor),
+        ui.layer_id(),
+    )
+    .kind(egui::PopupKind::Menu)
+    // Justified layouts also stretch the spaces in wrapped paragraphs.
+    .layout(Layout::top_down(Align::Min))
+    .align(egui::RectAlign::BOTTOM_END)
+    .style(egui::style::StyleModifier::default())
+    .frame(widgets::menu_frame(ui))
+    .gap(theme::ROW_GAP)
+    .width(OUTER_W - 2.0)
+    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+    .open_bool(&mut open)
+    .show(|ui| {
+        widgets::menu_contents(ui, OUTER_W);
+        state.draw(ui)
+    });
+    let closed = !open || out.is_none();
+    let changed = out.map(|out| out.inner).unwrap_or(false);
+    if closed {
         *dialog = None;
     }
-    out.inner
+    changed
 }
 
 #[cfg(test)]

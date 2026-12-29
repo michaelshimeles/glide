@@ -177,10 +177,15 @@ fn click_words_and_copy_clean_text_in_the_inspector() {
     assert_eq!(ed.project.timeline.speech.len(), 2);
     click(&mut ed, "there.");
     assert_eq!(ed.playhead, 660.);
-    click(&mut ed, "Clean");
+    let review = frame(&mut ed, vec![]);
+    let switch = find(&review, "Review cuts").unwrap();
+    let copy = find(&review, "Copy final text").unwrap();
+    assert!(switch.y < find(&review, "Hello").unwrap().y && copy.y > 600.);
+    click(&mut ed, "Final text");
     let out = frame(&mut ed, vec![]);
     assert!(find(&out, "um").is_none());
-    let out = click(&mut ed, "Copy clean text");
+    assert_eq!(find(&out, "Copy final text").unwrap(), copy);
+    let out = click(&mut ed, "Copy final text");
     assert!(
         out.platform_output
             .commands

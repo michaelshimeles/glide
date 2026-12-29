@@ -1,4 +1,4 @@
-//! Preview playback and the separate timeline editing toolbar.
+//! Preview clock and timeline playback/editing toolbar.
 use egui::{Color32, FontId, Id, Pos2, Sense, Stroke, Ui, vec2, pos2};
 
 use super::editor::Editor;
@@ -26,12 +26,12 @@ const ADD: &[(Command, Icon, &str, &str)] = &[
 pub(super) fn playback(ui: &mut Ui, ed: &mut Editor) {
     let elapsed = fmt_time(ed.playhead);
     let total = fmt_time(ed.duration());
-    let command = transport(ui, &elapsed, &total, ed.is_playing());
-    dispatch(ed, command);
+    let status = if ed.speech.busy() { Some("Analyzing speech…") } else { ed.status.as_deref() };
+    clock(ui, &elapsed, &total, status);
 }
 
 pub(super) fn edits(ui: &mut Ui, ed: &mut Editor) {
-    let command = tools(ui, ed.rec.meta.camera.is_some(), ed.looping, &mut ed.px_per_sec);
+    let command = tools(ui, ed.rec.meta.camera.is_some(), ed.is_playing(), ed.looping, &mut ed.px_per_sec);
     dispatch(ed, command);
 }
 
@@ -49,13 +49,14 @@ fn dispatch(ed: &mut Editor, command: Option<Command>) {
 
 pub(super) fn empty(ui: &mut Ui) {
     ui.add_enabled_ui(false, |ui| {
-        transport(ui, "0:00.0", "0:00.0", false);
+        clock(ui, "0:00.0", "0:00.0", None);
         widgets::gap(ui, theme::GROUP_GAP);
-        tools(ui, false, false, &mut 20.0);
+        tools(ui, false, false, false, &mut 20.0);
     });
 }
 
-pub(super) const PLAY_SIZE: f32 = 40.0;
+pub(super) const CLOCK_H: f32 = 24.0;
+const PLAY_W: f32 = 80.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Preview {
@@ -151,7 +152,7 @@ fn playback_button(ui: &mut Ui, playing: bool) -> egui::Response {
     let preview = state_override(ui);
     let enabled = ui.is_enabled() && preview != Some(Preview::Disabled);
     let (rect, response) = ui.allocate_exact_size(
-        vec2(PLAY_SIZE, PLAY_SIZE),
+        vec2(PLAY_W, theme::CONTROL_H),
         if enabled { Sense::click() } else { Sense::hover() },
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
@@ -162,28 +163,22 @@ fn playback_button(ui: &mut Ui, playing: bool) -> egui::Response {
     let fill = if !enabled {
         p.control
     } else if pressed {
-        theme::accent()
+        theme::blend(theme::accent(), Color32::from_black_alpha(40))
     } else if hovered {
-        p.text.gamma_multiply(0.85)
+        theme::blend(theme::accent(), Color32::from_white_alpha(48))
     } else {
-        p.text
+        theme::accent()
     };
-    ui.painter().circle_filled(rect.center(), rect.width() / 2.0, fill);
-    if !enabled {
-        ui.painter()
-            .circle_stroke(rect.center(), rect.width() / 2.0, Stroke::new(1.0, p.control_border));
-    }
+    ui.painter().rect_filled(rect, 6, fill);
+    ui.painter().rect_stroke(rect, 6, Stroke::new(1.0, p.control_border), egui::StrokeKind::Inside);
     if focused && enabled {
-        ui.painter().circle_stroke(rect.center(), rect.width() / 2.0 + 2.5, Stroke::new(1.5, p.accent_line));
+        ui.painter().rect_stroke(rect.expand(2.0), 8, Stroke::new(1.5, p.accent_line), egui::StrokeKind::Outside);
     }
-    let ink = if !enabled {
-        p.tertiary
-    } else if pressed {
-        theme::ON_YELLOW
-    } else {
-        p.sidebar
-    };
-    icon.paint(ui, rect.center(), 16.0, ink);
+    let ink = if enabled { theme::ON_YELLOW } else { p.secondary };
+    let text = ui.painter().layout_no_wrap(label.into(), theme::semibold(theme::BODY), ink);
+    let start = rect.center() - vec2((text.size().x + 20.0) / 2.0, 0.0);
+    icon.paint(ui, start + vec2(8.0, 0.0), 16.0, ink);
+    ui.painter().galley(start + vec2(20.0, -text.size().y / 2.0), text, ink);
     response
         .on_hover_text(format!("{label} (Space)"))
         .on_disabled_hover_text("Record a clip to enable playback")
@@ -236,21 +231,15 @@ fn loop_button(ui: &mut Ui, looping: bool) -> egui::Response {
         .on_disabled_hover_text("Record a clip to enable looping")
 }
 
-pub(super) fn transport(ui: &mut Ui, elapsed: &str, total: &str, playing: bool) -> Option<Command> {
-    let mut command = None;
-    ui.spacing_mut().interact_size.y = PLAY_SIZE;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
-        let bar = ui.available_rect_before_wrap();
-        // Play stays anchored to the preview while the clock reserves the
-        // width of the longest elapsed value for this duration.
-        let play_x = bar.center().x - PLAY_SIZE / 2.0;
+pub(super) fn clock(ui: &mut Ui, elapsed: &str, total: &str, status: Option<&str>) {
+    ui.scope(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), CLOCK_H), Sense::hover());
         let font = FontId::proportional(theme::BODY);
         let digit_w = digit_width(ui, &font);
         let clock_w = tabular_width(ui, &format!("{total} / {total}"), &font, digit_w);
-        let right = play_x - theme::SECTION_GAP;
-        ui.add_space((right - clock_w - ui.cursor().left()).max(0.0));
-        let (rect, response) = ui.allocate_exact_size(vec2(clock_w, theme::CONTROL_H), Sense::hover());
+        let right = rect.center().x + clock_w / 2.0;
+        let clock_rect = egui::Rect::from_center_size(rect.center(), vec2(clock_w, CLOCK_H));
+        let response = ui.interact(clock_rect, ui.id().with("time"), Sense::hover());
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
                 egui::WidgetType::Label,
@@ -263,17 +252,22 @@ pub(super) fn transport(ui: &mut Ui, elapsed: &str, total: &str, playing: bool) 
         let suffix_w = tabular_width(ui, &suffix, &font, digit_w);
         paint_tabular(ui, elapsed, pos2(right - suffix_w, rect.center().y), &font, p.text, digit_w);
         paint_tabular(ui, &suffix, pos2(right, rect.center().y), &font, p.secondary, digit_w);
-        response.on_hover_text("Elapsed / total duration");
-        ui.add_space((play_x - ui.cursor().left()).max(0.0));
-        if playback_button(ui, playing).clicked() {
-            command = Some(Command::PlayPause);
+        if let Some(message) = status {
+            let mut bounds = rect.shrink2(vec2(theme::GROUP_GAP, 0.0));
+            bounds.max.x = right - clock_w - theme::GROUP_GAP;
+            if bounds.is_positive() {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(bounds)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+                    let text = egui::RichText::new(message).size(theme::CAPTION).color(p.secondary);
+                    ui.add(egui::Label::new(text).truncate()).on_hover_text(message);
+                });
+            }
         }
+        response.on_hover_text("Elapsed / total duration");
     });
-    ui.spacing_mut().interact_size.y = theme::CONTROL_H;
-    command
 }
 
-pub(super) fn tools(ui: &mut Ui, camera: bool, looping: bool, scale: &mut f32) -> Option<Command> {
+pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, scale: &mut f32) -> Option<Command> {
     let mut command = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
@@ -282,26 +276,31 @@ pub(super) fn tools(ui: &mut Ui, camera: bool, looping: bool, scale: &mut f32) -
         let split = button_width(ui, "Split", true) + theme::ROW_GAP;
         let full = additions.iter().map(|(_, _, label, _)| button_width(ui, label, true) + theme::ROW_GAP).sum::<f32>();
         let zoom_width = 3.0 * theme::CONTROL_H + theme::GROUP_GAP + theme::DETAIL_GAP;
-        let room = bar.width() - split - theme::SECTION_GAP - zoom_width;
-        let compact = room < full + theme::TASK_GAP;
+        let room = bar.width() - PLAY_W - theme::ROW_GAP - split - zoom_width;
+        let compact = room < full + theme::GROUP_GAP;
+        if playback_button(ui, playing).clicked() {
+            command = Some(Command::PlayPause);
+        }
         if widgets::icon_text_button(ui, Icon::Scissors, "Split", None).on_hover_text("Split at playhead (S)").clicked() {
             command = Some(Command::Split);
         }
-        let mut add_buttons = |ui: &mut Ui| {
-            for &(action, icon, label, tip) in additions {
-                if widgets::icon_text_button(ui, icon, label, None).on_hover_text(tip).clicked() {
-                    command = Some(action);
-                    if compact {
+        if compact {
+            let button = widgets::flat_button_quiet(ui, "Add", Some(Icon::AngleDown), false);
+            widgets::menu_popup_sized(ui, &button, widgets::MENU_SUB_W).id(egui::Id::new("add-menu")).show(|ui| {
+                widgets::menu_contents(ui, widgets::MENU_SUB_W);
+                for &(action, icon, label, tip) in additions {
+                    if widgets::menu_icon_item(ui, label, icon).on_hover_text(tip).clicked() {
+                        command = Some(action);
                         ui.close();
                     }
                 }
-            }
-        };
-        if compact {
-            let button = widgets::flat_button_quiet(ui, "Add", Some(Icon::AngleDown), false);
-            egui::Popup::menu(&button).show(add_buttons);
+            });
         } else {
-            add_buttons(ui);
+            for &(action, icon, label, tip) in additions {
+                if widgets::icon_text_button(ui, icon, label, None).on_hover_text(tip).clicked() {
+                    command = Some(action);
+                }
+            }
         }
 
         ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
@@ -344,11 +343,11 @@ mod tests {
             events,
             ..Default::default()
         }, |ui| {
-            let playback = transport(ui, "125:34.5", "167:12.0", false);
+            clock(ui, "125:34.5", "167:12.0", None);
             widgets::gap(ui, theme::GROUP_GAP);
-            command = tools(ui, camera, false, &mut scale).or(playback);
+            command = tools(ui, camera, false, false, &mut scale);
             assert!(ui.min_rect().width() <= width + 1.0, "{width} {:?}", ui.min_rect());
-            assert_eq!(ui.min_rect().height(), PLAY_SIZE + theme::CONTROL_H + theme::GROUP_GAP);
+            assert_eq!(ui.min_rect().height(), CLOCK_H + theme::CONTROL_H + theme::GROUP_GAP);
         });
         (output, command)
     }
@@ -360,21 +359,16 @@ mod tests {
         })
     }
 
-    fn clock_bounds(out: &FullOutput, width: f32) -> Rect {
+    fn clock_bounds(out: &FullOutput) -> Rect {
         let mut bounds = Rect::NOTHING;
         for shape in &out.shapes {
             if let egui::Shape::Text(text) = &shape.shape
-                && text.pos.y < theme::CONTROL_H
-                && text.pos.x < width / 2.0 - 15.0
+                && text.pos.y < CLOCK_H
             {
                 bounds = bounds.union(Rect::from_min_size(text.pos, text.galley.size()));
             }
         }
         bounds
-    }
-
-    fn clock_center(out: &FullOutput, width: f32) -> Pos2 {
-        clock_bounds(out, width).center()
     }
 
     fn command_edge(out: &FullOutput, name: &str, left: bool) -> Option<f32> {
@@ -406,15 +400,17 @@ mod tests {
         for camera in [false, true] {
             for width in [584.0, 640.0, 760.0, 824.0, 924.0, 1024.0, 1280.0, 1550.0] {
                 let (out, _) = render(&ctx, width, camera, vec![]);
-                let clock = clock_center(&out, width);
+                let clock = clock_bounds(&out).center();
+                let play = label(&out, "Play").unwrap();
                 let split = label(&out, "Split").unwrap();
                 let icons = zoom_icons(&out, width);
                 assert_eq!(icons.len(), 3, "missing loop/zoom icons at {width}");
                 let (loop_icon, minus, plus) = (icons[0], icons[1], icons[2]);
-                assert!(clock.x < width / 2.0 && loop_icon.x > width / 2.0);
-                assert!(split.x < 80.0 && minus.x > width - 80.0 && plus.x > width - 40.0);
+                assert!((clock.x - width / 2.0).abs() < 1.0 && loop_icon.x > width / 2.0);
+                assert!(play.x < split.x && (play.y - split.y).abs() < 2.0);
+                assert!(minus.x > width - 80.0 && plus.x > width - 40.0);
                 assert!((split.y - minus.y).abs() < 2.0 && (minus.y - plus.y).abs() < 2.0);
-                let row_center_gap = PLAY_SIZE + theme::GROUP_GAP + (theme::CONTROL_H - PLAY_SIZE) / 2.0;
+                let row_center_gap = (CLOCK_H + theme::CONTROL_H) / 2.0 + theme::GROUP_GAP;
                 assert!((split.y - clock.y - row_center_gap).abs() < 2.0, "split y {} clock y {} expected {}", split.y, clock.y, row_center_gap);
                 let compact = label(&out, "Add").is_some();
                 if width == 584.0 && camera { assert!(compact); }
@@ -449,18 +445,48 @@ mod tests {
         let ctx = Context::default();
         theme::apply(&ctx);
         let (out, _) = render(&ctx, 924.0, false, vec![]);
-        let clock = clock_bounds(&out, 924.0);
+        let clock = clock_bounds(&out);
         let play = out.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::Shape::Circle(circle) if (circle.radius - PLAY_SIZE / 2.0).abs() < 0.01 => Some(circle),
+            egui::Shape::Rect(r) if r.fill == theme::accent() => Some(r.rect),
             _ => None,
         }).expect("play button");
-        let play_left = play.center.x - play.radius;
-        assert!((play_left - clock.right() - theme::SECTION_GAP).abs() < 0.25, "clock/play gap: {}", play_left - clock.right());
+        assert_eq!(play.size(), vec2(PLAY_W, theme::CONTROL_H));
+        assert!((clock.center().y - CLOCK_H / 2.0).abs() < 1.0);
+        assert!((command_edge(&out, "Split", true).unwrap() - play.right() - theme::ROW_GAP).abs() < 0.25);
         let icons = zoom_icons(&out, 924.0);
         assert_eq!(icons.len(), 3);
         assert!((icons[1].x - icons[0].x - theme::CONTROL_H - theme::GROUP_GAP).abs() < 0.25);
         assert!((icons[2].x - icons[1].x - theme::CONTROL_H - theme::DETAIL_GAP).abs() < 0.25);
-        assert_eq!(PLAY_SIZE, 40.0);
+        assert_eq!(CLOCK_H, 24.0);
+    }
+
+    #[test]
+    fn status_fits_beside_the_clock_at_minimum_width() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let message = "This recording has no audio: system audio and the microphone were off.";
+        let output = crate::app::test_frame(&ctx, RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(584., 100.))),
+            ..Default::default()
+        }, |ui| {
+            clock(ui, "0:00.0", "0:48.7", Some(message));
+            assert_eq!(ui.min_rect().height(), CLOCK_H);
+        });
+        let mut digits = Rect::NOTHING;
+        let mut note = Rect::NOTHING;
+        for shape in output.shapes {
+            if let egui::Shape::Text(text) = shape.shape {
+                let bounds = Rect::from_min_size(text.pos, text.galley.size());
+                if text.galley.text() == message {
+                    assert!(text.galley.elided);
+                    note = bounds;
+                } else {
+                    digits = digits.union(bounds);
+                }
+            }
+        }
+        assert!(note.is_positive() && note.right() + theme::GROUP_GAP <= digits.left() + 1., "{note:?} {digits:?}");
+        assert!((digits.center().x - 292.).abs() < 1.);
     }
 
     #[test]
@@ -486,9 +512,9 @@ mod tests {
             }, |ui| {
                 palette = Some(pal(ui));
                 set_preview(ui, state);
-                transport(ui, "0:00.0", "0:48.7", false);
+                clock(ui, "0:00.0", "0:48.7", None);
                 widgets::gap(ui, theme::GROUP_GAP);
-                tools(ui, false, looping, &mut 20.0);
+                tools(ui, false, false, looping, &mut 20.0);
             });
             (output, palette.unwrap())
         }
@@ -496,7 +522,7 @@ mod tests {
         theme::apply(&ctx);
         let (pressed, _) = render(&ctx, "pressed", false);
         assert!(pressed.shapes.iter().any(|shape| matches!(&shape.shape,
-            egui::Shape::Circle(circle) if circle.fill == theme::accent())));
+            egui::Shape::Rect(r) if r.rect.width() == PLAY_W && r.fill != theme::accent() && r.fill != Color32::TRANSPARENT)));
         assert!(pressed.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(rect) if rect.fill == theme::accent())));
 
@@ -504,27 +530,27 @@ mod tests {
         assert!(selected.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(rect) if rect.fill == p.pressed)));
         assert!(!selected.shapes.iter().any(|shape| matches!(&shape.shape,
-            egui::Shape::Rect(rect) if rect.fill == theme::accent())));
+            egui::Shape::Rect(rect) if rect.rect.width() == theme::CONTROL_H && rect.fill == theme::accent())));
 
         let (focused, _) = render(&ctx, "focus", false);
         assert!(focused.shapes.iter().any(|shape| matches!(&shape.shape,
-            egui::Shape::Circle(circle) if circle.stroke.color == p.accent_line)));
+            egui::Shape::Rect(r) if r.rect.width() > PLAY_W && r.stroke.color == p.accent_line)));
 
         let (disabled, _) = render(&ctx, "disabled", false);
         assert!(disabled.shapes.iter().any(|shape| matches!(&shape.shape,
-            egui::Shape::Circle(circle) if circle.fill == p.control)));
+            egui::Shape::Rect(r) if r.rect.width() == PLAY_W && r.fill == p.control)));
         assert!(!disabled.shapes.iter().any(|shape| matches!(&shape.shape,
-            egui::Shape::Circle(circle) if circle.fill == theme::accent())));
+            egui::Shape::Rect(r) if r.fill == theme::accent())));
     }
 
     #[test]
-    fn play_stays_centered_above_edits() {
+    fn play_split_and_loop_dispatch_independently() {
         for (width, camera) in [(584., true), (924., false), (1280., true)] {
             let ctx = Context::default();
             theme::apply(&ctx);
             let frame = |events| render(&ctx, width, camera, events);
             let (out, _) = frame(vec![]);
-            let center = egui::pos2(width / 2., PLAY_SIZE / 2.);
+            let center = label(&out, "Play").unwrap();
             let loop_pos = zoom_icons(&out, width)[0];
             for (pos, expected) in [
                 (center, Command::PlayPause),
@@ -547,7 +573,7 @@ mod tests {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(924.0, 40.0))),
                 events,
                 ..Default::default()
-            }, |ui| { tools(ui, false, false, scale); })
+            }, |ui| { tools(ui, false, false, false, scale); })
         }
         fn click(ctx: &Context, scale: &mut f32, increase: bool) {
             let icons = zoom_icons(&frame(ctx, scale, vec![]), 924.0);

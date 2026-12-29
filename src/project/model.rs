@@ -59,11 +59,24 @@ pub enum Background {
     Image { path: String },
 }
 
+/// Left-to-right Canvas presets, using the CSS linear-gradient HSLA stops in sRGB.
+pub const GRADIENTS: &[(&str, &[(Color, f64)])] = &[
+    ("Lavender", &[(Color::rgb(182, 152, 246), 0.), (Color::rgb(149, 197, 234), 1.)]),
+    ("Cotton candy", &[
+        (Color::rgb(200, 221, 244), 0.), (Color::rgb(245, 204, 212), 0.5), (Color::rgb(185, 165, 202), 1.),
+    ]),
+    ("Sunset", &[(Color::rgb(247, 186, 43), 0.), (Color::rgb(234, 83, 88), 1.)]),
+    ("Peach", &[(Color::rgb(255, 203, 168), 0.), (Color::rgb(248, 99, 146), 1.)]),
+    ("Slate", &[(Color::rgb(132, 141, 148), 0.), (Color::rgb(97, 105, 107), 1.)]),
+    ("Lime", &[(Color::rgb(250, 250, 0), 0.), (Color::rgb(112, 151, 12), 1.)]),
+    ("Citrus", &[(Color::rgb(255, 147, 15), 0.), (Color::rgb(255, 250, 92), 1.)]),
+];
+
 impl Default for Background {
     fn default() -> Self {
         Background::Gradient {
-            angle: 135.0,
-            stops: vec![(Color::rgb(255, 120, 80), 0.0), (Color::rgb(130, 70, 220), 1.0)],
+            angle: 90.0,
+            stops: GRADIENTS[0].1.to_vec(),
         }
     }
 }
@@ -910,12 +923,12 @@ mod tests {
     }
 
     #[test]
-    fn new_projects_start_with_the_dusk_gradient() {
+    fn new_projects_start_with_the_lavender_gradient() {
         assert_eq!(
             Background::default(),
             Background::Gradient {
-                angle: 135.0,
-                stops: vec![(Color::rgb(255, 120, 80), 0.0), (Color::rgb(130, 70, 220), 1.0)],
+                angle: 90.0,
+                stops: vec![(Color::rgb(182, 152, 246), 0.0), (Color::rgb(149, 197, 234), 1.0)],
             }
         );
     }

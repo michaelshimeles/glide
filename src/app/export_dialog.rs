@@ -182,7 +182,7 @@ fn field(ui: &mut Ui, s: &mut ExportSettings, kind: Field, width: f32) {
                     ExportFormat::Gif => &ExportSettings::GIF_HEIGHTS,
                 };
                 let width = ui.available_width();
-                widgets::combo_box("res", width, res_label(s.height)).show_ui(ui, |ui| {
+                widgets::combo_box(ui, "res", width, res_label(s.height)).show_ui(ui, |ui| {
                     for h in heights {
                         widgets::selectable_value(ui, &mut s.height, *h, &res_label(*h));
                     }
@@ -194,7 +194,7 @@ fn field(ui: &mut Ui, s: &mut ExportSettings, kind: Field, width: f32) {
                     ExportFormat::Gif => &ExportSettings::GIF_FPS,
                 };
                 let width = ui.available_width();
-                widgets::combo_box("fps", width, format!("{} fps", s.fps)).show_ui(ui, |ui| {
+                widgets::combo_box(ui, "fps", width, format!("{} fps", s.fps)).show_ui(ui, |ui| {
                     for f in rates {
                         widgets::selectable_value(ui, &mut s.fps, *f, &format!("{f} fps"));
                     }
@@ -202,7 +202,7 @@ fn field(ui: &mut Ui, s: &mut ExportSettings, kind: Field, width: f32) {
             }
             Field::Quality => {
                 let width = ui.available_width();
-                widgets::combo_box("q", width, s.quality.label()).show_ui(ui, |ui| {
+                widgets::combo_box(ui, "q", width, s.quality.label()).show_ui(ui, |ui| {
                     let options: &[Quality] = if s.format == ExportFormat::Gif { &[Quality::Studio, Quality::Social] } else { &Quality::ALL };
                     for q in options {
                         widgets::selectable_value(ui, &mut s.quality, *q, q.label());
