@@ -1,10 +1,17 @@
 use super::*;
 use egui::{Context, Event, FullOutput, PointerButton, Pos2, Shape};
 
-fn render(ctx: &Context, dialog: &mut Option<Dialog>, events: Vec<Event>) -> FullOutput {
-    crate::app::test_frame(ctx,
+fn render_at(
+    ctx: &Context,
+    dialog: &mut Option<Dialog>,
+    events: Vec<Event>,
+    time: f64,
+) -> FullOutput {
+    crate::app::test_frame(
+        ctx,
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(800.0, 700.0))),
+            time: Some(time),
             events,
             ..Default::default()
         },
@@ -12,6 +19,10 @@ fn render(ctx: &Context, dialog: &mut Option<Dialog>, events: Vec<Event>) -> Ful
             show(ui, dialog, true);
         },
     )
+}
+
+fn render(ctx: &Context, dialog: &mut Option<Dialog>, events: Vec<Event>) -> FullOutput {
+    render_at(ctx, dialog, events, 0.0)
 }
 
 fn text_pos(output: &FullOutput, label: &str) -> Pos2 {
@@ -45,6 +56,23 @@ fn contains_text(output: &FullOutput, needle: &str) -> bool {
     output.shapes.iter().any(
         |shape| matches!(&shape.shape, Shape::Text(text) if text.galley.text().contains(needle)),
     )
+}
+
+fn luminance(color: Color32) -> f32 {
+    let linear = |value: u8| {
+        let value = value as f32 / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
+}
+
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 fn context() -> Context {
@@ -122,6 +150,111 @@ fn every_preview_state_renders_without_panicking() {
                 "{state}"
             );
         }
+    }
+}
+
+#[test]
+fn field_row_has_one_focus_border_and_uses_the_available_width() {
+    for dark in [false, true] {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        ctx.set_theme(if dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        });
+        let mut dialog = Some(Dialog::preview("empty").unwrap());
+        for i in 0..8 {
+            render_at(&ctx, &mut dialog, vec![], i as f64 * 0.1);
+        }
+        let output = render_at(&ctx, &mut dialog, vec![], 1.0);
+        let p = theme::palette(dark);
+        let expected_width = WIDTH - COL - theme::ROW_GAP;
+        let borders: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Rect(rect)
+                    if (rect.rect.width() - expected_width).abs() < 0.01
+                        && (rect.rect.height() - theme::CONTROL_H).abs() < 0.01
+                        && rect.stroke.color == p.accent_line =>
+                {
+                    Some(rect)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(borders.len(), 1, "dark={dark}: expected one field border");
+        let field = borders[0];
+        let show_pos = text_pos(&output, "Show");
+        let show = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Rect(rect)
+                    if (rect.rect.width() - COL).abs() < 0.01
+                        && (rect.rect.height() - theme::CONTROL_H).abs() < 0.01
+                        && rect.rect.contains(show_pos) =>
+                {
+                    Some(rect)
+                }
+                _ => None,
+            })
+            .expect("Show button bounds");
+        assert!(
+            (field.rect.right() + theme::ROW_GAP - show.rect.left()).abs() < 0.25,
+            "dark={dark}: field/Show gap was {}",
+            show.rect.left() - field.rect.right()
+        );
+    }
+}
+
+#[test]
+fn disabled_save_is_neutral_and_readable_in_both_appearances() {
+    for dark in [false, true] {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        ctx.set_theme(if dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        });
+        let mut dialog = Some(Dialog::preview("empty").unwrap());
+        for i in 0..8 {
+            render_at(&ctx, &mut dialog, vec![], i as f64 * 0.1);
+        }
+        let output = render_at(&ctx, &mut dialog, vec![], 1.0);
+        let p = theme::palette(dark);
+        let save = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Text(text) if text.galley.text() == "Save key" => Some(text),
+                _ => None,
+            })
+            .expect("Save key label");
+        let color = save.override_text_color.unwrap_or_else(|| {
+            save.galley
+                .job
+                .sections
+                .first()
+                .map(|section| section.format.color)
+                .unwrap_or(save.fallback_color)
+        });
+        assert_eq!(
+            save.opacity_factor, 1.0,
+            "dark={dark}: disabled label was faded"
+        );
+        assert!(
+            contrast(color, p.control) >= 4.5,
+            "dark={dark}: contrast was {}",
+            contrast(color, p.control)
+        );
+        let save_pos = text_pos(&output, "Save key");
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+            Shape::Rect(rect) if rect.rect.contains(save_pos) && rect.fill == p.control)));
+        assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
+            Shape::Rect(rect) if rect.rect.contains(save_pos) && rect.fill == theme::accent())));
     }
 }
 

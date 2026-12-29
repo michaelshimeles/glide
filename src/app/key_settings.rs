@@ -10,6 +10,7 @@ use zeroize::{Zeroize, Zeroizing};
 // Four equal columns, with the last two reserved for footer actions.
 const COL: f32 = 96.;
 const WIDTH: f32 = 4. * COL + 3. * theme::ROW_GAP;
+const FIELD_INSET: f32 = 8.;
 
 fn request_id() -> Id {
     Id::new("open-mistral-settings")
@@ -32,6 +33,31 @@ enum Mode {
     View,
     Replace,
     Remove,
+}
+
+fn primary_action(ui: &mut Ui, text: &str, size: egui::Vec2, enabled: bool) -> egui::Response {
+    if enabled {
+        widgets::primary_sized(ui, text, size)
+    } else {
+        let p = theme::pal(ui);
+        ui.scope(|ui| {
+            // Disabled controls stay quiet without fading their labels into the fill.
+            ui.visuals_mut().disabled_alpha = 1.0;
+            ui.add_enabled(
+                false,
+                egui::Button::new(
+                    RichText::new(text)
+                        .color(p.secondary)
+                        .font(theme::semibold(theme::BODY)),
+                )
+                .fill(p.control)
+                .stroke(Stroke::new(1., p.control_border))
+                .corner_radius(egui::CornerRadius::same(7))
+                .min_size(size),
+            )
+        })
+        .inner
+    }
 }
 
 pub struct Dialog {
@@ -108,11 +134,26 @@ impl Dialog {
         widgets::gap(ui, theme::ROW_GAP);
         let enter = ui
             .horizontal(|ui| {
-                let mut field = widgets::singleline_text_edit(&mut *self.input)
-                    .password(!self.reveal)
-                    .hint_text("Paste your Mistral API key")
-                    .desired_width(WIDTH - COL - theme::ROW_GAP - 18.)
-                    .show(ui);
+                let p = theme::pal(ui);
+                let field_width = WIDTH - COL - theme::ROW_GAP;
+                let radius = egui::CornerRadius::same(7);
+                // One outer frame owns the fill and border; the inner editor has no frame.
+                let frame = egui::Frame::new()
+                    .fill(p.field)
+                    .corner_radius(radius)
+                    .inner_margin(Margin::symmetric(FIELD_INSET as i8, 0))
+                    .show(ui, |ui| {
+                        widgets::singleline_text_edit(&mut *self.input)
+                            .frame(egui::Frame::NONE)
+                            .margin(Margin::ZERO)
+                            .password(!self.reveal)
+                            .hint_text("Paste your Mistral API key")
+                            .desired_width(field_width - 2. * FIELD_INSET)
+                            .min_size(vec2(field_width - 2. * FIELD_INSET, theme::CONTROL_H))
+                            .show(ui)
+                    });
+                let frame_rect = frame.response.rect;
+                let mut field = frame.inner;
                 let _ = (*field.response).clone().labelled_by(label.id);
                 field.state.clear_undoer();
                 if self.focus {
@@ -120,12 +161,12 @@ impl Dialog {
                     self.focus = false;
                 }
                 let border = if field.response.has_focus() {
-                    Stroke::new(1.5, theme::pal(ui).accent_line)
+                    Stroke::new(1.5, p.accent_line)
                 } else {
-                    Stroke::new(1., theme::pal(ui).control_border)
+                    Stroke::new(1., p.control_border)
                 };
                 ui.painter()
-                    .rect_stroke(field.response.rect, 7, border, egui::StrokeKind::Inside);
+                    .rect_stroke(frame_rect, radius, border, egui::StrokeKind::Inside);
                 if field.response.changed() {
                     self.error = None;
                     self.removed = false;
@@ -247,9 +288,7 @@ impl Dialog {
                     } else {
                         "Save key"
                     };
-                    let save = ui
-                        .add_enabled_ui(enabled, |ui| widgets::primary_sized(ui, action, size))
-                        .inner;
+                    let save = primary_action(ui, action, size, enabled);
                     if enabled && (save.clicked() || enter) {
                         match self.store.save(&self.input) {
                             Ok(()) => {
