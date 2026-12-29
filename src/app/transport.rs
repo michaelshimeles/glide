@@ -26,12 +26,12 @@ const ADD: &[(Command, Icon, &str, &str)] = &[
 pub(super) fn playback(ui: &mut Ui, ed: &mut Editor) {
     let elapsed = fmt_time(ed.playhead);
     let total = fmt_time(ed.duration());
-    let command = transport(ui, &elapsed, &total, ed.is_playing(), ed.looping);
+    let command = transport(ui, &elapsed, &total, ed.is_playing());
     dispatch(ed, command);
 }
 
 pub(super) fn edits(ui: &mut Ui, ed: &mut Editor) {
-    let command = tools(ui, ed.rec.meta.camera.is_some(), &mut ed.px_per_sec);
+    let command = tools(ui, ed.rec.meta.camera.is_some(), ed.looping, &mut ed.px_per_sec);
     dispatch(ed, command);
 }
 
@@ -49,9 +49,9 @@ fn dispatch(ed: &mut Editor, command: Option<Command>) {
 
 pub(super) fn empty(ui: &mut Ui) {
     ui.add_enabled_ui(false, |ui| {
-        transport(ui, "0:00.0", "0:00.0", false, false);
+        transport(ui, "0:00.0", "0:00.0", false);
         widgets::gap(ui, theme::GROUP_GAP);
-        tools(ui, false, &mut 20.0);
+        tools(ui, false, false, &mut 20.0);
     });
 }
 
@@ -192,7 +192,7 @@ fn playback_button(ui: &mut Ui, playing: bool) -> egui::Response {
 fn loop_button(ui: &mut Ui, looping: bool) -> egui::Response {
     let preview = state_override(ui);
     let enabled = ui.is_enabled() && preview != Some(Preview::Disabled);
-    let width = button_width(ui, "Loop", true);
+    let width = theme::CONTROL_H;
     let (rect, response) = ui.allocate_exact_size(
         vec2(width, theme::CONTROL_H),
         if enabled { Sense::click() } else { Sense::hover() },
@@ -230,20 +230,13 @@ fn loop_button(ui: &mut Ui, looping: bool) -> egui::Response {
         p.secondary
     };
     let icon = if looping { Icon::Checkmark } else { Icon::ArrowsRotateClockwise };
-    icon.paint(ui, pos2(rect.left() + 16.0, rect.center().y), 16.0, ink);
-    ui.painter().text(
-        pos2(rect.left() + 28.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        "Loop",
-        FontId::proportional(theme::BODY),
-        ink,
-    );
+    icon.paint(ui, rect.center(), 16.0, ink);
     response
         .on_hover_text("Loop playback (L)")
         .on_disabled_hover_text("Record a clip to enable looping")
 }
 
-pub(super) fn transport(ui: &mut Ui, elapsed: &str, total: &str, playing: bool, looping: bool) -> Option<Command> {
+pub(super) fn transport(ui: &mut Ui, elapsed: &str, total: &str, playing: bool) -> Option<Command> {
     let mut command = None;
     ui.spacing_mut().interact_size.y = PLAY_SIZE;
     ui.horizontal(|ui| {
@@ -275,16 +268,12 @@ pub(super) fn transport(ui: &mut Ui, elapsed: &str, total: &str, playing: bool, 
         if playback_button(ui, playing).clicked() {
             command = Some(Command::PlayPause);
         }
-        widgets::gap_x(ui, theme::GROUP_GAP);
-        if loop_button(ui, looping).clicked() {
-            command = Some(Command::Loop);
-        }
     });
     ui.spacing_mut().interact_size.y = theme::CONTROL_H;
     command
 }
 
-fn tools(ui: &mut Ui, camera: bool, scale: &mut f32) -> Option<Command> {
+pub(super) fn tools(ui: &mut Ui, camera: bool, looping: bool, scale: &mut f32) -> Option<Command> {
     let mut command = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
@@ -292,7 +281,7 @@ fn tools(ui: &mut Ui, camera: bool, scale: &mut f32) -> Option<Command> {
         let additions = if camera { ADD } else { &ADD[..2] };
         let split = button_width(ui, "Split", true) + theme::ROW_GAP;
         let full = additions.iter().map(|(_, _, label, _)| button_width(ui, label, true) + theme::ROW_GAP).sum::<f32>();
-        let zoom_width = 2.0 * theme::CONTROL_H + theme::DETAIL_GAP;
+        let zoom_width = 3.0 * theme::CONTROL_H + theme::GROUP_GAP + theme::DETAIL_GAP;
         let room = bar.width() - split - theme::SECTION_GAP - zoom_width;
         let compact = room < full + theme::TASK_GAP;
         if widgets::icon_text_button(ui, Icon::Scissors, "Split", None).on_hover_text("Split at playhead (S)").clicked() {
@@ -317,6 +306,10 @@ fn tools(ui: &mut Ui, camera: bool, scale: &mut f32) -> Option<Command> {
 
         ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
         ui.add_space((ui.available_width() - zoom_width).max(0.0));
+        if loop_button(ui, looping).clicked() {
+            command = Some(Command::Loop);
+        }
+        widgets::gap_x(ui, theme::GROUP_GAP);
         let size = vec2(theme::CONTROL_H, theme::CONTROL_H);
         let symbol = |ui: &mut Ui, name: &str, increase: bool, enabled: bool| {
             widgets::symbol_button(ui, name, enabled, size, true, |ui, center, color| {
@@ -351,9 +344,9 @@ mod tests {
             events,
             ..Default::default()
         }, |ui| {
-            let playback = transport(ui, "125:34.5", "167:12.0", false, false);
+            let playback = transport(ui, "125:34.5", "167:12.0", false);
             widgets::gap(ui, theme::GROUP_GAP);
-            command = tools(ui, camera, &mut scale).or(playback);
+            command = tools(ui, camera, false, &mut scale).or(playback);
             assert!(ui.min_rect().width() <= width + 1.0, "{width} {:?}", ui.min_rect());
             assert_eq!(ui.min_rect().height(), PLAY_SIZE + theme::CONTROL_H + theme::GROUP_GAP);
         });
@@ -384,15 +377,6 @@ mod tests {
         clock_bounds(out, width).center()
     }
 
-    fn label_rect(out: &FullOutput, name: &str) -> Rect {
-        out.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.text() == name && !text.galley.elided => {
-                Some(Rect::from_min_size(text.pos, text.galley.size()))
-            }
-            _ => None,
-        }).unwrap_or_else(|| panic!("missing text {name}"))
-    }
-
     fn command_edge(out: &FullOutput, name: &str, left: bool) -> Option<f32> {
         out.shapes.iter().find_map(|shape| match &shape.shape {
             egui::Shape::Text(text) if text.galley.text() == name && !text.galley.elided => {
@@ -407,7 +391,7 @@ mod tests {
         let mut centers: Vec<_> = out.shapes.iter().filter_map(|shape| match &shape.shape {
             egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => {
                 let rect = Rect::from_points(&mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>());
-                (rect.width() == 16.0 && rect.height() == 16.0 && rect.center().x > width - 80.0).then_some(rect.center())
+                (rect.width() == 16.0 && rect.height() == 16.0 && rect.center().x > width - 120.0).then_some(rect.center())
             }
             _ => None,
         }).collect();
@@ -423,17 +407,15 @@ mod tests {
             for width in [584.0, 640.0, 760.0, 824.0, 924.0, 1024.0, 1280.0, 1550.0] {
                 let (out, _) = render(&ctx, width, camera, vec![]);
                 let clock = clock_center(&out, width);
-                let looping = label(&out, "Loop").unwrap();
                 let split = label(&out, "Split").unwrap();
                 let icons = zoom_icons(&out, width);
-                assert_eq!(icons.len(), 2, "missing timeline zoom icons at {width}");
-                let (minus, plus) = (icons[0], icons[1]);
-                assert!(clock.x < width / 2.0 && looping.x > width / 2.0);
+                assert_eq!(icons.len(), 3, "missing loop/zoom icons at {width}");
+                let (loop_icon, minus, plus) = (icons[0], icons[1], icons[2]);
+                assert!(clock.x < width / 2.0 && loop_icon.x > width / 2.0);
                 assert!(split.x < 80.0 && minus.x > width - 80.0 && plus.x > width - 40.0);
-                assert!((clock.y - looping.y).abs() < 2.0, "clock y {} loop y {}", clock.y, looping.y);
                 assert!((split.y - minus.y).abs() < 2.0 && (minus.y - plus.y).abs() < 2.0);
                 let row_center_gap = PLAY_SIZE + theme::GROUP_GAP + (theme::CONTROL_H - PLAY_SIZE) / 2.0;
-                assert!((split.y - looping.y - row_center_gap).abs() < 2.0, "split y {} loop y {} expected {}", split.y, looping.y, row_center_gap);
+                assert!((split.y - clock.y - row_center_gap).abs() < 2.0, "split y {} clock y {} expected {}", split.y, clock.y, row_center_gap);
                 let compact = label(&out, "Add").is_some();
                 if width == 584.0 && camera { assert!(compact); }
                 if width >= 760.0 || !camera { assert!(!compact); }
@@ -457,8 +439,9 @@ mod tests {
             assert!((next - right - theme::ROW_GAP).abs() < 0.25, "{} to {}: {}", pair[0], pair[1], next - right);
         }
         let icons = zoom_icons(&out, 1280.0);
-        assert_eq!(icons.len(), 2);
-        assert!((icons[1].x - icons[0].x - theme::CONTROL_H - theme::DETAIL_GAP).abs() < 0.01);
+        assert_eq!(icons.len(), 3);
+        assert!((icons[1].x - icons[0].x - theme::CONTROL_H - theme::GROUP_GAP).abs() < 0.25);
+        assert!((icons[2].x - icons[1].x - theme::CONTROL_H - theme::DETAIL_GAP).abs() < 0.25);
     }
 
     #[test]
@@ -471,12 +454,12 @@ mod tests {
             egui::Shape::Circle(circle) if (circle.radius - PLAY_SIZE / 2.0).abs() < 0.01 => Some(circle),
             _ => None,
         }).expect("play button");
-        let looping = label_rect(&out, "Loop");
         let play_left = play.center.x - play.radius;
-        let play_right = play.center.x + play.radius;
-        let loop_left = looping.left() - 28.0;
         assert!((play_left - clock.right() - theme::SECTION_GAP).abs() < 0.25, "clock/play gap: {}", play_left - clock.right());
-        assert!((loop_left - play_right - theme::GROUP_GAP).abs() < 0.25, "play/loop gap: {}", loop_left - play_right);
+        let icons = zoom_icons(&out, 924.0);
+        assert_eq!(icons.len(), 3);
+        assert!((icons[1].x - icons[0].x - theme::CONTROL_H - theme::GROUP_GAP).abs() < 0.25);
+        assert!((icons[2].x - icons[1].x - theme::CONTROL_H - theme::DETAIL_GAP).abs() < 0.25);
         assert_eq!(PLAY_SIZE, 40.0);
     }
 
@@ -498,12 +481,14 @@ mod tests {
         fn render(ctx: &Context, state: &str, looping: bool) -> (FullOutput, theme::Palette) {
             let mut palette = None;
             let output = crate::app::test_frame(ctx, RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(640.0, 80.0))),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(640.0, 200.0))),
                 ..Default::default()
             }, |ui| {
                 palette = Some(pal(ui));
                 set_preview(ui, state);
-                transport(ui, "0:00.0", "0:48.7", false, looping);
+                transport(ui, "0:00.0", "0:48.7", false);
+                widgets::gap(ui, theme::GROUP_GAP);
+                tools(ui, false, looping, &mut 20.0);
             });
             (output, palette.unwrap())
         }
@@ -540,9 +525,10 @@ mod tests {
             let frame = |events| render(&ctx, width, camera, events);
             let (out, _) = frame(vec![]);
             let center = egui::pos2(width / 2., PLAY_SIZE / 2.);
+            let loop_pos = zoom_icons(&out, width)[0];
             for (pos, expected) in [
                 (center, Command::PlayPause),
-                (label(&out, "Loop").unwrap(), Command::Loop),
+                (loop_pos, Command::Loop),
                 (label(&out, "Split").unwrap(), Command::Split),
             ] {
                 let button = |pressed| Event::PointerButton {
@@ -561,12 +547,12 @@ mod tests {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(924.0, 40.0))),
                 events,
                 ..Default::default()
-            }, |ui| { tools(ui, false, scale); })
+            }, |ui| { tools(ui, false, false, scale); })
         }
         fn click(ctx: &Context, scale: &mut f32, increase: bool) {
             let icons = zoom_icons(&frame(ctx, scale, vec![]), 924.0);
-            assert_eq!(icons.len(), 2);
-            let pos = icons[usize::from(increase)];
+            assert_eq!(icons.len(), 3);
+            let pos = icons[1 + usize::from(increase)];
             let button = |pressed| Event::PointerButton {
                 pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
             };

@@ -25,6 +25,9 @@
 		/** Collapses the add commands into an Add menu, for narrow timelines. */
 		compact?: boolean;
 		camera?: boolean;
+		looping?: boolean;
+		loopPressed?: boolean;
+		disabled?: boolean;
 	};
 
 	let {
@@ -37,7 +40,10 @@
 		masks = [],
 		voiceovers = [],
 		compact = false,
-		camera = false
+		camera = false,
+		looping = false,
+		loopPressed = false,
+		disabled = false
 	}: Props = $props();
 
 	const x = (ms: number) => (clamp(ms, 0, duration) / duration) * width;
@@ -83,11 +89,24 @@
 			{/if}
 		</div>
 		<div class="zoom-controls">
-			<span class="button icon" data-target="zoom-out" title="Zoom out the timeline view" aria-label="Zoom out timeline view">
-				<Icon name="zoom-out" size={16} />
-			</span>
-			<span class="button icon" data-target="zoom-in" title="Zoom in the timeline view" aria-label="Zoom in timeline view">
-				<Icon name="zoom-in" size={16} />
+			<button
+				type="button"
+				class={['button', 'icon', 'loop-control', { on: looping, pressed: loopPressed }]}
+				data-target="loop"
+				title={disabled ? 'Record a clip to enable looping' : 'Loop playback (L)'}
+				aria-label="Loop playback"
+				aria-pressed={looping}
+				{disabled}
+			>
+				<Icon name={looping ? 'checkmark' : 'arrows-rotate-clockwise'} size={16} />
+			</button>
+			<span class="zoom-pair">
+				<span class="button icon" data-target="zoom-out" title="Zoom out the timeline view" aria-label="Zoom out timeline view">
+					<Icon name="zoom-out" size={16} />
+				</span>
+				<span class="button icon" data-target="zoom-in" title="Zoom in the timeline view" aria-label="Zoom in timeline view">
+					<Icon name="zoom-in" size={16} />
+				</span>
 			</span>
 		</div>
 	</div>
@@ -138,7 +157,8 @@
 
 	.toolbar,
 	.edits,
-	.zoom-controls {
+	.zoom-controls,
+	.zoom-pair {
 		display: flex;
 		align-items: center;
 	}
@@ -175,8 +195,53 @@
 
 	.zoom-controls {
 		flex-shrink: 0;
-		gap: var(--gap-detail, 4px);
+		gap: var(--gap-subgroup, 16px);
 		margin-left: auto;
+	}
+
+	.zoom-pair {
+		gap: var(--gap-detail, 4px);
+	}
+
+	.loop-control {
+		border: 1px solid transparent;
+		background: transparent;
+		font: inherit;
+		cursor: pointer;
+		transition:
+			background-color 80ms,
+			color 80ms,
+			box-shadow 80ms;
+	}
+
+	.loop-control:hover {
+		background: color-mix(in srgb, var(--text) 8%, transparent);
+		color: var(--text);
+	}
+
+	.loop-control.on {
+		background: color-mix(in srgb, var(--text) 12%, transparent);
+		color: var(--text);
+	}
+
+	.loop-control.on:hover {
+		background: color-mix(in srgb, var(--text) 16%, transparent);
+	}
+
+	.loop-control:active,
+	.loop-control.pressed {
+		background: var(--accent);
+		color: var(--on-accent);
+	}
+
+	.loop-control:focus-visible {
+		outline: 2px solid var(--accent-line);
+		outline-offset: -2px;
+	}
+
+	.loop-control:disabled {
+		color: var(--tertiary);
+		cursor: default;
 	}
 
 	.add-menu {

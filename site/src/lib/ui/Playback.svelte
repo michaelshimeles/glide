@@ -8,21 +8,11 @@
 		/** Total playback time in milliseconds. */
 		duration: number;
 		playing?: boolean;
-		looping?: boolean;
 		pressed?: boolean;
-		loopPressed?: boolean;
 		disabled?: boolean;
 	};
 
-	let {
-		currentTime,
-		duration,
-		playing = false,
-		looping = false,
-		pressed = false,
-		loopPressed = false,
-		disabled = false
-	}: Props = $props();
+	let { currentTime, duration, playing = false, pressed = false, disabled = false }: Props = $props();
 
 	// Reserve the longest elapsed value for this duration. Tabular digits keep
 	// the content itself from moving as the elapsed value changes.
@@ -42,16 +32,6 @@
 		{disabled}
 	>
 		<Icon name={playing ? 'pause' : 'play'} size={16} />
-	</button>
-	<button
-		type="button"
-		class={['loop', { on: looping, pressed: loopPressed, disabled }]}
-		title={disabled ? 'Record a clip to enable looping' : 'Loop playback (L)'}
-		aria-label="Loop playback"
-		aria-pressed={looping}
-		{disabled}
-	>
-		<Icon name={looping ? 'checkmark' : 'arrows-rotate-clockwise'} size={16} />Loop
 	</button>
 </div>
 
@@ -87,17 +67,6 @@
 		color: var(--secondary);
 	}
 
-	.play,
-	.loop {
-		border: 1px solid transparent;
-		font: inherit;
-		cursor: pointer;
-		transition:
-			background-color 80ms,
-			color 80ms,
-			box-shadow 80ms;
-	}
-
 	.play {
 		grid-column: 2;
 		grid-row: 1;
@@ -107,9 +76,16 @@
 		width: var(--play-size, 40px);
 		height: var(--play-size, 40px);
 		padding: 0;
+		border: 1px solid transparent;
 		border-radius: 50%;
 		background: var(--text);
 		color: var(--sidebar);
+		font: inherit;
+		cursor: pointer;
+		transition:
+			background-color 80ms,
+			color 80ms,
+			box-shadow 80ms;
 	}
 
 	.play:hover {
@@ -130,53 +106,6 @@
 	.play:disabled {
 		border-color: var(--control-edge);
 		background: var(--control);
-		color: var(--tertiary);
-		cursor: default;
-	}
-
-	.loop {
-		grid-column: 3;
-		grid-row: 1;
-		display: flex;
-		align-items: center;
-		justify-self: start;
-		gap: var(--gap-detail, 4px);
-		height: var(--control-height, 30px);
-		margin-left: var(--gap-subgroup, 16px);
-		padding: 0 8px;
-		border-radius: 6px;
-		background: transparent;
-		color: var(--secondary);
-		white-space: nowrap;
-	}
-
-	.loop:hover {
-		background: color-mix(in srgb, var(--text) 8%, transparent);
-		color: var(--text);
-	}
-
-	.loop.on {
-		background: color-mix(in srgb, var(--text) 12%, transparent);
-		color: var(--text);
-	}
-
-	.loop.on:hover {
-		background: color-mix(in srgb, var(--text) 16%, transparent);
-	}
-
-	.loop:active,
-	.loop.pressed {
-		background: var(--accent);
-		color: var(--on-accent);
-	}
-
-	.loop:focus-visible {
-		outline: 2px solid var(--accent-line);
-		outline-offset: -2px;
-	}
-
-	.loop:disabled {
-		background: transparent;
 		color: var(--tertiary);
 		cursor: default;
 	}

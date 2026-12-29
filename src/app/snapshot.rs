@@ -48,7 +48,7 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
     ctx.set_theme(if shot.dark { egui::Theme::Dark } else { egui::Theme::Light });
     theme::apply(&ctx);
     let ppp = 2.0f32;
-    let (w, h) = if shot.transport_state.is_some() { (640.0, 112.0) } else { shot.size };
+    let (w, h) = if shot.transport_state.is_some() { (640.0, 192.0) } else { shot.size };
 
     let mut editor = match shot.project {
         Some(p) => Some(Editor::open(p, gpu.clone())?),
@@ -190,13 +190,9 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
                     .frame(egui::Frame::new().fill(background).inner_margin(egui::Margin::same(32)))
                     .show(ui, |ui| {
                         super::transport::set_preview(ui, state);
-                        super::transport::transport(
-                            ui,
-                            "0:00.0",
-                            "0:48.7",
-                            state.as_str() == "playing",
-                            state.as_str() == "selected",
-                        );
+                        super::transport::transport(ui, "0:00.0", "0:48.7", state.as_str() == "playing");
+                        super::widgets::gap(ui, theme::GROUP_GAP);
+                        super::transport::tools(ui, false, state.as_str() == "selected", &mut 20.0);
                     });
             } else {
                 if shot.recents {

@@ -97,7 +97,7 @@
 		style:width="{EDITOR.playback.w}px"
 		style:height="{EDITOR.playback.h}px"
 	>
-		<Playback currentTime={r} duration={REC.duration} {playing} pressed={pressed === 'play'} loopPressed={pressed === 'loop'} />
+		<Playback currentTime={r} duration={REC.duration} {playing} pressed={pressed === 'play'} />
 	</div>
 
 	<Inspector {tab} {smoothing} gradient={gradient.id} {padding} {roundness} {pressed} />
@@ -108,6 +108,7 @@
 			width={EDITOR.timeline.w}
 			playhead={r}
 			step={500}
+			loopPressed={pressed === 'loop'}
 			zooms={REC.zooms.map((z, i) => ({ start: z.start, end: z.end, label: '1.8× Auto', shown: zooms[i] }))}
 		/>
 	</div>
