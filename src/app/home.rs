@@ -66,7 +66,7 @@ pub struct Settings {
 pub struct TeleprompterSettings {
     pub enabled: bool,
     pub script: String,
-    /// Placement preset name: notch, top-left, top-right, bottom-left, bottom-right, floating.
+    /// A screen anchor or the remembered floating position.
     pub placement: String,
     /// Automatically scroll when speaking and pause when silent.
     pub auto_scroll: bool,
@@ -766,9 +766,11 @@ fn script_settings(ui: &mut Ui, tp: &mut TeleprompterSettings) -> Action {
     heading_text(ui, "Script");
     let border = ui.painter().add(egui::Shape::Noop);
     let field = egui::Frame::new().inner_margin(12).show(ui, |ui| {
-        egui::ScrollArea::vertical().id_salt("script-text").max_height(144.).auto_shrink([false, false]).show(ui, |ui| {
+        const ROWS: usize = 15;
+        let height = ROWS as f32 * ui.text_style_height(&egui::TextStyle::Body).max(16.);
+        egui::ScrollArea::vertical().id_salt("script-text").max_height(height).auto_shrink([false, false]).show(ui, |ui| {
             let edit = egui::TextEdit::multiline(&mut tp.script)
-                .frame(egui::Frame::NONE).desired_width(f32::INFINITY).desired_rows(9)
+                .frame(egui::Frame::NONE).desired_width(f32::INFINITY).desired_rows(ROWS)
                 .hint_text("Type or paste your script…")
                 .font(egui::FontId::proportional(theme::BODY));
             let response = ui.add(edit);
@@ -830,18 +832,17 @@ fn script_settings(ui: &mut Ui, tp: &mut TeleprompterSettings) -> Action {
     }
     widgets::panel_divider(ui);
     heading_text(ui, "Appearance");
-    let mut place = tp.placement_enum();
-    widgets::control_row(ui, "Position", theme::CONTROL_H, |ui| {
-        ui.spacing_mut().interact_size.y = theme::CONTROL_H;
-        widgets::combo_box(ui, "prompter-placement", theme::PROPERTY_W, place.label()).show_ui(ui, |ui| {
-            for val in Placement::ALL {
-                if widgets::selectable_value(ui, &mut place, val, val.label()).changed() {
-                    tp.set_placement(place);
-                    changed = true;
-                }
-            }
-        });
-    });
+    let selected = Placement::GRID.iter().position(|&p| p == tp.placement_enum());
+    if let Some(i) = widgets::position_grid(ui, "Position", selected) {
+        tp.set_placement(Placement::GRID[i]);
+        changed = true;
+    }
+    gap(ui, theme::ROW_GAP);
+    let mut floating = tp.placement_enum() == Placement::Floating;
+    if toggle_row(ui, "Floating window", &mut floating) {
+        tp.set_placement(if floating { Placement::Floating } else { Placement::Notch });
+        changed = true;
+    }
     gap(ui, theme::ROW_GAP);
     let mut size = f64::from(tp.font_size);
     if widgets::stepped_slider(ui, "Text size", &mut size, 14.0..=34.0, " pt", 1.) {
@@ -997,9 +998,10 @@ fn recent_list(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, curr
         }
         let x = thumb.right() + theme::GROUP_GAP;
         // Reserve the same column on every row so opening a project never reflows its name.
-        let text_w = content.right() - x - theme::ROW_GAP - 16.0;
+        let check = rect.right_center() - vec2(theme::GROUP_GAP + 8.0, 0.0);
+        let text_w = check.x - 8.0 - theme::ROW_GAP - x;
         if open {
-            widgets::Icon::Checkmark.paint(ui, content.right_center() - vec2(8.0, 0.0), 16.0, p.accent_text);
+            widgets::Icon::Checkmark.paint(ui, check, 16.0, p.accent_text);
         }
         let mut name_job = egui::text::LayoutJob::simple_singleline(e.name.clone(), theme::semibold(theme::BODY), p.text);
         name_job.wrap.max_width = text_w;
@@ -1107,7 +1109,7 @@ impl Chrome<'_> {
     pub(super) fn record_width(&self, ui: &Ui) -> f32 {
         let label = format!("Record {}", source_name(self.settings.source));
         ui.painter().layout_no_wrap(label, egui::FontId::proportional(theme::BODY), pal(ui).text).size().x
-            + 32.0 + theme::CONTROL_H
+            + 40.0 + theme::CONTROL_H
     }
 
     /// The main button records immediately. Its chevron edits the next capture.
@@ -1141,9 +1143,9 @@ impl Chrome<'_> {
         if main.has_focus() || menu.has_focus() {
             painter.rect_stroke(group, 6, Stroke::new(1.5, p.accent_line), egui::StrokeKind::Inside);
         }
-        painter.circle_filled(egui::pos2(main_rect.left() + 10.0, main_rect.center().y), 4.0, RED);
+        painter.circle_filled(egui::pos2(main_rect.left() + 16.0, main_rect.center().y), 4.0, RED);
         painter.text(
-            egui::pos2(main_rect.left() + 22.0, main_rect.center().y),
+            egui::pos2(main_rect.left() + 28.0, main_rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
             egui::FontId::proportional(theme::BODY),
@@ -1562,16 +1564,22 @@ mod tests {
         for auto_scroll in [true, false] {
             let mut tp = TeleprompterSettings { auto_scroll, script: "A long script. ".repeat(200), ..Default::default() };
             let before = tp.clone();
-            let output = crate::app::test_frame(&ctx, egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(280., 800.))),
-                ..Default::default()
-            }, |ui| {
-                assert!(matches!(script_settings(ui, &mut tp), Action::None));
-                assert!(ui.min_rect().width() <= 281.);
-            });
-            let has = |label: &str| output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label));
-            assert_eq!(has("Speed"), auto_scroll);
-            assert!(has("Opacity"));
+            for offset in [0., 200.] {
+                let output = crate::app::test_frame(&ctx, egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(280., 800.))),
+                    ..Default::default()
+                }, |ui| {
+                    egui::ScrollArea::vertical().vertical_scroll_offset(offset).show(ui, |ui| {
+                        assert!(matches!(script_settings(ui, &mut tp), Action::None));
+                        assert!(ui.min_rect().width() <= 281.);
+                    });
+                });
+                let has = |label: &str| output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label));
+                assert_eq!(has("Speed"), auto_scroll);
+                if offset > 0. {
+                    assert!(has("Position") && has("Floating window") && has("Opacity"));
+                }
+            }
             assert_eq!(tp, before);
         }
     }
@@ -1711,7 +1719,7 @@ mod tests {
                 };
                 let undo = icon_x(widgets::Icon::ArrowRotateLeft);
                 let redo = icon_x(widgets::Icon::ArrowRotateRight);
-                let presets = icon_x(widgets::Icon::Columns);
+                let presets = icon_x(widgets::Icon::Layers);
                 let settings = icon_x(widgets::Icon::Cog);
                 let record = find(&format!("Record {name}"));
                 let export = find("Export");

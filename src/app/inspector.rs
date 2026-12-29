@@ -1,6 +1,6 @@
 //! Inspector: style sections, and properties of the selected timeline item.
 
-use egui::{Color32, CornerRadius, Sense, Stroke, Ui, vec2};
+use egui::{Color32, CornerRadius, RichText, Sense, Stroke, Ui, vec2};
 
 use super::editor::{Deferred, Editor, Selection, Tab};
 use super::theme::{self, pal};
@@ -11,12 +11,24 @@ use crate::project::model::*;
 
 pub fn ui(ui: &mut Ui, ed: &mut Editor) {
     ui.spacing_mut().item_spacing.y = theme::ROW_GAP;
+    widgets::inspector_scroll_style(ui);
     if ed.selection == Selection::None && ed.tab == Tab::Transcript {
-        super::transcript::panel(ui,ed);
+        let mut draft = ed.project.clone();
+        egui::ScrollArea::vertical()
+            .id_salt("caption-options")
+            .max_height(260.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| captions(ui, ed, &mut draft));
+        ed.commit(draft);
+        widgets::gap(ui, theme::GROUP_GAP);
+        super::transcript::panel(ui, ed);
         return;
     }
     let panel = (ed.selection == Selection::None).then_some(ed.tab);
-    egui::ScrollArea::vertical().id_salt(("inspector", panel, std::mem::discriminant(&ed.selection))).auto_shrink(false).show(ui, |ui| {
+    egui::ScrollArea::vertical()
+        .id_salt(("inspector", panel, std::mem::discriminant(&ed.selection)))
+        .auto_shrink(false)
+        .show(ui, |ui| {
         let mut draft = ed.project.clone();
         match ed.selection {
             Selection::Zoom(id) => zoom_panel(ui, &mut draft, id),
@@ -26,9 +38,8 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             Selection::None => {
                 match ed.tab {
                     Tab::Background => background(ui, ed, &mut draft),
-                    Tab::Cursor => cursor(ui, &mut draft, ed.rec.mouse.is_empty()),
+                    Tab::Cursor => cursor(ui, ed, &mut draft),
                     Tab::Camera => camera(ui, &mut draft, ed.rec.meta.camera.is_some()),
-                    Tab::Captions => captions(ui, ed, &mut draft),
                     Tab::Audio => audio(ui, ed, &mut draft),
                     Tab::Transcript | Tab::Teleprompter => (),
                     Tab::Shortcuts => shortcuts(ui, &mut draft, ed.rec.keys.len()),
@@ -155,6 +166,138 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    fn render_crop(ctx: &Context, crop: &mut crate::engine::geom::Rect, events: Vec<Event>) -> egui::FullOutput {
+        crate::app::test_frame(ctx, RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 210.0))),
+            events,
+            ..Default::default()
+        }, |ui| {
+            crop_box_model(ui, v2(960.0, 600.0), crop);
+        })
+    }
+
+    #[test]
+    fn crop_box_model_shows_dimensions_and_edits_edges() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        for (mut crop, dimensions) in [
+            (crate::engine::geom::Rect::new(0.08, 0.12, 0.76, 0.68), "730 × 408"),
+            (crate::engine::geom::Rect::new(0.45, 0.45, 0.1, 0.1), "96 × 60"),
+        ] {
+            let output = render_crop(&ctx, &mut crop, vec![]);
+            for label in [dimensions, "Kept"] {
+                assert!(output.shapes.iter().any(|shape| matches!(
+                    &shape.shape,
+                    egui::Shape::Text(text) if text.galley.text() == label
+                )), "missing {label}");
+            }
+        }
+
+        let mut crop = crate::engine::geom::Rect::UNIT;
+        let output = render_crop(&ctx, &mut crop, vec![]);
+        let pos = output.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "0" => Some(text.pos + text.galley.size() / 2.0),
+            _ => None,
+        }).min_by(|a, b| a.y.total_cmp(&b.y)).expect("top crop value");
+        let button = |pressed| Event::PointerButton {
+            pos,
+            pressed,
+            button: PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        render_crop(&ctx, &mut crop, vec![Event::PointerMoved(pos), button(true)]);
+        let dragged = pos + vec2(24.0, 0.0);
+        render_crop(&ctx, &mut crop, vec![Event::PointerMoved(dragged)]);
+        render_crop(&ctx, &mut crop, vec![Event::PointerButton {
+            pos: dragged,
+            pressed: false,
+            button: PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(crop.y > 0.0, "top editor did not change the crop: {crop:?}");
+        assert!(crop.h < 1.0);
+        assert_eq!(crop.x, 0.0);
+        assert_eq!(crop.w, 1.0);
+    }
+
+    #[test]
+    fn crop_box_nests_corner_radii_on_a_single_cropped_edge() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let mut crop = crate::engine::geom::Rect::new(0.22, 0.0, 0.78, 1.0);
+        let output = render_crop(&ctx, &mut crop, vec![]);
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Rect(rect)
+                if rect.corner_radius == CornerRadius::same(4)
+                    && (rect.rect.size() - vec2(272.0, 168.0)).length() < 0.1
+        )), "missing rounded crop surface");
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Rect(rect)
+                if rect.corner_radius.nw == 6 && rect.corner_radius.ne == 4
+                    && rect.corner_radius.sw == 6 && rect.corner_radius.se == 4
+        )), "inner corners do not follow the cropped and uncropped edges");
+    }
+
+    #[test]
+    fn crop_box_model_preserves_the_inspector_spacing_rhythm() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let mut crop = crate::engine::geom::Rect::UNIT;
+        let mut end = 0.0;
+        let output = crate::app::test_frame(&ctx, RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 240.0))),
+            ..Default::default()
+        }, |ui| {
+            ui.spacing_mut().item_spacing.y = theme::ROW_GAP;
+            crop_box_header(ui, v2(960.0, 600.0));
+            crop_box_model(ui, v2(960.0, 600.0), &mut crop);
+            end = ui.cursor().top();
+        });
+        // 30 pt heading row + 8 pt above the card + 176 pt card + 8 pt below.
+        assert!((end - 222.0).abs() < 0.01, "component ended at {end}");
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Text(text) if text.galley.text() == "Source · 960 × 600"
+        )));
+    }
+
+    #[test]
+    fn inspector_content_never_enters_the_scrollbar_gutter() {
+        let dir = std::env::temp_dir().join(format!("glide-scroll-gutter-{}", std::process::id()));
+        let path = dir.join("Scroll.glide");
+        crate::synth::write_package(&path, 2.0, 640, 400).unwrap();
+        let mut ed = Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap();
+        ed.tab = Tab::Background;
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let render = |ed: &mut Editor, frame: u64| crate::app::test_frame(&ctx, RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 900.0))),
+            time: Some(frame as f64 * 0.1),
+            ..Default::default()
+        }, |panel| ui(panel, ed));
+        let mut output = None;
+        for frame in 0..8 {
+            output = Some(render(&mut ed, frame));
+        }
+        let output = output.unwrap();
+        // Seven-point bar plus its four-point inner margin, allocated only while needed.
+        const CONTENT_RIGHT: f32 = 280.0 - 11.0;
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape {
+                let right = text.pos.x + text.galley.rect.max.x;
+                assert!(right <= CONTENT_RIGHT + 1.0, "text enters scrollbar gutter: {} at {right}", text.galley.text());
+            }
+        }
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Rect(rect) if rect.rect.width() <= 7.1 && rect.rect.height() > 24.0 && rect.rect.min.x >= CONTENT_RIGHT
+        )), "missing scrollbar handle outside the content gutter");
+        drop(ed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     fn render_background(ctx: &Context, ed: &mut Editor, events: Vec<Event>) -> egui::FullOutput {
         let mut draft = ed.project.clone();
         let output = crate::app::test_frame(ctx,
@@ -176,6 +319,10 @@ mod tests {
     fn icon_rail_selects_every_panel() {
         let ctx = Context::default();
         theme::apply(&ctx);
+        assert_eq!(Tab::ALL.map(|(_, label)| label), [
+            "Canvas", "Camera", "Audio", "Teleprompter", "Transcript",
+            "Cursor", "Motion", "Keystrokes",
+        ]);
         let width = super::super::rail::WIDTH;
         let render = |tab: &mut Tab, events| {
             crate::app::test_frame(&ctx, RawInput {
@@ -200,6 +347,135 @@ mod tests {
             render(&mut tab, vec![click(false)]);
             assert_eq!(tab, *expected, "{label}");
         }
+    }
+
+    #[test]
+    fn cursor_style_cards_show_images_and_select_each_skin() {
+        let dir = std::env::temp_dir().join(format!("glide-cursor-cards-{}", std::process::id()));
+        let path = dir.join("Cursor.glide");
+        crate::synth::write_package(&path, 1.0, 640, 400).unwrap();
+        let ed = Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap();
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let mut skin = CursorSkin::System;
+        let render = |skin: &mut CursorSkin, events| crate::app::test_frame(&ctx, RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 140.0))),
+            events,
+            ..Default::default()
+        }, |ui| {
+            ui.set_width(280.0);
+            cursor_style_picker(ui, &ed, skin);
+        });
+        render(&mut skin, vec![]);
+        let previews = (0..3u8).filter(|skin_key| {
+            let id = egui::Id::new(("cursor-style-preview", ed.package.root.clone(), *skin_key));
+            ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).is_some()
+        }).count();
+        assert_eq!(previews, 3, "missing cursor preview textures");
+        for (label, expected) in [
+            ("Vector", CursorSkin::Vector),
+            ("Touch", CursorSkin::Touch),
+            ("Original", CursorSkin::System),
+        ] {
+            let output = render(&mut skin, vec![]);
+            let pos = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos + text.galley.rect.center().to_vec2()),
+                _ => None,
+            }).unwrap_or_else(|| panic!("missing {label} card"));
+            let button = |pressed| Event::PointerButton {
+                pos,
+                pressed,
+                button: PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            };
+            render(&mut skin, vec![Event::PointerMoved(pos), button(true)]);
+            render(&mut skin, vec![button(false)]);
+            assert_eq!(skin, expected, "{label} card did not select its skin");
+        }
+        drop(ed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn click_effect_cards_select_each_effect() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let mut effect = ClickEffect::None;
+        let render = |effect: &mut ClickEffect, events| crate::app::test_frame(&ctx, RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 100.0))),
+            events,
+            ..Default::default()
+        }, |ui| {
+            ui.set_width(280.0);
+            click_effect_picker(ui, effect);
+        });
+        for (label, expected) in [
+            ("Circle", ClickEffect::Circle),
+            ("Ripple", ClickEffect::Ripple { strength: 2.0 }),
+            ("None", ClickEffect::None),
+        ] {
+            let output = render(&mut effect, vec![]);
+            let pos = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos + text.galley.rect.center().to_vec2()),
+                _ => None,
+            }).unwrap_or_else(|| panic!("missing {label} card"));
+            let button = |pressed| Event::PointerButton {
+                pos,
+                pressed,
+                button: PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            };
+            render(&mut effect, vec![Event::PointerMoved(pos), button(true)]);
+            render(&mut effect, vec![button(false)]);
+            assert_eq!(effect, expected, "{label} card did not select its effect");
+        }
+    }
+
+    #[test]
+    fn transcription_controls_are_quiet_and_keep_the_action() {
+        let dir = std::env::temp_dir().join(format!("glide-transcribe-simple-{}", std::process::id()));
+        let path = dir.join("Captions.glide");
+        crate::synth::write_package(&path, 1.0, 640, 400).unwrap();
+        let mut ed = Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap();
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let output = crate::app::test_frame(&ctx, RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 160.0))),
+            ..Default::default()
+        }, |ui| transcribe_controls(ui, &mut ed));
+        let texts: Vec<_> = output.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some(text.galley.text()),
+            _ => None,
+        }).collect();
+        assert!(!texts.contains(&"Engine") && !texts.contains(&"Model"));
+        assert!(texts.iter().any(|text| text.starts_with("On-device · ")));
+        assert!(texts.contains(&"Transcribe microphone"));
+        drop(ed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn transcript_tab_contains_the_caption_panel() {
+        let dir = std::env::temp_dir().join(format!("glide-merged-captions-{}", std::process::id()));
+        let path = dir.join("Transcript.glide");
+        crate::synth::write_package(&path, 1.0, 640, 400).unwrap();
+        let mut ed = Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap();
+        ed.tab = Tab::Transcript;
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let output = crate::app::test_frame(&ctx, RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 900.0))),
+            ..Default::default()
+        }, |panel| ui(panel, &mut ed));
+        let texts: Vec<_> = output.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some(text.galley.text()),
+            _ => None,
+        }).collect();
+        for expected in ["Show captions", "Text size", "Transcript"] {
+            assert!(texts.contains(&expected), "merged Transcript tab is missing {expected}");
+        }
+        drop(ed);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -350,11 +626,6 @@ fn choose_image(ed: &mut Editor) -> Option<String> {
 
 const SWATCH_RADIUS: u8 = 6;
 
-fn gradient_tile_side(ui: &Ui) -> f32 {
-    let columns = GRADIENTS.len() as f32;
-    (ui.available_width() - (columns - 1.0) * theme::ROW_GAP) / columns
-}
-
 fn swatch(ui: &mut Ui, side: f32, selected: bool, name: &str, paint: impl FnOnce(&egui::Painter, egui::Rect)) -> bool {
     let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(side), Sense::click());
     paint(ui.painter(), rect);
@@ -433,7 +704,7 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
             // There is intentionally no picker for replacing one wallpaper with another.
             Background::Wallpaper { .. } => {}
             Background::Gradient { angle, stops } => {
-                let side = gradient_tile_side(ui);
+                let side = widgets::color_tile_side(ui);
                 ui.horizontal(|ui| {
                     // Explicit gaps keep the swatches in a single row.
                     ui.spacing_mut().item_spacing = vec2(0.0, theme::ROW_GAP);
@@ -451,15 +722,11 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
                 let count = stops.len();
                 for (i, (c, _)) in stops.iter_mut().enumerate() {
                     let label = if i == 0 { "From" } else if i + 1 == count { "To" } else { "Middle" };
-                    widgets::control_row(ui, label, theme::COLOR_TILE_SIDE, |ui| {
-                        widgets::color_edit(ui, c);
-                    });
+                    widgets::color_row(ui, label, c);
                 }
             }
             Background::Color { color } => {
-                widgets::control_row(ui, "Color", theme::COLOR_TILE_SIDE, |ui| {
-                    widgets::color_edit(ui, color);
-                });
+                widgets::color_row(ui, "Color", color);
             }
             Background::Image { path } => {
                 ui.horizontal(|ui| {
@@ -508,14 +775,29 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
         }
         slider(ui, "Inset", &mut s.inset.padding, 0.0..=60.0, " px");
         if s.inset.padding > 0.0 {
-            widgets::control_row(ui, "Inset color", theme::COLOR_TILE_SIDE, |ui| {
-                widgets::color_edit(ui, &mut s.inset.color);
-            });
+            widgets::color_row(ui, "Inset color", &mut s.inset.color);
             percent(ui, "Inset opacity", &mut s.inset.alpha, 0.0..=1.0);
         }
     });
     divided_section(ui, "Shadow", |ui| {
         percent(ui, "Intensity", &mut s.shadow.intensity, 0.0..=1.0);
+        // The renderer offsets the shadow clockwise from the right in screen coordinates.
+        const ANGLES: [f64; 9] = [225., 270., 315., 180., 0., 0., 135., 90., 45.];
+        let selected = if s.shadow.distance == 0. {
+            Some(4)
+        } else {
+            (0..9).find(|&i| i != 4 && ANGLES[i] == s.shadow.angle.rem_euclid(360.))
+        };
+        if let Some(i) = widgets::position_grid(ui, "Direction", selected) {
+            if i == 4 {
+                s.shadow.distance = 0.;
+            } else {
+                s.shadow.angle = ANGLES[i];
+                if s.shadow.distance == 0. {
+                    s.shadow.distance = Shadow::default().distance;
+                }
+            }
+        }
         slider(ui, "Angle", &mut s.shadow.angle, 0.0..=360.0, "°");
         slider(ui, "Distance", &mut s.shadow.distance, 0.0..=100.0, " px");
         slider(ui, "Blur", &mut s.shadow.blur, 0.0..=100.0, " px");
@@ -523,30 +805,133 @@ fn background(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
     if s.reveal_background(&before) {
         ed.status = Some(format!("Padding was 0 %, which hides the background, so it's now {} %.", Style::REVEAL_PADDING));
     }
-    divided_section(ui, "Crop", |ui| {
-        let c = &mut s.crop;
-        let (mut l, mut t, mut r, mut b) = (c.x, c.y, 1.0 - c.x - c.w, 1.0 - c.y - c.h);
-        let mut ch = false;
-        ch |= percent(ui, "Left", &mut l, 0.0..=0.45);
-        ch |= percent(ui, "Right", &mut r, 0.0..=0.45);
-        ch |= percent(ui, "Top", &mut t, 0.0..=0.45);
-        ch |= percent(ui, "Bottom", &mut b, 0.0..=0.45);
-        if ch {
-            *c = crate::engine::geom::Rect::new(l, t, (1.0 - l - r).max(0.1), (1.0 - t - b).max(0.1));
-        }
-        if panel_action(ui, "Reset crop") {
-            *c = crate::engine::geom::Rect::UNIT;
-        }
-    });
+    widgets::panel_divider(ui);
+    let recording = v2(ed.rec.meta.screen.width as f64, ed.rec.meta.screen.height as f64);
+    crop_box_header(ui, recording);
+    crop_box_model(ui, recording, &mut s.crop);
+    widgets::gap(ui, theme::ROW_GAP);
+    if panel_action(ui, "Reset crop") {
+        s.crop = crate::engine::geom::Rect::UNIT;
+    }
 }
 
 fn panel_action(ui: &mut Ui, label: &str) -> bool {
     ui.add_sized([ui.available_width(), theme::CONTROL_H], egui::Button::new(label)).clicked()
 }
 
-fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str)]) {
-    let width = if options.len() > 3 { ui.available_width() } else { theme::PROPERTY_W.min(ui.available_width()) };
-    ui.allocate_ui(vec2(width, theme::CONTROL_H), |ui| widgets::choice(ui, value, options));
+pub(super) fn crop_box_header(ui: &mut Ui, recording: crate::engine::geom::Vec2) {
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Crop").font(theme::semibold(theme::BODY)).color(pal(ui).text));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            widgets::caption(ui, &format!("Source · {} × {}", recording.x.round() as u32, recording.y.round() as u32));
+        });
+    });
+    widgets::gap(ui, theme::HEADING_GAP);
+}
+
+/// A small, editable box model: the outer rectangle is the source and the
+/// quiet center is the portion that remains after cropping.
+pub(super) fn crop_box_model(ui: &mut Ui, recording: crate::engine::geom::Vec2, crop: &mut crate::engine::geom::Rect) -> bool {
+    let (mut l, mut t, mut r, mut b) = (
+        crop.x * 100.0,
+        crop.y * 100.0,
+        (1.0 - crop.x - crop.w) * 100.0,
+        (1.0 - crop.y - crop.h) * 100.0,
+    );
+    let (outer, _) = ui.allocate_exact_size(vec2(ui.available_width(), 176.0), Sense::hover());
+    // Nested radii stay concentric: 8 pt outside, 4 pt after this moat.
+    let canvas = outer.shrink(4.0);
+    // Preserve a readable center even when both opposing edges are at 45%.
+    let max_x = ((canvas.width() - 120.0) / 2.0).max(24.0);
+    let max_y = ((canvas.height() - 72.0) / 2.0).max(24.0);
+    let inset = |value: f64, max: f32| max * (value as f32 / 45.0).clamp(0.0, 1.0);
+    let inner = egui::Rect::from_min_max(
+        canvas.min + vec2(inset(l, max_x), inset(t, max_y)),
+        canvas.max - vec2(inset(r, max_x), inset(b, max_y)),
+    );
+    let p = pal(ui);
+    let painter = ui.painter();
+    painter.rect_filled(outer, CornerRadius::same(8), p.field);
+    let accent = |alpha| Color32::from_rgba_unmultiplied(p.accent_line.r(), p.accent_line.g(), p.accent_line.b(), alpha);
+    let strength = l.max(r).max(t).max(b);
+    if strength > 0.001 {
+        painter.rect_filled(canvas, CornerRadius::same(4), accent(14 + (strength as f32 * 0.2) as u8));
+    }
+    // Uncropped edges inherit the outer radius; cropped inner corners use 6 pt.
+    let radius = |value: f64| if value > 0.001 { 6 } else { 4 };
+    let corners = CornerRadius {
+        nw: radius(l).max(radius(t)),
+        ne: radius(r).max(radius(t)),
+        sw: radius(l).max(radius(b)),
+        se: radius(r).max(radius(b)),
+    };
+    painter.rect_filled(inner, corners, p.inspector);
+    if strength > 0.001 {
+        painter.rect_stroke(inner, corners, Stroke::new(1.0, accent(96)), egui::StrokeKind::Inside);
+    }
+    let kept_w = (100.0 - l - r).max(10.0) / 100.0;
+    let kept_h = (100.0 - t - b).max(10.0) / 100.0;
+    let dimensions = format!("{} × {}", (recording.x * kept_w).round() as u32, (recording.y * kept_h).round() as u32);
+    painter.text(
+        inner.center() - vec2(0.0, 10.0),
+        egui::Align2::CENTER_CENTER,
+        dimensions,
+        theme::semibold(theme::BODY),
+        p.text,
+    );
+    painter.text(
+        inner.center() + vec2(0.0, 11.0),
+        egui::Align2::CENTER_CENTER,
+        "Kept",
+        egui::FontId::proportional(theme::CAPTION),
+        p.secondary,
+    );
+
+    let mut changed = false;
+    changed |= crop_value(ui, egui::pos2(outer.left() + 40.0, outer.center().y), "left", &mut l);
+    changed |= crop_value(ui, egui::pos2(outer.right() - 40.0, outer.center().y), "right", &mut r);
+    changed |= crop_value(ui, egui::pos2(outer.center().x, outer.top() + 23.0), "top", &mut t);
+    changed |= crop_value(ui, egui::pos2(outer.center().x, outer.bottom() - 23.0), "bottom", &mut b);
+    if changed {
+        l /= 100.0;
+        r /= 100.0;
+        t /= 100.0;
+        b /= 100.0;
+        *crop = crate::engine::geom::Rect::new(l, t, (1.0 - l - r).max(0.1), (1.0 - t - b).max(0.1));
+    }
+    changed
+}
+
+fn crop_value(ui: &mut Ui, center: egui::Pos2, label: &'static str, value: &mut f64) -> bool {
+    let rect = egui::Rect::from_center_size(center, vec2(64.0, theme::CONTROL_H));
+    // Absolute overlays must not advance the parent's vertical cursor.
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    let p = pal(&child);
+    let style = |widget: &mut egui::style::WidgetVisuals| {
+        widget.bg_fill = p.control;
+        widget.bg_stroke = Stroke::new(1.0, p.control_border);
+        widget.corner_radius = CornerRadius::same(6);
+    };
+    let visuals = child.visuals_mut();
+    style(&mut visuals.widgets.inactive);
+    style(&mut visuals.widgets.hovered);
+    style(&mut visuals.widgets.active);
+    style(&mut visuals.widgets.open);
+    child.spacing_mut().button_padding = vec2(6.0, theme::DETAIL_GAP);
+    let response = child.push_id(label, |ui| {
+        ui.add_sized(
+            rect.size(),
+            egui::DragValue::new(value)
+                .range(0.0..=45.0)
+                .speed(0.5)
+                .suffix("%")
+                .min_decimals(0)
+                .max_decimals(0),
+        )
+    }).inner;
+    let changed = response.changed();
+    response.on_hover_text(format!("Crop {label} · drag or type a percentage"));
+    changed
 }
 
 fn spring_picker(ui: &mut Ui, id: &str, cfg: &mut Option<SpringConfig>, presets: &[(&str, Option<SpringConfig>)]) {
@@ -565,6 +950,152 @@ fn spring_controls(ui: &mut Ui, id: &str, cfg: &mut Option<SpringConfig>, title:
     }
 }
 
+fn cursor_preview_texture(ui: &Ui, ed: &Editor, skin: CursorSkin) -> egui::TextureHandle {
+    let skin_key = match skin {
+        CursorSkin::System => 0,
+        CursorSkin::Vector => 1,
+        CursorSkin::Touch => 2,
+    };
+    let id = egui::Id::new(("cursor-style-preview", ed.package.root.clone(), skin_key));
+    if let Some(texture) = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return texture;
+    }
+    let recorded = ed.rec.cursors.first();
+    let image = match skin {
+        CursorSkin::System => recorded
+            .and_then(|c| c.file.as_ref())
+            .and_then(|file| crate::render::Image::from_png(&ed.package.root.join("recording/cursors").join(file)).ok())
+            .unwrap_or_else(|| crate::render::art::vector_cursor(recorded.and_then(|c| c.system.as_deref())).0),
+        CursorSkin::Vector => crate::render::art::vector_cursor(recorded.and_then(|c| c.system.as_deref())).0,
+        CursorSkin::Touch => crate::render::art::touch_cursor().0,
+    };
+    let pixels = egui::ColorImage::from_rgba_premultiplied(
+        [image.width as usize, image.height as usize],
+        &image.rgba,
+    );
+    let texture = ui.ctx().load_texture(format!("cursor-preview-{skin_key}"), pixels, egui::TextureOptions::LINEAR);
+    ui.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));
+    texture
+}
+
+fn preview_card(ui: &mut Ui, active: bool, label: &'static str, full_name: &'static str, content: impl FnOnce(&mut Ui)) -> bool {
+    let p = pal(ui);
+    let mut frame = egui::Frame::new()
+        .inner_margin(egui::Margin { left: 4, right: 4, top: 8, bottom: 8 })
+        .corner_radius(8)
+        .begin(ui);
+    frame.content_ui.vertical_centered(|ui| {
+        content(ui);
+        widgets::gap(ui, theme::DETAIL_GAP);
+        ui.label(
+            RichText::new(label)
+                .size(theme::CAPTION)
+                .line_height(Some(theme::CAPTION_LINE_H))
+                .color(if active { p.text } else { p.secondary }),
+        );
+    });
+    let row = frame.allocate_space(ui);
+    let response = row.interact(Sense::click());
+    frame.frame.fill = if active {
+        p.pressed
+    } else if response.hovered() {
+        p.hover
+    } else {
+        p.field
+    };
+    frame.frame.stroke = Stroke::new(
+        if active { 1.5 } else { 1.0 },
+        if active { p.accent_line } else { p.control_border },
+    );
+    frame.paint(ui);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, active, full_name));
+    let clicked = response.clicked();
+    response.on_hover_text(full_name);
+    clicked
+}
+
+fn cursor_style_picker(ui: &mut Ui, ed: &Editor, selected: &mut CursorSkin) {
+    ui.label(RichText::new("Style").color(pal(ui).text));
+    widgets::gap(ui, theme::ROW_GAP);
+    let card_w = (ui.available_width() - 2.0 * theme::ROW_GAP) / 3.0;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
+        for (skin, label, full_name) in [
+            (CursorSkin::System, "Original", "Original cursor"),
+            (CursorSkin::Vector, "Vector", "Vector cursor"),
+            (CursorSkin::Touch, "Touch", "Touch circle"),
+        ] {
+            ui.allocate_ui_with_layout(vec2(card_w, 64.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                if preview_card(ui, *selected == skin, label, full_name, |ui| {
+                    let texture = cursor_preview_texture(ui, ed, skin);
+                    ui.add(egui::Image::new(&texture).fit_to_exact_size(vec2(28.0, 28.0)));
+                }) {
+                    *selected = skin;
+                }
+            });
+        }
+    });
+}
+
+fn click_effect_preview(ui: &mut Ui, kind: u8) {
+    let (rect, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+    let p = pal(ui);
+    let painter = ui.painter();
+    let center = rect.center();
+    let ink = |alpha| Color32::from_rgba_unmultiplied(p.text.r(), p.text.g(), p.text.b(), alpha);
+    match kind {
+        0 => {
+            painter.circle_stroke(center, 8.0, Stroke::new(1.2, p.tertiary));
+            painter.line_segment(
+                [center + vec2(-5.5, 5.5), center + vec2(5.5, -5.5)],
+                Stroke::new(1.2, p.tertiary),
+            );
+        }
+        1 => {
+            painter.circle_filled(center, 10.0, ink(12));
+            painter.circle_filled(center, 7.0, ink(35));
+            painter.circle_filled(center, 4.0, ink(160));
+        }
+        _ => {
+            for (radius, alpha) in [(4.0, 170), (8.0, 100), (12.0, 45)] {
+                painter.circle_stroke(center, radius, Stroke::new(1.2, ink(alpha)));
+            }
+            painter.circle_filled(center, 1.5, ink(170));
+        }
+    }
+}
+
+fn click_effect_picker(ui: &mut Ui, value: &mut ClickEffect) {
+    let active = match value {
+        ClickEffect::None => 0,
+        ClickEffect::Circle => 1,
+        ClickEffect::Ripple { .. } => 2,
+    };
+    let card_w = (ui.available_width() - 2.0 * theme::ROW_GAP) / 3.0;
+    let mut next = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
+        for (kind, label, full_name) in [
+            (0, "None", "No click effect"),
+            (1, "Circle", "Expanding circle"),
+            (2, "Ripple", "Ripple shockwave"),
+        ] {
+            ui.allocate_ui_with_layout(vec2(card_w, 64.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                if preview_card(ui, active == kind, label, full_name, |ui| click_effect_preview(ui, kind)) {
+                    next = Some(match kind {
+                        0 => ClickEffect::None,
+                        1 => ClickEffect::Circle,
+                        _ => ClickEffect::Ripple { strength: 2.0 },
+                    });
+                }
+            });
+        }
+    });
+    if let Some(effect) = next {
+        *value = effect;
+    }
+}
+
 fn cursor_picker<T: Copy + PartialEq>(ui: &mut Ui, id: &'static str, label: &str, value: &mut T, choices: &[(T, &str)]) {
     let selected = choices.iter().find(|(v, _)| v == value).map_or("Custom", |(_, name)| *name);
     widgets::control_row(ui, label, theme::CONTROL_H, |ui| {
@@ -576,20 +1107,16 @@ fn cursor_picker<T: Copy + PartialEq>(ui: &mut Ui, id: &'static str, label: &str
     });
 }
 
-fn cursor(ui: &mut Ui, d: &mut Project, no_data: bool) {
+fn cursor(ui: &mut Ui, ed: &Editor, d: &mut Project) {
     let c = &mut d.style.cursor;
-    if no_data {
+    if ed.rec.mouse.is_empty() {
         caption(ui, "This recording has no cursor data.");
     }
     section(ui, "Cursor", |ui| {
         let mut show = !c.hide;
         if toggle_row(ui, "Show cursor", &mut show) { c.hide = !show; }
         slider(ui, "Size", &mut c.size, 0.5..=4.0, "×");
-        cursor_picker(ui, "cursor-style", "Style", &mut c.skin, &[
-            (CursorSkin::System, "Original cursor"),
-            (CursorSkin::Vector, "Vector cursor"),
-            (CursorSkin::Touch, "Touch circle"),
-        ]);
+        cursor_style_picker(ui, ed, &mut c.skin);
     });
     divided_section(ui, "Movement", |ui| {
         cursor_picker(ui, "cursor-motion", "Smoothing", &mut c.smoothing, &[
@@ -625,18 +1152,7 @@ fn cursor(ui: &mut Ui, d: &mut Project, no_data: bool) {
         }
     });
     divided_section(ui, "Clicks", |ui| {
-        let mut kind = match c.click_effect {
-            ClickEffect::None => 0,
-            ClickEffect::Circle => 1,
-            ClickEffect::Ripple { .. } => 2,
-        };
-        if widgets::choice(ui, &mut kind, &[(0, "None"), (1, "Circle"), (2, "Ripple")]) {
-            c.click_effect = match kind {
-                1 => ClickEffect::Circle,
-                2 => ClickEffect::Ripple { strength: 2.0 },
-                _ => ClickEffect::None,
-            };
-        }
+        click_effect_picker(ui, &mut c.click_effect);
         if let ClickEffect::Ripple { strength } = &mut c.click_effect {
             slider(ui, "Strength", strength, 0.5..=5.0, "");
         }
@@ -713,10 +1229,9 @@ fn captions(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
     });
 }
 
-/// Engine picker and the Transcribe button (or progress while running).
+/// Quiet engine status and the Transcribe button (or progress while running).
 fn transcribe_controls(ui: &mut Ui, ed: &mut Editor) {
     use crate::transcribe::Engine;
-    use crate::whisper::Model;
     use std::sync::atomic::Ordering;
     if ed.transcribing.is_some() {
         let p = &ed.transcribe_progress;
@@ -733,31 +1248,7 @@ fn transcribe_controls(ui: &mut Ui, ed: &mut Editor) {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
         return;
     }
-    let mut whisper = matches!(ed.caption_engine, Engine::Whisper(_));
-    widgets::control_row(ui, "Engine", theme::CONTROL_H, |ui| {
-        segmented(ui, &mut whisper, &[(true, "Whisper"), (false, "Apple")]);
-    });
-    match (whisper, ed.caption_engine) {
-        (true, Engine::Apple) => ed.caption_engine = Engine::Whisper(crate::whisper::best_downloaded().unwrap_or(Model::Base)),
-        (false, Engine::Whisper(_)) => ed.caption_engine = Engine::Apple,
-        _ => {}
-    }
-    if let Engine::Whisper(mut model) = ed.caption_engine {
-        let label = |m: Model| {
-            if m.is_downloaded() { format!("{} (downloaded)", m.name()) } else { format!("{} ({} MB download)", m.name(), m.size_mb()) }
-        };
-        row(ui, "Model", |ui| {
-            widgets::combo_box(ui, "whisper-model", theme::PROPERTY_W, label(model)).show_ui(ui, |ui| {
-                for m in Model::ALL {
-                    widgets::selectable_value(ui, &mut model, m, &label(m));
-                }
-            });
-        });
-        ed.caption_engine = Engine::Whisper(model);
-        caption(ui, "Runs on this Mac with Whisper. Larger models are more accurate but slower.");
-    } else {
-        caption(ui, "Uses Apple's on-device speech recognition (asks for Speech Recognition access).");
-    }
+    caption(ui, &format!("On-device · {}", ed.caption_engine.label()));
     if panel_action(ui, "Transcribe microphone") {
         ed.start_transcription();
     }
@@ -787,6 +1278,9 @@ fn audio(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
                 caption(ui, "The microphone track is silent.");
             }
         }
+        if mic || narration {
+            toggle_row(ui, "Enhance voice", &mut a.enhance_mic);
+        }
         volume(ui, "Master volume", &mut a.volume, 2.);
         if system {
             let mut on = !a.mute_system;
@@ -799,12 +1293,8 @@ fn audio(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
         }
     });
     if mic || narration || !d.timeline.speech.is_empty() || ed.speech.busy() || ed.speech.notice.is_some() {
-        divided_section(ui, "Speech cleanup", |ui| {
-            if mic || narration {
-                toggle_row(ui, "Enhance voice", &mut a.enhance_mic);
-            }
-            super::speech::panel(ui, ed);
-        });
+        widgets::panel_divider(ui);
+        super::speech::panel(ui, ed);
     }
     divided_section(ui, "Voice-over", |ui| {
         match ed.voice.as_ref().map(|v| v.elapsed()) {
@@ -955,6 +1445,7 @@ fn zoom_panel(ui: &mut Ui, d: &mut Project, id: u64) {
         }
         if let ZoomMode::Manual { target } = &mut z.mode {
             caption(ui, "Click the preview to choose where to zoom.");
+            widgets::position_picker(ui, "Focus", &mut target.x, &mut target.y, (1., 1.));
             percent(ui, "Horizontal", &mut target.x, 0.0..=1.0);
             percent(ui, "Vertical", &mut target.y, 0.0..=1.0);
         } else {
@@ -1020,6 +1511,7 @@ fn mask_panel(ui: &mut Ui, d: &mut Project, id: u64) {
         slider(ui, "Roundness", &mut m.radius, 0.0..=60.0, " px");
         caption(ui, "Drag to draw a mask. Drag inside it to move it.");
         divided_section(ui, "Position and size", |ui| {
+            widgets::position_picker(ui, "Position", &mut m.rect.x, &mut m.rect.y, (1. - m.rect.w, 1. - m.rect.h));
             percent(ui, "Left", &mut m.rect.x, 0.0..=1.0);
             percent(ui, "Top", &mut m.rect.y, 0.0..=1.0);
             percent(ui, "Width", &mut m.rect.w, 0.01..=1.0);

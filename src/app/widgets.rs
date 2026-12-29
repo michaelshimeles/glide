@@ -5,6 +5,35 @@ use egui::{Color32, CornerRadius, Response, RichText, Sense, Stroke, Ui, vec2};
 use super::theme::{self, pal};
 pub use super::icons::Icon;
 
+/// Allocate room for a scrollbar only while one is needed. Unlike a floating
+/// bar, this never covers content; unlike a permanent gutter, short panels
+/// keep their original width and padding.
+pub fn inspector_scroll_style(ui: &mut Ui) {
+    ui.spacing_mut().scroll = egui::style::ScrollStyle {
+        bar_width: 7.0,
+        handle_min_length: 24.0,
+        bar_inner_margin: 4.0,
+        ..egui::style::ScrollStyle::solid()
+    };
+}
+
+pub fn left_tooltip(ui: &Ui, response: &Response, gap: f32, label: &str) {
+    let frame = egui::Frame::popup(ui.style())
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .shadow(egui::epaint::Shadow::NONE);
+    egui::Popup::from_response(response)
+        .kind(egui::PopupKind::Tooltip)
+        .frame(frame)
+        .align(egui::RectAlign::LEFT)
+        .gap(gap)
+        .interactable(false)
+        .show(|ui| {
+            ui.set_max_width(240.);
+            ui.label(label);
+        });
+}
+
 /// egui already advances by item_spacing after each widget.
 pub fn gap(ui: &mut Ui, points: f32) {
     ui.add_space((points - ui.spacing().item_spacing.y).max(0.0));
@@ -667,6 +696,36 @@ mod tests {
     }
 
     #[test]
+    fn position_grid_moves_within_available_space_only_on_click() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut point = (0.37, 0.41);
+        let mut render = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(280., 120.))),
+                events,
+                ..Default::default()
+            };
+            let _ = crate::app::test_frame(&ctx, input, |ui| {
+                position_picker(ui, "Position", &mut point.0, &mut point.1, (0.8, 0.6));
+                assert!(ui.min_rect().width() <= 280.);
+            });
+            point
+        };
+        assert_eq!(render(vec![]), (0.37, 0.41));
+        for row in 0..3 {
+            for col in 0..3 {
+                let pos = egui::pos2(126. + 68. * col as f32, 18. + 30. * row as f32);
+                let click = |pressed| egui::Event::PointerButton {
+                    pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+                };
+                render(vec![egui::Event::PointerMoved(pos), click(true)]);
+                assert_eq!(render(vec![click(false)]), (0.4 * col as f64, 0.3 * row as f64));
+            }
+        }
+    }
+
+    #[test]
     fn camera_shapes_fit_without_changing_project_values() {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
@@ -888,26 +947,91 @@ mod tests {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 400.0))),
                 events,
                 ..Default::default()
-            }, |ui| { color_edit(ui, color); })
+            }, |ui| {
+                ui.set_width(280.);
+                color_row(ui, "Color", color);
+            })
         }
         let ctx = egui::Context::default();
         theme::apply(&ctx);
         let mut color = crate::project::model::Color::rgb(255, 120, 80);
         let before = frame(&ctx, &mut color, vec![]);
+        let side = (280. - 6. * theme::ROW_GAP) / 7. - 2.;
         let wells: Vec<_> = before.shapes.iter().filter_map(|shape| match &shape.shape {
-            egui::Shape::Rect(rect) if rect.rect.size() == vec2(38.0, 38.0) => Some(rect),
+            egui::Shape::Rect(rect) if (rect.rect.size() - vec2(side, side)).length() < 0.1 => Some(rect),
             _ => None,
         }).collect();
         assert!(wells.len() >= 2, "missing color well fill or border");
         assert!(wells.iter().all(|rect| rect.corner_radius == CornerRadius::same(6)));
+        let pos = wells[0].rect.center();
         let button = |pressed| egui::Event::PointerButton {
-            pos: egui::pos2(20.0, 20.0), pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+            pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
         };
-        frame(&ctx, &mut color, vec![egui::Event::PointerMoved(egui::pos2(20.0, 20.0)), button(true)]);
+        frame(&ctx, &mut color, vec![egui::Event::PointerMoved(pos), button(true)]);
         frame(&ctx, &mut color, vec![button(false)]);
         let open = frame(&ctx, &mut color, vec![]);
         assert!(open.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Text(text) if text.galley.text().starts_with("R "))), "color picker did not open");
+    }
+
+    #[test]
+    fn color_hex_edits_rgb_and_alpha_and_preserves_invalid_drafts() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut color = crate::project::model::Color::rgb(255, 120, 80);
+        let render = |color: &mut crate::project::model::Color, events| crate::app::test_frame(&ctx, egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 200.0))),
+            events,
+            ..Default::default()
+        }, |ui| {
+            ui.set_width(280.0);
+            color_row(ui, "Color", color);
+        });
+        let key = |key, pressed, modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        let output = render(&mut color, vec![]);
+        let pos = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "#ff7850" => Some(text.pos + text.galley.size() / 2.0),
+            _ => None,
+        }).expect("hex field");
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        render(&mut color, vec![egui::Event::PointerMoved(pos), button(true)]);
+        render(&mut color, vec![button(false)]);
+        let replace = |text: &str| vec![
+            key(egui::Key::A, true, egui::Modifiers::COMMAND),
+            key(egui::Key::A, false, egui::Modifiers::COMMAND),
+            egui::Event::Text(text.to_owned()),
+        ];
+        render(&mut color, replace("#00ff88"));
+        assert_eq!(color, crate::project::model::Color::rgb(0, 255, 136));
+        render(&mut color, replace("#11223344"));
+        assert_eq!(color.0, [0x11, 0x22, 0x33, 0x44]);
+        render(&mut color, replace("#12"));
+        assert_eq!(color.0, [0x11, 0x22, 0x33, 0x44]);
+        let invalid = render(&mut color, vec![]);
+        assert!(invalid.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Text(text) if text.galley.text() == "#12"
+        )), "invalid draft was erased while editing");
+        render(&mut color, vec![
+            key(egui::Key::Enter, true, egui::Modifiers::NONE),
+            key(egui::Key::Enter, false, egui::Modifiers::NONE),
+        ]);
+        let restored = render(&mut color, vec![]);
+        assert!(restored.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Text(text) if text.galley.text() == "#11223344"
+        )), "canonical hex was not restored on focus loss");
     }
 
     #[test]
@@ -1076,8 +1200,43 @@ pub fn primary_sized(ui: &mut Ui, text: &str, size: egui::Vec2) -> Response {
     )
 }
 
-/// sRGB colour picker on a project colour.
-pub fn color_edit(ui: &mut Ui, c: &mut crate::project::model::Color) -> bool {
+/// All inspector color wells match one tile in the gradient preset row.
+pub fn color_tile_side(ui: &Ui) -> f32 {
+    let columns = crate::project::model::GRADIENTS.len() as f32;
+    (ui.available_width() - (columns - 1.0) * theme::ROW_GAP) / columns
+}
+
+pub fn color_row(ui: &mut Ui, label: &str, c: &mut crate::project::model::Color) {
+    let side = color_tile_side(ui);
+    control_row(ui, label, side, |ui| {
+        color_edit(ui, c, side);
+        gap_x(ui, theme::ROW_GAP);
+        color_hex(ui, c);
+    });
+}
+
+fn color_hex(ui: &mut Ui, c: &mut crate::project::model::Color) {
+    let id = ui.auto_id_with("color-hex");
+    let mut hex = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| c.hex());
+    let response = ui.add_sized([96.0, theme::CONTROL_H], singleline_text_edit(&mut hex));
+    if response.changed() {
+        ui.data_mut(|d| d.insert_temp(id, hex.clone()));
+        if let Some(parsed) = crate::project::model::Color::parse(&hex) {
+            *c = parsed;
+        }
+    }
+    if response.lost_focus() {
+        ui.data_mut(|d| d.remove::<String>(id));
+    }
+    let valid = crate::project::model::Color::parse(&hex).is_some();
+    response.on_hover_text(if valid {
+        "Hex color · #RRGGBB or #RRGGBBAA"
+    } else {
+        "Enter 6 or 8 hexadecimal digits"
+    });
+}
+
+fn color_edit(ui: &mut Ui, c: &mut crate::project::model::Color, size: f32) -> bool {
     let mut col = Color32::from_rgba_unmultiplied(c.0[0], c.0[1], c.0[2], c.0[3]);
     let mut hsva = egui::ecolor::Hsva::from_srgba_unmultiplied(col.to_srgba_unmultiplied());
     let popup_id = ui.auto_id_with("color-picker");
@@ -1085,7 +1244,7 @@ pub fn color_edit(ui: &mut Ui, c: &mut crate::project::model::Color) -> bool {
         egui::Popup::open_id(ui.ctx(), popup_id);
     }
     let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-    let side = vec2(theme::COLOR_TILE_SIDE, theme::COLOR_TILE_SIDE);
+    let side = vec2(size, size);
     let mut response = symbol_button(ui, "Edit color", true, side, false, |ui, center, _color| {
         let rect = egui::Rect::from_center_size(center, side).shrink(1.0);
         ui.painter().rect_filled(rect, 6, col);
@@ -1142,7 +1301,7 @@ pub fn fmt_time(ms: f64) -> String {
 pub fn icon_button(ui: &mut Ui, icon: Icon, enabled: bool) -> Response {
     let toolbar = matches!(
         icon,
-        Icon::AngleLeft | Icon::Columns | Icon::Cog | Icon::ArrowRotateLeft | Icon::ArrowRotateRight | Icon::ArrowULeftUp | Icon::ArrowURightUp
+        Icon::AngleLeft | Icon::Layers | Icon::Cog | Icon::ArrowRotateLeft | Icon::ArrowRotateRight | Icon::ArrowULeftUp | Icon::ArrowURightUp
     );
     let size = if toolbar { vec2(theme::CONTROL_H, theme::CONTROL_H) } else { vec2(26.0, 22.0) };
     if toolbar {
@@ -1166,7 +1325,7 @@ fn icon_button_tone(ui: &mut Ui, icon: Icon, enabled: bool, size: egui::Vec2, qu
     let name = match icon {
         Icon::AngleLeft => "Back to recording setup",
         Icon::Cog => "Settings",
-        Icon::Columns => "Presets",
+        Icon::Layers => "Presets",
         Icon::ArrowRotateLeft | Icon::ArrowULeftUp => "Undo",
         Icon::ArrowRotateRight | Icon::ArrowURightUp => "Redo",
         _ => icon.slug(),
@@ -1244,6 +1403,52 @@ pub fn percent(ui: &mut Ui, label: &str, value: &mut f64, limits: std::ops::Rang
     false
 }
 
+/// Row-major anchors, with the origin in the upper left. Custom values leave all dots unselected.
+pub fn position_grid(ui: &mut Ui, label: &str, selected: Option<usize>) -> Option<usize> {
+    const NAMES: [&str; 9] = [
+        "Top left", "Top center", "Top right",
+        "Middle left", "Center", "Middle right",
+        "Bottom left", "Bottom center", "Bottom right",
+    ];
+    let mut choice = None;
+    control_row(ui, label, 96., |ui| {
+        let p = pal(ui);
+        let (rect, _) = ui.allocate_exact_size(vec2(theme::PROPERTY_W.min(ui.available_width()), 96.), Sense::hover());
+        ui.painter().rect_filled(rect, 8, p.field);
+        ui.painter().rect_stroke(rect, 8, Stroke::new(1., p.control_border), egui::StrokeKind::Inside);
+        let bounds = rect.shrink(18.);
+        for (i, name) in NAMES.iter().enumerate() {
+            let center = bounds.lerp_inside(vec2((i % 3) as f32 / 2., (i / 3) as f32 / 2.));
+            let hit = egui::Rect::from_center_size(center, vec2(32., 30.));
+            let response = ui.interact(hit, ui.next_auto_id().with(i), Sense::click());
+            let active = selected == Some(i);
+            response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, ui.is_enabled(), active, format!("{label}: {name}")));
+            let painter = ui.painter();
+            let fill = if active { theme::accent() } else if ui.visuals().dark_mode { p.control } else { p.pressed };
+            painter.circle_filled(center, 9., fill);
+            if response.hovered() || response.has_focus() {
+                painter.circle_stroke(center, 11., Stroke::new(1.5, p.text));
+            }
+            painter.circle_filled(center, 2.5, if active { theme::ON_YELLOW } else { p.secondary });
+            if response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(*name).clicked() {
+                choice = Some(i);
+            }
+        }
+    });
+    choice
+}
+
+pub fn position_picker(ui: &mut Ui, label: &str, x: &mut f64, y: &mut f64, room: (f64, f64)) {
+    let point = |i: usize| ((i % 3) as f64 * room.0 / 2., (i / 3) as f64 * room.1 / 2.);
+    let selected = (0..9).find(|&i| {
+        let (px, py) = point(i);
+        (px - *x).abs() < 1e-6 && (py - *y).abs() < 1e-6
+    });
+    if let Some(i) = position_grid(ui, label, selected) {
+        (*x, *y) = point(i);
+    }
+}
+
 pub fn camera_look(ui: &mut Ui, c: &mut crate::project::model::CameraStyle) -> bool {
     use crate::project::model::{CameraAspect, CameraShape, CameraStyle};
     let before = *c;
@@ -1289,51 +1494,14 @@ pub fn camera_look(ui: &mut Ui, c: &mut crate::project::model::CameraStyle) -> b
     divided_section(ui, "Size and position", |ui| {
         percent(ui, "Size", &mut c.size, 0.1..=0.8);
         percent(ui, "During zoom", &mut c.zoom_scale, 0.3..=1.0);
-        row(ui, "Corner", |ui| {
-            ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
-            for (icon, tip, pos) in [
-                (Icon::ArrowDownRight, "Bottom right", (1., 1.)),
-                (Icon::ArrowDownLeft, "Bottom left", (0., 1.)),
-                (Icon::ArrowUpRight, "Top right", (1., 0.)),
-                (Icon::ArrowUpLeft, "Top left", (0., 0.)),
-            ] {
-                let sel = (c.position.x, c.position.y) == pos;
-                let (rect, response) = ui.allocate_exact_size(vec2(40.0, theme::CONTROL_H), Sense::click());
-                response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, tip));
-                let fill = if sel {
-                    theme::accent()
-                } else if response.is_pointer_button_down_on() {
-                    p.pressed
-                } else if response.hovered() {
-                    p.hover
-                } else {
-                    p.control
-                };
-                ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
-                ui.painter().rect_stroke(
-                    rect,
-                    CornerRadius::same(6),
-                    Stroke::new(1.0, if sel { p.accent_line } else { p.control_border }),
-                    egui::StrokeKind::Inside,
-                );
-                icon.paint(ui, rect.center(), 16.0, if sel { theme::ON_YELLOW } else { p.text });
-                if response.has_focus() {
-                    ui.painter().rect_stroke(rect, 6, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
-                }
-                if response.on_hover_text(tip).clicked() {
-                    c.position = crate::engine::geom::v2(pos.0, pos.1);
-                }
-            }
-        });
+        position_picker(ui, "Position", &mut c.position.x, &mut c.position.y, (1., 1.));
         percent(ui, "Horizontal", &mut c.position.x, 0.0..=1.0);
         percent(ui, "Vertical", &mut c.position.y, 0.0..=1.0);
     });
     divided_section(ui, "Effects", |ui| {
         stepped_slider(ui, "Border width", &mut c.border, 0.0..=20.0, " px", 1.);
         if c.border > 0. {
-            control_row(ui, "Border color", theme::COLOR_TILE_SIDE, |ui| {
-                color_edit(ui, &mut c.border_color);
-            });
+            color_row(ui, "Border color", &mut c.border_color);
         }
         toggle_row(ui, "Shadow", &mut c.shadow);
         toggle_row(ui, "Mirror camera", &mut c.mirror);

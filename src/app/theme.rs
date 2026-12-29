@@ -29,8 +29,6 @@ pub const SECONDARY: f32 = CAPTION;
 pub const PANEL_INSET: i8 = 20;
 pub const PANEL_W: f32 = 320.0;
 pub const CONTROL_H: f32 = 30.0;
-/// Square color wells; six of these plus five 8 pt gaps fill the inspector.
-pub const COLOR_TILE_SIDE: f32 = 40.0;
 pub const PROPERTY_W: f32 = 172.0;
 pub const VALUE_W: f32 = 68.0;
 /// Property rows, single-line inputs and dropdowns share the standard control height.

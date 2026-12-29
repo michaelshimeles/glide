@@ -15,7 +15,7 @@ use super::spring::SpringConfig;
 use super::timemap::TimeMap;
 use super::zoom;
 use crate::project::model::{ClickEffect, Color, LayoutKind, MaskKind, Project, Shadow};
-use crate::project::recording::Recording;
+use crate::project::recording::{Recording, Word};
 
 /// Directional or radial blur for a moving layer.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -172,13 +172,20 @@ impl Anim {
     }
 }
 
+enum CaptionLines {
+    /// Legacy caption files use source-recording time.
+    Source(Vec<Line>),
+    /// Voxtral tracks are already projected onto the edited playback timeline.
+    Playback(Vec<Line>),
+}
+
 pub struct Scene {
     pub project: Project,
     pub sizes: Sizes,
     pub map: TimeMap,
     events: Events,
     badges: Vec<Badge>,
-    lines: Vec<Line>,
+    lines: CaptionLines,
     camera_video: Option<Vec2>,
     has_cursor: bool,
     duration: f64,
@@ -191,12 +198,27 @@ impl Scene {
         let (w, h) = rec.screen_size();
         let sizes = Sizes::new(&project.style, v2(w, h));
         let map = TimeMap::new(&project.timeline.slices, rec.meta.duration_ms);
+        let lines = if project.timeline.speech_tracks.is_empty() {
+            CaptionLines::Source(captions::lines(&rec.transcript))
+        } else {
+            let mut words = Vec::new();
+            for track in &project.timeline.speech_tracks {
+                words.extend(
+                    super::cleanup::transcript::visible(&project.timeline, track, &map)
+                        .into_iter()
+                        .filter(|word| word.removed.is_none())
+                        .map(|word| Word { text: word.text.to_owned(), start: word.start, end: word.end }),
+                );
+            }
+            words.sort_by(|a, b| a.start.total_cmp(&b.start));
+            CaptionLines::Playback(captions::lines(&words))
+        };
         Scene {
             sizes,
             map,
             events: Events::new(rec.mouse.clone()),
             badges: keys::badges(&rec.keys, project.style.shortcuts.single_keys),
-            lines: captions::lines(&rec.transcript),
+            lines,
             camera_video: rec.meta.camera.as_ref().map(|c| v2(c.width as f64, c.height as f64)),
             has_cursor: !rec.mouse.is_empty(),
             duration: rec.meta.duration_ms,
@@ -476,8 +498,12 @@ impl Scene {
         // Overlays.
         let mut texts = vec![];
         let base_font = (size.y * 0.05).min(size.x * 0.07);
+        let caption = match &self.lines {
+            CaptionLines::Source(lines) => captions::line_at(lines, src),
+            CaptionLines::Playback(lines) => captions::line_at(lines, pb),
+        };
         if style.captions.show
-            && let Some(line) = captions::line_at(&self.lines, src)
+            && let Some(line) = caption
         {
             let text = line.text();
             texts.push(TextLayer {
@@ -598,7 +624,7 @@ pub fn centre_crop(from: f64, to: f64) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::model::Zoom;
+    use crate::project::model::{Phrase, SpeechMark, SpeechTrack, Zoom};
     use crate::project::recording::{MouseEvent, MouseKind, RecordingMeta, VideoTrack};
 
     fn recording() -> Recording {
@@ -619,6 +645,60 @@ mod tests {
             mouse,
             ..Default::default()
         }
+    }
+
+    fn caption_word(start: f64, end: f64, text: &str) -> Word {
+        Word { start, end, text: text.into() }
+    }
+
+    #[test]
+    fn voxtral_tracks_drive_captions_and_override_legacy_transcripts() {
+        let mut rec = recording();
+        rec.transcript = vec![caption_word(0.0, 5_000.0, "Legacy")];
+        let mut project = Project::default();
+        project.timeline.speech_tracks.push(std::sync::Arc::new(SpeechTrack {
+            voice_id: None,
+            file: "voice.wav".into(),
+            words: vec![caption_word(0.0, 1_500.0, "Voxtral"), caption_word(1_500.0, 3_000.0, "captions")],
+            phrases: vec![],
+        }));
+        let mut scene = Scene::new(project, &rec, 60.0);
+        let texts = scene.frame(1_000.0, 1080.0).texts;
+        assert!(texts.iter().any(|layer| layer.text.contains("Voxtral captions")), "{texts:?}");
+        assert!(!texts.iter().any(|layer| layer.text.contains("Legacy")));
+    }
+
+    #[test]
+    fn legacy_transcript_remains_the_caption_fallback() {
+        let mut rec = recording();
+        rec.transcript = vec![caption_word(0.0, 5_000.0, "Legacy captions")];
+        let mut scene = Scene::new(Project::default(), &rec, 60.0);
+        let texts = scene.frame(1_000.0, 1080.0).texts;
+        assert!(texts.iter().any(|layer| layer.text.contains("Legacy captions")), "{texts:?}");
+    }
+
+    #[test]
+    fn removed_filler_words_stay_out_of_voxtral_captions() {
+        let rec = recording();
+        let mark = SpeechMark { voice_id: None, start: 1_000.0, end: 2_000.0, words: "um".into() };
+        let mut project = Project::default();
+        project.timeline.speech.push(mark.clone());
+        project.timeline.speech_tracks.push(std::sync::Arc::new(SpeechTrack {
+            voice_id: None,
+            file: "voice.wav".into(),
+            words: vec![
+                caption_word(0.0, 1_000.0, "Keep"),
+                caption_word(1_000.0, 2_000.0, "um"),
+                caption_word(2_000.0, 3_000.0, "Later"),
+            ],
+            phrases: vec![Phrase { range: 1..2, mark }],
+        }));
+        let mut scene = Scene::new(project, &rec, 60.0);
+        for at in [500.0, 1_500.0, 2_500.0] {
+            let texts = scene.frame(at, 1080.0).texts;
+            assert!(!texts.iter().any(|layer| layer.text.split_whitespace().any(|word| word == "um")), "{at}: {texts:?}");
+        }
+        assert!(scene.frame(2_500.0, 1080.0).texts.iter().any(|layer| layer.text.contains("Later")));
     }
 
     #[test]

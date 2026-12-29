@@ -34,7 +34,6 @@ pub enum Tab {
     Background,
     Cursor,
     Camera,
-    Captions,
     Audio,
     Transcript,
     Shortcuts,
@@ -43,16 +42,15 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [(Tab, &'static str); 9] = [
+    pub const ALL: [(Tab, &'static str); 8] = [
         (Tab::Background, "Canvas"),
-        (Tab::Cursor, "Cursor"),
         (Tab::Camera, "Camera"),
-        (Tab::Animation, "Motion"),
         (Tab::Audio, "Audio"),
-        (Tab::Captions, "Captions"),
-        (Tab::Transcript, "Transcript"),
-        (Tab::Shortcuts, "Keystrokes"),
         (Tab::Teleprompter, "Teleprompter"),
+        (Tab::Transcript, "Transcript"),
+        (Tab::Cursor, "Cursor"),
+        (Tab::Animation, "Motion"),
+        (Tab::Shortcuts, "Keystrokes"),
     ];
 }
 
@@ -783,7 +781,7 @@ impl Editor {
 
     fn presets_menu(&mut self, ui: &mut Ui) {
         use crate::project::presets;
-        let response = widgets::icon_button(ui, widgets::Icon::Columns, true);
+        let response = widgets::icon_button(ui, widgets::Icon::Layers, true);
         widgets::menu_popup_sized(ui, &response, widgets::MENU_W)
             .id(egui::Id::new("presets-menu"))
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -911,6 +909,7 @@ impl Editor {
             .frame(egui::Frame::new().fill(p.inspector).inner_margin(egui::Margin::same(theme::PANEL_INSET)))
             .show(ui, |ui| {
                 widgets::set_slider_background(ui, p.inspector);
+                widgets::inspector_scroll_style(ui);
                 if self.selection == Selection::None && self.tab == Tab::Teleprompter {
                     egui::ScrollArea::vertical().id_salt("editor-script").show(ui, |ui| chrome.script_panel(ui));
                 } else {
@@ -933,20 +932,19 @@ impl Editor {
                 timeline::ui(ui, self);
             });
 
-        // Reserve only the time strip below the preview.
         let canvas = if ui.visuals().dark_mode { Color32::from_rgb(0x1c, 0x1c, 0x1e) } else { Color32::from_rgb(0xe4, 0xe4, 0xe7) };
-        egui::Panel::bottom("preview-playback")
-            .exact_size(super::transport::CLOCK_H)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(egui::Frame::new().fill(p.window))
-            .show(ui, |ui| super::transport::playback(ui, self));
 
         // Preview.
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(canvas))
             .show(ui, |ui| {
-                let avail = ui.available_rect_before_wrap().shrink(24.0);
+                let stage = ui.available_rect_before_wrap();
+                let mut clock = stage;
+                clock.max.y -= theme::ROW_GAP;
+                clock.min.y = clock.bottom() - super::transport::CLOCK_H;
+                let mut avail = stage.shrink(24.0);
+                avail.max.y = clock.top() - theme::GROUP_GAP;
+                ui.scope_builder(egui::UiBuilder::new().max_rect(clock), |ui| super::transport::playback(ui, self));
                 let aspect = self.preview.output_aspect();
                 let mut size = vec2(avail.width(), avail.width() / aspect);
                 if size.y > avail.height() {

@@ -238,7 +238,10 @@ pub(super) fn clock(ui: &mut Ui, elapsed: &str, total: &str, status: Option<&str
         let digit_w = digit_width(ui, &font);
         let clock_w = tabular_width(ui, &format!("{total} / {total}"), &font, digit_w);
         let right = rect.center().x + clock_w / 2.0;
-        let clock_rect = egui::Rect::from_center_size(rect.center(), vec2(clock_w, CLOCK_H));
+        let clock_rect = egui::Rect::from_center_size(rect.center(), vec2(clock_w + 24., CLOCK_H));
+        let p = pal(ui);
+        ui.painter().rect_filled(clock_rect, CLOCK_H / 2., p.popover);
+        ui.painter().rect_stroke(clock_rect, CLOCK_H / 2., Stroke::new(1., p.control_border), egui::StrokeKind::Inside);
         let response = ui.interact(clock_rect, ui.id().with("time"), Sense::hover());
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
@@ -247,14 +250,13 @@ pub(super) fn clock(ui: &mut Ui, elapsed: &str, total: &str, status: Option<&str
                 format!("Elapsed {elapsed}, total {total}"),
             )
         });
-        let p = pal(ui);
         let suffix = format!(" / {total}");
         let suffix_w = tabular_width(ui, &suffix, &font, digit_w);
         paint_tabular(ui, elapsed, pos2(right - suffix_w, rect.center().y), &font, p.text, digit_w);
         paint_tabular(ui, &suffix, pos2(right, rect.center().y), &font, p.secondary, digit_w);
         if let Some(message) = status {
             let mut bounds = rect.shrink2(vec2(theme::GROUP_GAP, 0.0));
-            bounds.max.x = right - clock_w - theme::GROUP_GAP;
+            bounds.max.x = clock_rect.left() - theme::GROUP_GAP;
             if bounds.is_positive() {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(bounds)
                     .layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {

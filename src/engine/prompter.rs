@@ -10,20 +10,25 @@ pub enum Placement {
     Notch,
     TopLeft,
     TopRight,
+    MiddleLeft,
+    Center,
+    MiddleRight,
     BottomLeft,
+    BottomCenter,
     BottomRight,
     /// User-positioned floating window anywhere on screen.
     Floating,
 }
 
 impl Placement {
-    pub const ALL: [Placement; 6] = [
-        Placement::Notch,
-        Placement::TopLeft,
-        Placement::TopRight,
-        Placement::BottomLeft,
-        Placement::BottomRight,
-        Placement::Floating,
+    pub const GRID: [Placement; 9] = [
+        Self::TopLeft, Self::Notch, Self::TopRight,
+        Self::MiddleLeft, Self::Center, Self::MiddleRight,
+        Self::BottomLeft, Self::BottomCenter, Self::BottomRight,
+    ];
+    pub const ALL: [Placement; 10] = [
+        Self::Notch, Self::TopLeft, Self::TopRight, Self::MiddleRight, Self::BottomRight,
+        Self::BottomCenter, Self::BottomLeft, Self::MiddleLeft, Self::Center, Self::Floating,
     ];
 
     pub fn label(self) -> &'static str {
@@ -31,6 +36,10 @@ impl Placement {
             Placement::Notch => "Top center",
             Placement::TopLeft => "Top left",
             Placement::TopRight => "Top right",
+            Self::MiddleLeft => "Middle left",
+            Self::Center => "Center",
+            Self::MiddleRight => "Middle right",
+            Self::BottomCenter => "Bottom center",
             Placement::BottomLeft => "Bottom left",
             Placement::BottomRight => "Bottom right",
             Placement::Floating => "Floating",
@@ -42,6 +51,10 @@ impl Placement {
             Placement::Notch => "Notch",
             Placement::TopLeft => "Top-L",
             Placement::TopRight => "Top-R",
+            Self::MiddleLeft => "Mid-L",
+            Self::Center => "Center",
+            Self::MiddleRight => "Mid-R",
+            Self::BottomCenter => "Bot-C",
             Placement::BottomLeft => "Bot-L",
             Placement::BottomRight => "Bot-R",
             Placement::Floating => "Float",
@@ -50,14 +63,8 @@ impl Placement {
 
     /// Cycle to the next placement preset.
     pub fn next(self) -> Placement {
-        match self {
-            Placement::Notch => Placement::TopLeft,
-            Placement::TopLeft => Placement::TopRight,
-            Placement::TopRight => Placement::BottomRight,
-            Placement::BottomRight => Placement::BottomLeft,
-            Placement::BottomLeft => Placement::Floating,
-            Placement::Floating => Placement::Notch,
-        }
+        let index = Self::ALL.iter().position(|&p| p == self).unwrap();
+        Self::ALL[(index + 1) % Self::ALL.len()]
     }
 
     pub fn as_str(self) -> &'static str {
@@ -65,6 +72,10 @@ impl Placement {
             Placement::Notch => "notch",
             Placement::TopLeft => "top-left",
             Placement::TopRight => "top-right",
+            Self::MiddleLeft => "middle-left",
+            Self::Center => "center",
+            Self::MiddleRight => "middle-right",
+            Self::BottomCenter => "bottom-center",
             Placement::BottomLeft => "bottom-left",
             Placement::BottomRight => "bottom-right",
             Placement::Floating => "floating",
@@ -75,6 +86,10 @@ impl Placement {
         match s {
             "top-left" => Placement::TopLeft,
             "top-right" => Placement::TopRight,
+            "middle-left" => Self::MiddleLeft,
+            "center" => Self::Center,
+            "middle-right" => Self::MiddleRight,
+            "bottom-center" => Self::BottomCenter,
             "bottom-left" => Placement::BottomLeft,
             "bottom-right" => Placement::BottomRight,
             "floating" => Placement::Floating,
@@ -118,6 +133,8 @@ pub fn panel_rect(
     let w = size.0.min((visible.w - 2.0 * margin).max(260.0)).max(260.0);
     let h = size.1.min((visible.h - 2.0 * margin).max(120.0)).max(120.0);
 
+    let mid_x = visible.x + (visible.w - w) / 2.;
+    let mid_y = visible.y + (visible.h - h) / 2.;
     let (raw_x, raw_y) = match placement {
         Placement::Notch => {
             let x = full.x + (full.w - w) / 2.0;
@@ -132,6 +149,10 @@ pub fn panel_rect(
         }
         Placement::TopLeft => (visible.x + margin, visible.y + visible.h - h - margin),
         Placement::TopRight => (visible.x + visible.w - w - margin, visible.y + visible.h - h - margin),
+        Placement::MiddleLeft => (visible.x + margin, mid_y),
+        Placement::Center => (mid_x, mid_y),
+        Placement::MiddleRight => (visible.x + visible.w - w - margin, mid_y),
+        Placement::BottomCenter => (mid_x, visible.y + margin),
         Placement::BottomLeft => (visible.x + margin, visible.y + margin),
         Placement::BottomRight => (visible.x + visible.w - w - margin, visible.y + margin),
         Placement::Floating => match custom_origin {
@@ -698,6 +719,17 @@ mod tests {
         // Out-of-window noise should not jump to the end.
         assert!(!t.apply_spoken_words("supercalifragilistic xyz"));
         assert_eq!(t.word_index(), 9);
+    }
+
+    #[test]
+    fn grid_placements_round_trip_and_follow_screen_order() {
+        let screen = ScreenRect::new(100., 40., 1200., 900.);
+        for (i, p) in Placement::GRID.into_iter().enumerate() {
+            assert_eq!(Placement::parse(p.as_str()), p);
+            let rect = panel_rect(p, screen, screen, 0., (400., 200.), None);
+            assert_eq!(rect.x, [116., 500., 884.][i % 3]);
+            assert_eq!(rect.y, if p == Placement::Notch { 732. } else { [724., 390., 56.][i / 3] });
+        }
     }
 
     #[test]

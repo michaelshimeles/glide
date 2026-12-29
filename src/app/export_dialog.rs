@@ -12,27 +12,20 @@ use super::widgets::{self, Icon};
 use crate::export::Stats;
 use crate::project::model::{Codec, ExportFormat, ExportSettings, Quality};
 
-const WIDTH: f32 = 420.0;
+const WIDTH: f32 = 384.0; // Content width, inside the 24 pt margins.
 const FIELD_H: f32 = theme::CAPTION_LINE_H + theme::DETAIL_GAP + theme::CONTROL_H;
 const CODEC_ERROR: &str = "Choose HEVC or reduce resolution (H.264 max: 4096×2304).";
 
 type ExportResult = Result<(PathBuf, Stats), String>;
 
 pub fn show(ctx: &egui::Context, ed: &mut Editor) {
-    let mut open = true;
-    let mut close = false;
     let style = ctx.global_style();
-    egui::Window::new("Export")
-        .title_bar(false)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-        .fixed_size(vec2(WIDTH, 0.0))
-        .open(&mut open)
+    let modal = egui::Modal::new("export-dialog".into())
+        .backdrop_color(Color32::from_black_alpha(96))
         .frame(
             egui::Frame::window(&style)
                 .corner_radius(CornerRadius::same(14))
-                .inner_margin(egui::Margin::ZERO)
+                .inner_margin(egui::Margin::same(24))
                 .shadow(egui::epaint::Shadow {
                     offset: [0, 16],
                     blur: 48,
@@ -41,56 +34,22 @@ pub fn show(ctx: &egui::Context, ed: &mut Editor) {
                 }),
         )
         .show(ctx, |ui| {
-            header(ui, ed, &mut close);
-            egui::Frame::new()
-                .inner_margin(egui::Margin {
-                    left: theme::PANEL_INSET,
-                    right: theme::PANEL_INSET,
-                    top: theme::GROUP_GAP as i8,
-                    bottom: theme::PANEL_INSET,
-                })
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = vec2(theme::GROUP_GAP, theme::GROUP_GAP);
-                    content(ui, ed);
-                    footer(ui, ed, &mut close);
-                });
+            ui.set_width(WIDTH);
+            ui.spacing_mut().item_spacing = vec2(theme::GROUP_GAP, theme::GROUP_GAP);
+            let title = match (&ed.export.running, &ed.export.result) {
+                (Some(_), _) => "Exporting",
+                (_, Some(Ok(_))) => "Export complete",
+                (_, Some(Err(_))) => "Export failed",
+                _ => "Export",
+            };
+            ui.label(RichText::new(title).font(theme::semibold(theme::TITLE)).color(pal(ui).text));
+            content(ui, ed);
+            footer(ui, ed);
         });
-    if close {
-        open = false;
-    }
-    if !open && ed.export.running.is_none() {
+    if ed.export.running.is_none() && !modal.any_popup_open && modal.should_close() {
         ed.export.open = false;
+        ed.export.result = None;
     }
-}
-
-fn header(ui: &mut Ui, ed: &Editor, open: &mut bool) {
-    let running = ed.export.running.is_some();
-    let p = pal(ui);
-    egui::Frame::new()
-        .inner_margin(egui::Margin {
-            left: theme::PANEL_INSET,
-            right: theme::GROUP_GAP as i8,
-            top: theme::ROW_GAP as i8,
-            bottom: theme::ROW_GAP as i8,
-        })
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Export").font(theme::semibold(theme::TITLE)).color(p.text));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let close = ui
-                        .add_enabled_ui(!running, |ui| widgets::flat_button_quiet(ui, "Close", None, false))
-                        .inner;
-                    if close.clicked() {
-                        *open = false;
-                    }
-                    if running {
-                        close.on_hover_text("Cancel the export before closing");
-                    }
-                    widgets::gap_x(ui, theme::ROW_GAP);
-                    widgets::caption(ui, format_name(ed.project.export.format));
-                });
-            });
-        });
 }
 
 fn content(ui: &mut Ui, ed: &mut Editor) {
@@ -105,7 +64,8 @@ fn content(ui: &mut Ui, ed: &mut Editor) {
 
 #[derive(Clone, Copy)]
 enum Field {
-    Format,
+    Codec,
+    Loop,
     Resolution,
     FrameRate,
     Quality,
@@ -114,26 +74,32 @@ enum Field {
 
 fn settings(ui: &mut Ui, ed: &mut Editor) {
     let mut s = ed.project.export;
-    field_pair(ui, &mut s, Field::Format, Field::Resolution);
-    field_pair(ui, &mut s, Field::FrameRate, Field::Quality);
-    let width = ui.available_width();
+    if widgets::choice(ui, &mut s.format, &[(ExportFormat::Mp4, "Video"), (ExportFormat::Gif, "GIF")]) {
+        s = if s.format == ExportFormat::Gif { ExportSettings::gif_default() } else { ExportSettings::default() };
+    }
+    field_pair(ui, &mut s, Field::Resolution, Field::FrameRate);
     if s.format == ExportFormat::Mp4 {
-        codec_field(ui, ed, &mut s, width);
+        if s.codec == Codec::Prores {
+            field(ui, &mut s, Field::Codec, ui.available_width());
+        } else {
+            let right = if s.target_mb.is_some() { Field::TargetSize } else { Field::Quality };
+            field_pair(ui, &mut s, Field::Codec, right);
+        }
+        if let Some(error) = codec_error(ed, &s) {
+            note(ui, error);
+        }
         if s.fits_size() {
-            widgets::panel_divider(ui);
             let mut fit = s.target_mb.is_some();
             if widgets::toggle_row(ui, "Fit to file size", &mut fit) {
                 s.target_mb = fit.then_some(10);
             }
-            if s.target_mb.is_some() {
-                field(ui, &mut s, Field::TargetSize, width);
-            }
         }
     } else {
-        widgets::panel_divider(ui);
-        widgets::toggle_row(ui, "Loop GIF", &mut s.gif_loop);
+        field_pair(ui, &mut s, Field::Quality, Field::Loop);
     }
+    widgets::panel_divider(ui);
     summary(ui, ed, &s);
+    widgets::panel_divider(ui);
     if s != ed.project.export {
         let mut draft = ed.project.clone();
         draft.export = s;
@@ -156,7 +122,8 @@ fn field(ui: &mut Ui, s: &mut ExportSettings, kind: Field, width: f32) {
         ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
         let p = pal(ui);
         let label = match kind {
-            Field::Format => "Format",
+            Field::Codec => "Codec",
+            Field::Loop => "Playback",
             Field::Resolution => "Resolution",
             Field::FrameRate => "Frame rate",
             Field::Quality => "Quality",
@@ -169,12 +136,17 @@ fn field(ui: &mut Ui, s: &mut ExportSettings, kind: Field, width: f32) {
                 .color(p.secondary),
         );
         match kind {
-            Field::Format => {
-                let before = s.format;
-                widgets::choice(ui, &mut s.format, &[(ExportFormat::Gif, "GIF"), (ExportFormat::Mp4, "MP4")]);
-                if s.format != before {
-                    *s = if s.format == ExportFormat::Gif { ExportSettings::gif_default() } else { ExportSettings::default() };
-                }
+            Field::Loop => {
+                widgets::toggle_row(ui, "Loop GIF", &mut s.gif_loop);
+            }
+            Field::Codec => {
+                let options = [(Codec::H264, "H.264"), (Codec::Hevc, "HEVC"), (Codec::Prores, "ProRes")];
+                let selected = options.iter().find(|(c, _)| *c == s.codec).unwrap().1;
+                widgets::combo_box(ui, "codec", width, selected).show_ui(ui, |ui| {
+                    for (codec, label) in options {
+                        widgets::selectable_value(ui, &mut s.codec, codec, label);
+                    }
+                });
             }
             Field::Resolution => {
                 let heights: &[u32] = match s.format {
@@ -227,31 +199,14 @@ pub(crate) fn codec_error(ed: &Editor, s: &ExportSettings) -> Option<&'static st
     (s.codec_for(w, h) != s.codec).then_some(CODEC_ERROR)
 }
 
-fn codec_field(ui: &mut Ui, ed: &Editor, s: &mut ExportSettings, width: f32) {
-    let error = codec_error(ed, s);
-    let height = FIELD_H + if error.is_some() { theme::CAPTION_LINE_H + theme::DETAIL_GAP } else { 0.0 };
-    ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
+fn file_details(ui: &mut Ui, path: &std::path::Path, size: &str, details: &str) {
+    let p = pal(ui);
+    ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
-        let p = pal(ui);
-        ui.label(
-            RichText::new("Codec")
-                .size(theme::CAPTION)
-                .line_height(Some(theme::CAPTION_LINE_H))
-                .color(p.secondary),
-        );
-        widgets::choice(ui, &mut s.codec, &[(Codec::H264, "H.264"), (Codec::Hevc, "HEVC"), (Codec::Prores, "ProRes")]);
-        if let Some(error) = error {
-            let color = if ui.visuals().dark_mode { Color32::from_rgb(255, 112, 105) } else { Color32::from_rgb(185, 36, 32) };
-            ui.add(
-                egui::Label::new(
-                    RichText::new(error)
-                        .size(theme::CAPTION)
-                        .line_height(Some(theme::CAPTION_LINE_H))
-                        .color(color),
-                )
-                .wrap(),
-            );
-        }
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        ui.add(egui::Label::new(RichText::new(name).font(theme::semibold(theme::BODY)).color(p.text)).truncate())
+            .on_hover_text(path.to_string_lossy());
+        widgets::caption(ui, &format!("{size}  ·  {details}"));
     });
 }
 
@@ -260,26 +215,17 @@ fn summary(ui: &mut Ui, ed: &Editor, s: &ExportSettings) {
     let (w, h) = crate::export::output_size(&ed.preview.scene.sizes, s);
     let seconds = ed.duration() / 1000.0;
     let mb = s.estimate_mb(w, h, seconds);
-    let p = pal(ui);
-    egui::Frame::new()
-        .fill(p.field)
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(egui::Margin::same(theme::GROUP_GAP as i8))
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
-            ui.label(
-                RichText::new(format!("{w}×{h}  ·  {seconds:.1} s  ·  about {:.0} MB", mb.max(0.1)))
-                    .size(theme::BODY)
-                    .color(p.text),
-            );
-            if !ed.project.timeline.speech.is_empty() {
-                let count = ed.project.timeline.speech.len();
-                widgets::caption(ui, &format!("Includes {count} speech {} from the timeline.", if count == 1 { "cut" } else { "cuts" }));
-            }
-            if (w, h) != (rw, rh) {
-                note(ui, &format!("This Mac's encoder is limited to {rw}×{rh}; export will be {w}×{h}."));
-            }
-        });
+    let path = crate::export::default_output(&ed.package.root, s);
+    let size = if mb < 1.0 { format!("≈ {:.0} KB", (mb * 1000.0).max(1.0)) } else { format!("≈ {mb:.1} MB") };
+    let mut details = format!("{w} × {h}  ·  {seconds:.1} s");
+    let count = ed.project.timeline.speech.len();
+    if count > 0 {
+        details.push_str(&format!("  ·  {count} speech cut{}", if count == 1 { "" } else { "s" }));
+    }
+    file_details(ui, &path, &size, &details);
+    if (w, h) != (rw, rh) {
+        note(ui, &format!("This Mac’s encoder reduces {rw} × {rh} to {w} × {h}."));
+    }
 }
 
 fn note(ui: &mut Ui, text: &str) {
@@ -307,7 +253,14 @@ fn progress(ui: &mut Ui, ed: &Editor) {
     let fraction = run.progress();
     let p = pal(ui);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("Exporting {}", format_name(s.format))).font(theme::semibold(theme::BODY)).color(p.text));
+        let elapsed = run.started.elapsed().as_secs_f64();
+        if run.cancel.load(Ordering::Relaxed) {
+            widgets::caption(ui, "Cancelling…");
+        } else if fraction > 0.02 {
+            widgets::caption(ui, &format!("About {:.0} s left", elapsed / fraction - elapsed));
+        } else {
+            widgets::caption(ui, "Preparing the encoder…");
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             widgets::caption(ui, &format!("{:.0}%", fraction * 100.0));
         });
@@ -318,43 +271,13 @@ fn progress(ui: &mut Ui, ed: &Editor) {
             .desired_width(ui.available_width())
             .desired_height(theme::ROW_GAP),
     );
-    let elapsed = run.started.elapsed().as_secs_f64();
-    if fraction > 0.02 {
-        widgets::caption(ui, &format!("About {:.0} s left", elapsed / fraction - elapsed));
-    } else {
-        widgets::caption(ui, "Preparing the encoder…");
-    }
 }
 
 fn result_panel(ui: &mut Ui, result: &ExportResult) {
     match result {
         Ok((path, stats)) => {
-            let p = pal(ui);
-            egui::Frame::new()
-                .fill(p.field)
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(egui::Margin::same(theme::GROUP_GAP as i8))
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
-                        let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-                        Icon::Checkmark.paint(ui, rect.center(), 16.0, Color32::from_rgb(52, 199, 89));
-                        ui.label(RichText::new("Export complete").font(theme::semibold(theme::BODY)).color(p.text));
-                    });
-                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    ui.add(egui::Label::new(RichText::new(&name).size(theme::CAPTION).color(p.secondary))).on_hover_text(path.to_string_lossy());
-                    widgets::caption(
-                        ui,
-                        &format!(
-                            "{}×{}  ·  {:.1} MB  ·  {:.1}× real time",
-                            stats.width,
-                            stats.height,
-                            stats.bytes as f64 / 1e6,
-                            stats.speed()
-                        ),
-                    );
-                });
+            file_details(ui, path, &format!("{:.1} MB", stats.bytes as f64 / 1e6),
+                &format!("{} × {}  ·  {:.1} s  ·  {:.1}× real time", stats.width, stats.height, stats.video_seconds, stats.speed()));
             let old_spacing = ui.spacing().item_spacing.x;
             ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
             ui.columns(3, |cols| {
@@ -374,57 +297,39 @@ fn result_panel(ui: &mut Ui, result: &ExportResult) {
             ui.spacing_mut().item_spacing.x = old_spacing;
         }
         Err(error) => {
-            let p = pal(ui);
-            egui::Frame::new()
-                .fill(p.field)
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(egui::Margin::same(theme::GROUP_GAP as i8))
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
-                        let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-                        Icon::TriangleExclamation.paint(ui, rect.center(), 16.0, Color32::from_rgb(255, 69, 58));
-                        ui.label(RichText::new("Export failed").font(theme::semibold(theme::BODY)).color(p.text));
-                    });
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(error)
-                                .size(theme::CAPTION)
-                                .line_height(Some(theme::CAPTION_LINE_H))
-                                .color(p.text),
-                        )
-                        .wrap(),
-                    );
-                });
+            note(ui, error);
         }
     }
 }
 
-fn footer(ui: &mut Ui, ed: &mut Editor, open: &mut bool) {
-    widgets::panel_divider(ui);
+fn footer(ui: &mut Ui, ed: &mut Editor) {
     if ed.export.running.is_some() {
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.add_sized([96.0, theme::CONTROL_H], egui::Button::new("Cancel")).clicked()
+        ui.horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui.add_sized([120.0, theme::CONTROL_H], egui::Button::new("Cancel export")).clicked()
                 && let Some(run) = &ed.export.running
             {
                 run.cancel.store(true, Ordering::SeqCst);
             }
-        });
+        }));
         return;
     }
 
     let result = ed.export.result.clone();
     ui.horizontal(|ui| {
-        let close_label = if result.is_some() { "Close" } else { "Cancel" };
-        if ui.add_sized([96.0, theme::CONTROL_H], egui::Button::new(close_label)).clicked() {
-            *open = false;
-        }
+        ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if matches!(result, Some(Ok(_))) {
+                if widgets::primary_sized(ui, "Done", vec2(96.0, theme::CONTROL_H)).clicked() {
+                    ui.close();
+                }
+                if widgets::flat_button_quiet(ui, "Export again", None, false).clicked() {
+                    ed.export.result = None;
+                }
+                return;
+            }
             let label = match &result {
-                Some(Ok(_)) => "Export again".to_string(),
-                Some(Err(_)) => "Retry".to_string(),
-                None => format!("Export {}", format_name(ed.project.export.format)),
+                Some(_) => "Retry".to_string(),
+                None => format!("Export {}", format_name(&ed.project.export)),
             };
             let validation = codec_error(ed, &ed.project.export);
             let speech_busy = ed.speech.busy();
@@ -442,14 +347,18 @@ fn footer(ui: &mut Ui, ed: &mut Editor, open: &mut bool) {
             if response.clicked() {
                 ed.start_export();
             }
+            if widgets::flat_button_quiet(ui, if result.is_some() { "Close" } else { "Cancel" }, None, false).clicked() {
+                ui.close();
+            }
         });
     });
 }
 
-fn format_name(format: ExportFormat) -> &'static str {
-    match format {
-        ExportFormat::Gif => "GIF",
-        ExportFormat::Mp4 => "MP4",
+fn format_name(s: &ExportSettings) -> &'static str {
+    match (s.format, s.codec) {
+        (ExportFormat::Gif, _) => "GIF",
+        (_, Codec::Prores) => "MOV",
+        _ => "MP4",
     }
 }
 
@@ -464,13 +373,13 @@ mod tests {
         let mut settings = ExportSettings::default();
         let output = crate::app::test_frame(&ctx,
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(WIDTH - 2.0 * theme::PANEL_INSET as f32, 200.0))),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(WIDTH, 200.0))),
                 ..Default::default()
             },
             |ui| {
                 ui.spacing_mut().item_spacing = vec2(theme::GROUP_GAP, theme::GROUP_GAP);
-                field_pair(ui, &mut settings, Field::Format, Field::Resolution);
-                field_pair(ui, &mut settings, Field::FrameRate, Field::Quality);
+                field_pair(ui, &mut settings, Field::Resolution, Field::FrameRate);
+                field_pair(ui, &mut settings, Field::Codec, Field::Quality);
             },
         );
         let position = |label: &str| {
@@ -483,16 +392,16 @@ mod tests {
                 })
                 .unwrap_or_else(|| panic!("missing {label}"))
         };
-        let format = position("Format");
+        let codec = position("Codec");
         let resolution = position("Resolution");
         let rate = position("Frame rate");
         let quality = position("Quality");
-        assert_eq!(format.y, resolution.y);
-        assert_eq!(rate.y, quality.y);
-        assert_eq!(format.x, rate.x);
-        assert_eq!(resolution.x, quality.x);
-        assert_eq!(rate.y - format.y, FIELD_H + theme::GROUP_GAP);
-        assert_eq!(resolution.x - format.x, (WIDTH - 2.0 * theme::PANEL_INSET as f32 + theme::GROUP_GAP) / 2.0);
+        assert_eq!(rate.y, resolution.y);
+        assert_eq!(codec.y, quality.y);
+        assert_eq!(codec.x, resolution.x);
+        assert_eq!(rate.x, quality.x);
+        assert_eq!(codec.y - rate.y, FIELD_H + theme::GROUP_GAP);
+        assert_eq!(rate.x - resolution.x, (WIDTH + theme::GROUP_GAP) / 2.0);
     }
 
     #[test]
@@ -520,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn every_export_state_renders_without_panicking() {
+    fn export_states_render_and_only_idle_dialogs_dismiss() {
         let dir = std::env::temp_dir().join(format!("glide-export-dialog-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -530,15 +439,41 @@ mod tests {
         let mut ed = Editor::open(&path, gpu).unwrap();
         let ctx = egui::Context::default();
         theme::apply(&ctx);
-        for state in ["settings", "gif", "fit", "prores", "progress", "done", "error"] {
-            ed.preview_export(state);
-            let _ = crate::app::test_frame(&ctx,
+        let frame = |ed: &mut Editor, events| {
+            crate::app::test_frame(&ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1320.0, 840.0))),
+                    events,
                     ..Default::default()
                 },
-                |ui| show(ui.ctx(), &mut ed),
-            );
+                |ui| show(ui.ctx(), ed),
+            )
+        };
+        for state in ["settings", "gif", "fit", "prores", "progress", "done", "error"] {
+            ed.project.export = ExportSettings::default();
+            ed.preview_export(state);
+            let path = crate::export::default_output(&path, &ed.project.export);
+            assert_eq!(format_name(&ed.project.export), path.extension().unwrap().to_string_lossy().to_uppercase());
+            frame(&mut ed, vec![]);
+            let output = frame(&mut ed, vec![]);
+            if matches!(state, "settings" | "done" | "error") {
+                let label = match state { "done" => "Done", "error" => "Close", _ => "Cancel" };
+                let pos = output.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos + text.galley.size() / 2.0),
+                    _ => None,
+                }).unwrap();
+                for pressed in [true, false] {
+                    frame(&mut ed, vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                        pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+                    }]);
+                }
+            } else {
+                frame(&mut ed, vec![egui::Event::Key {
+                    key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            assert_eq!(ed.export.open, state == "progress", "{state}");
+            assert!(ed.export.result.is_none());
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

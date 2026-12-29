@@ -18,6 +18,27 @@ const WARN_H: f32 = 20.0;
 const SPEECH_H: f32 = 24.0;
 const HANDLE_HALF_W: f32 = 7.0;
 
+fn track_label(ui: &Ui, row: Rect, view: Rect, name: &str, over_block: bool) {
+    let p = pal(ui);
+    let right = row.left() + view.right().min(row.width()) - GAP;
+    let more = row.width() - view.right() > 0.5;
+    // Keep the chevron's space at the end so the text stays put.
+    let reserve = if row.width() > view.width() + 0.5 { 12. + theme::DETAIL_GAP } else { 0. };
+    let color = if over_block { p.secondary } else { p.tertiary };
+    let painter = ui.painter_at(row);
+    let text = painter.layout_no_wrap(name.into(), egui::FontId::proportional(theme::CAPTION), color);
+    let y = row.center().y;
+    let pos = pos2(right - reserve - text.size().x, y - text.size().y / 2.);
+    if over_block {
+        let end = if more { right } else { right - reserve };
+        painter.rect_filled(Rect::from_min_max(pos2(pos.x - 4., y - 10.), pos2(end + 4., y + 10.)), 5, p.inspector);
+    }
+    painter.galley(pos, text, color);
+    if more {
+        super::icons::Icon::AngleRight.paint(ui, pos2(right - 6., y), 12., color);
+    }
+}
+
 fn paint_playhead(painter: &egui::Painter, tracks: Rect, x: f32, active: bool) {
     let top = tracks.top() + LABEL_H + 1.0;
     let line = [pos2(x, top + 12.0), pos2(x, tracks.bottom() - 1.0)];
@@ -144,7 +165,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
     let width = (dur as f32 / 1000.0 * ed.px_per_sec).max(ui.available_width() - 4.0);
     let drag_id = ui.id().with("timeline-drag");
     let panel_clip = ui.clip_rect();
-    egui::ScrollArea::horizontal().id_salt("timeline-scroll").auto_shrink(false).show(ui, |ui| {
+    egui::ScrollArea::horizontal().id_salt("timeline-scroll").auto_shrink(false).show_viewport(ui, |ui, view| {
         let (rect, bg) = ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
         let px_per_ms = ed.px_per_sec / 1000.0;
         let x_of = |pb: f64| rect.left() + pb as f32 * px_per_ms;
@@ -172,6 +193,11 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         let zoom_row = track(1);
         let mask_row = track(2);
         let layout_row = track(3);
+        let label_right = rect.left() + view.right().min(width);
+        let behind_label = |block: Rect| block.left() < label_right && block.right() > label_right - 72.;
+        let mut zoom_overlap = false;
+        let mut mask_overlap = false;
+        let mut camera_overlap = false;
         let track_bg = if ui.visuals().dark_mode { Color32::from_white_alpha(8) } else { Color32::from_black_alpha(8) };
         for r in [clip_row, zoom_row, mask_row].into_iter().chain(has_cam.then_some(layout_row)) {
             painter.rect_filled(r, CornerRadius::same(6), track_bg);
@@ -268,6 +294,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             }
             let r = Rect::from_min_max(pos2(x_of(a) + 1.0, zoom_row.top()), pos2(x_of(b) - 1.0, zoom_row.bottom()));
             let selected = ed.selection == Selection::Zoom(z.id);
+            zoom_overlap |= behind_label(r);
             let c = if z.disabled { p.tertiary } else { zoom_color() };
             painter.rect_filled(r, CornerRadius::same(6), c.gamma_multiply(if selected { 0.95 } else { 0.7 }));
             if selected {
@@ -330,6 +357,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             let top = mask_row.top() + *lane as f32 * lane_h;
             let r = Rect::from_min_max(pos2(x_of(a) + 1.0, top + 0.5), pos2(x_of(b) - 1.0, top + lane_h - 0.5));
             let selected = ed.selection == Selection::Mask(m.id);
+            mask_overlap |= behind_label(r);
             painter.rect_filled(r, CornerRadius::same(6), mask_color().gamma_multiply(if selected { 0.95 } else { 0.7 }));
             if selected {
                 painter.rect_stroke(r, CornerRadius::same(6), Stroke::new(2.0, Color32::WHITE), egui::StrokeKind::Inside);
@@ -416,6 +444,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 let top = layout_row.top() + lane as f32 * lane_h;
                 let r = Rect::from_min_max(pos2(x_of(a) + 1.0, top + 0.5), pos2(x_of(b) - 1.0, top + lane_h - 0.5));
                 let selected = ed.selection == Selection::Layout(l.id);
+                camera_overlap |= behind_label(r);
                 painter.rect_filled(r, CornerRadius::same(6), layout_color().gamma_multiply(if selected { 0.95 } else { 0.7 }));
                 if selected {
                     painter.rect_stroke(r, CornerRadius::same(6), Stroke::new(2.0, Color32::WHITE), egui::StrokeKind::Inside);
@@ -576,10 +605,13 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         }
 
         // Track labels and playhead.
-        for (r, name) in [(clip_row, "Clips"), (zoom_row, "Zoom"), (mask_row, "Masks")].into_iter().chain(has_cam.then_some((layout_row, "Camera"))) {
-            if map.links.is_empty() || name != "Clips" {
-                painter.text(r.right_center() - vec2(8.0, 0.0), egui::Align2::RIGHT_CENTER, name, egui::FontId::proportional(theme::CAPTION), p.tertiary);
-            }
+        if map.links.is_empty() {
+            track_label(ui, clip_row, view, "Clips", false);
+        }
+        track_label(ui, zoom_row, view, "Zoom", zoom_overlap);
+        track_label(ui, mask_row, view, "Masks", mask_overlap);
+        if has_cam {
+            track_label(ui, layout_row, view, "Camera", camera_overlap);
         }
         let x = x_of(ed.playhead);
         // Let the handle use the panel inset at either end of the timeline.
@@ -605,6 +637,36 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn track_label_stays_fixed_and_chevron_tracks_remaining_scroll() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let render = |width, offset| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(320., 80.))),
+                ..Default::default()
+            };
+            let out = crate::app::test_frame(&ctx, input, |ui| {
+                egui::ScrollArea::horizontal().horizontal_scroll_offset(offset).show_viewport(ui, |ui, view| {
+                    let (row, _) = ui.allocate_exact_size(vec2(width, TRACK_H), Sense::hover());
+                    track_label(ui, row, view, "Camera", false);
+                });
+            });
+            let right = out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Camera" => Some(t.pos.x + t.galley.size().x),
+                _ => None,
+            }).unwrap();
+            let arrow = out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Mesh(m) if m.texture_id != egui::TextureId::default()));
+            (right, arrow)
+        };
+        let (right, arrow) = render(960., 0.);
+        assert!(arrow && (right - 296.).abs() < 1.);
+        assert_eq!(render(960., 320.), (right, true));
+        assert_eq!(render(960., 640.), (right, false));
+        assert_eq!(render(960., 500.), (right, true));
+        assert!(!render(316., 0.).1);
+    }
 
     #[test]
     fn overlapping_blocks_select_without_seeking_and_delete_from_the_timeline() {

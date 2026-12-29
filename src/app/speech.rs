@@ -5,7 +5,7 @@ use std::sync::{
 };
 use std::thread::JoinHandle;
 
-use egui::{Align, Color32, RichText, Sense, Ui, vec2};
+use egui::{Align, RichText, Sense, Ui, vec2};
 
 use super::editor::{Deferred, Editor, Selection, Tab};
 use super::theme::{self, pal};
@@ -241,19 +241,32 @@ pub fn poll(ed: &mut Editor) {
 }
 
 const ACTION_W: f32 = 88.;
+const RESTORE_W: f32 = theme::CONTROL_H;
+const CUT_INSET: i8 = 8;
 
-fn detail_row(ui: &mut Ui, title: egui::Label, detail: &str, controls: impl FnOnce(&mut Ui, egui::Response)) {
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), 40.), egui::Layout::left_to_right(Align::Center), |ui| {
+fn detail_row(ui: &mut Ui, number: Option<usize>, title: egui::Label, detail: &str, controls: impl FnOnce(&mut Ui, egui::Response)) {
+    let detail = number.map_or_else(|| detail.to_owned(), |n| format!("{n} · {detail}"));
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), 44.), egui::Layout::left_to_right(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
-        let width = ui.available_width() - ACTION_W - theme::ROW_GAP;
-        let details = ui.allocate_ui_with_layout(vec2(width, 34.), egui::Layout::top_down(Align::Min), |ui| {
+        let width = ui.available_width() - if number.is_some() { RESTORE_W } else { ACTION_W } - theme::ROW_GAP;
+        let details = ui.allocate_ui_with_layout(vec2(width, 38.), egui::Layout::top_down(Align::Min), |ui| {
             ui.set_width(width);
-            ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
-            ui.add(title);
-            caption(ui, detail);
+            let rect = ui.available_rect_before_wrap();
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
+                ui.add(title);
+                caption(ui, &detail);
+            });
         });
         controls(ui, details.response);
     });
+}
+
+fn cut_separator(ui: &mut Ui) {
+    let rect = ui.available_rect_before_wrap();
+    let inset = CUT_INSET as f32;
+    ui.painter().hline((rect.left() + inset)..=(rect.right() - inset), rect.top(), egui::Stroke::new(1., pal(ui).separator));
+    ui.add_space(1.);
 }
 
 pub(super) fn summary(tl: &Timeline) -> String {
@@ -261,7 +274,7 @@ pub(super) fn summary(tl: &Timeline) -> String {
     let seconds = tl.speech.iter().map(|m| m.saved_ms(tl)).sum::<f64>() / 1000.;
     let unit = if count == 1 { "cut" } else { "cuts" };
     let result = if tl.speech.iter().any(|m| m.voice_id.is_some()) { "of narration" } else { "saved" };
-    format!("{count} {unit} · {seconds:.1} sec {result}")
+    format!("{count} {unit} · {seconds:.1} s {result}")
 }
 
 pub fn panel(ui: &mut Ui, ed: &mut Editor) {
@@ -289,12 +302,16 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                 action = Some(command);
             }
         };
+        let title = RichText::new("Remove fillers").font(theme::semibold(theme::BODY)).color(pal(ui).text);
         if busy || active {
             let detail = if busy { "Analysing speech…".to_owned() } else { summary(tl) };
-            detail_row(ui, egui::Label::new("Remove fillers"), &detail, |ui, _| button(ui));
+            detail_row(ui, None, egui::Label::new(title), &detail, |ui, _| button(ui));
         } else {
             // Give the longer disclosure about uploading audio the full panel width.
-            widgets::control_row(ui, "Remove fillers", theme::CONTROL_H, button);
+            ui.horizontal(|ui| {
+                ui.label(title);
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), button);
+            });
             if saved {
                 caption(ui, "Saved cuts can be reapplied offline.");
             } else if !available {
@@ -307,23 +324,35 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
         }
         if active && !busy {
             widgets::gap(ui, theme::GROUP_GAP);
-            egui::ScrollArea::vertical().id_salt("speech-joins").max_height(220.).auto_shrink([false, true]).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("speech-joins").max_height(272.).auto_shrink([false, true]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.;
                 for (i, mark) in tl.speech.iter().enumerate() {
+                    if i > 0 {
+                        cut_separator(ui);
+                    }
                     let selected = ed.speech.focus == Some(i);
                     let playing = selected && ed.speech.stop_at.is_some();
                     let at = mark.playback(tl, &ed.preview.scene.map);
-                    let timing = format!("{}  ·  −{:.1} s", fmt_time(at), mark.saved_ms(tl) / 1000.);
+                    let timing = format!("{} · −{:.1} s", fmt_time(at), mark.saved_ms(tl) / 1000.);
                     let words = if mark.words == "(hesitation)" { "Hesitation" } else { &mark.words };
-                    let tint = if selected { theme::accent().gamma_multiply(0.15) } else { Color32::TRANSPARENT };
-                    let frame = egui::Frame::new().fill(tint).corner_radius(6.).show(ui, |ui| {
-                        ui.add_enabled_ui(enabled, |ui| {
-                            if let Some(edit) = cut_row(ui, i, words, &timing, selected, playing) {
-                                action = Some(edit);
-                            }
-                        });
+                    let mut frame = egui::Frame::new()
+                        .inner_margin(egui::Margin::symmetric(CUT_INSET, 4))
+                        .corner_radius(8.)
+                        .begin(ui);
+                    frame.content_ui.add_enabled_ui(enabled, |ui| {
+                        if let Some(edit) = cut_row(ui, i, words, &timing, selected, playing) {
+                            action = Some(edit);
+                        }
                     });
+                    let row = frame.allocate_space(ui);
+                    if selected {
+                        frame.frame.fill = pal(ui).pressed;
+                    } else if enabled && row.contains_pointer() {
+                        frame.frame.fill = pal(ui).hover;
+                    }
+                    frame.paint(ui);
                     if selected && ed.speech.scroll_list {
-                        frame.response.scroll_to_me(Some(Align::Center));
+                        row.scroll_to_me(Some(Align::Center));
                         ed.speech.scroll_list = false;
                     }
                 }
@@ -344,20 +373,27 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
 
 fn cut_row(ui: &mut Ui, i: usize, words: &str, timing: &str, selected: bool, playing: bool) -> Option<Action> {
     let mut action = None;
-    let label = egui::Label::new(format!("{}.  {words}", i+1)).selectable(false);
+    let label = egui::Label::new(words).selectable(false).show_tooltip_when_elided(false);
     let label = if selected { label.wrap() } else { label.truncate() };
-    detail_row(ui, label, timing, |ui, details| {
+    detail_row(ui, Some(i + 1), label, timing, |ui, details| {
         let preview = details.interact(Sense::click());
         let verb = if playing { "Pause" } else { "Preview" };
         preview.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), format!("{verb} cut {}", i+1)));
         if preview.has_focus() {
             ui.painter().rect_stroke(preview.rect, 5, egui::Stroke::new(1.5, pal(ui).text), egui::StrokeKind::Inside);
         }
-        if preview.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{verb} cut: {words}")).clicked() {
+        if preview.hovered() && !preview.is_pointer_button_down_on() {
+            widgets::left_tooltip(ui, &preview, CUT_INSET as f32 + theme::ROW_GAP, &format!("{verb} cut: {words}"));
+        }
+        if preview.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             action = Some(Action::Listen(i));
         }
-        let restore = ui.add_sized(vec2(ACTION_W, theme::PROPERTY_H), egui::Button::new("Restore"))
-            .on_hover_text("Restore this cut · Right-click to restore all cuts");
+        let restore = widgets::symbol_button(ui, "Restore", true, vec2(RESTORE_W, theme::CONTROL_H), true, |ui, center, color| {
+            widgets::Icon::ArrowRotateRight.paint(ui, center, 16., color);
+        });
+        if restore.hovered() {
+            widgets::left_tooltip(ui, &restore, theme::ROW_GAP, "Restore");
+        }
         if restore.clicked() {
             action = Some(Action::Restore(i));
         }
@@ -378,6 +414,46 @@ mod tests {
     use egui::{Context, Event, PointerButton, Pos2, RawInput, Rect};
 
     #[test]
+    fn cut_separator_aligns_with_the_text_and_takes_one_point() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let mut bottom = 0.;
+        let output = crate::app::test_frame(&ctx, RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280., 40.))),
+            ..Default::default()
+        }, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.;
+            cut_separator(ui);
+            bottom = ui.cursor().top();
+        });
+        let line = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::LineSegment { points, .. } => Some(points),
+            _ => None,
+        }).expect("missing cut separator");
+        assert_eq!(line, &[Pos2::new(8., 0.), Pos2::new(272., 0.)]);
+        assert_eq!(bottom, 1.);
+    }
+
+    #[test]
+    fn cut_title_and_numbered_metadata_share_the_same_edge() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let output = crate::app::test_frame(&ctx, RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280., 80.))),
+            ..Default::default()
+        }, |ui| {
+            cut_row(ui, 0, "uh", "0:01.0 · −0.1 s", false, false);
+        });
+        let position = |label: &str| output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos),
+            _ => None,
+        }).unwrap_or_else(|| panic!("missing {label}"));
+        let title = position("uh");
+        let metadata = position("1 · 0:01.0 · −0.1 s");
+        assert_eq!(title.x, metadata.x);
+    }
+
+    #[test]
     fn long_cut_keeps_preview_and_restore_in_their_columns() {
         let ctx = Context::default();
         theme::apply(&ctx);
@@ -395,7 +471,7 @@ mod tests {
             });
             action
         };
-        for (x, action) in [(13., Action::Listen(11)), (width - ACTION_W / 2., Action::Restore(11))] {
+        for (x, action) in [(13., Action::Listen(11)), (width - RESTORE_W / 2., Action::Restore(11))] {
             let pos = egui::pos2(x, 20.);
             let click = |pressed| Event::PointerButton {
                 pos, button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,

@@ -45,7 +45,6 @@ fn icon(tab: Option<Tab>) -> Icon {
         Some(Tab::Camera) => Icon::VideoCamera,
         Some(Tab::Animation) => Icon::Activity,
         Some(Tab::Audio) => Icon::Waveform,
-        Some(Tab::Captions) => Icon::ClosedCaptioning,
         Some(Tab::Transcript) => Icon::AlignTextLeft,
         Some(Tab::Shortcuts) => Icon::Keyboard,
         Some(Tab::Teleprompter) => Icon::Text,
@@ -73,16 +72,7 @@ fn button(ui: &mut Ui, tab: Option<Tab>, label: &str, selected: bool) -> bool {
         ui.ctx().request_repaint();
     }
     if response.hovered() && !response.is_pointer_button_down_on() {
-        let frame = egui::Frame::popup(ui.style())
-            .inner_margin(egui::Margin::symmetric(12, 8))
-            .shadow(egui::epaint::Shadow::NONE);
-        egui::Popup::from_response(&response)
-            .kind(egui::PopupKind::Tooltip)
-            .frame(frame)
-            .align(egui::RectAlign::LEFT)
-            .gap(super::theme::ROW_GAP)
-            .interactable(false)
-            .show(|ui| { ui.label(label); });
+        super::widgets::left_tooltip(ui, &response, 12., label);
     }
     response.clicked()
 }
@@ -106,7 +96,7 @@ mod tests {
         render(vec![egui::Event::PointerMoved(egui::pos2(774., 74.))]);
         let out = render(vec![]);
         assert!(out.shapes.iter().any(|s| matches!(&s.shape,
-            egui::Shape::Text(t) if t.galley.text() == "Cursor"
+            egui::Shape::Text(t) if t.galley.text() == "Camera"
                 && t.pos.x + t.galley.size().x < 800. - WIDTH)));
     }
 }

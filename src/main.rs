@@ -140,8 +140,8 @@ enum Cmd {
         project: Option<PathBuf>,
         #[arg(long)]
         tab: Option<String>,
-        /// Select the first zoom, mask or slice.
-        #[arg(long, value_parser = ["zoom", "mask", "slice"])]
+        /// Select the first zoom, mask, slice or speech cut.
+        #[arg(long, value_parser = ["zoom", "mask", "slice", "cut"])]
         select: Option<String>,
         #[arg(long)]
         export_sheet: bool,
@@ -173,6 +173,9 @@ enum Cmd {
         /// Render one transport state without the rest of the editor.
         #[arg(long, value_parser = ["idle", "hover", "pressed", "selected", "focus", "disabled", "playing"])]
         transport_state: Option<String>,
+        /// Render the crop box-model prototype without the rest of the editor.
+        #[arg(long, value_parser = ["zero", "custom", "extreme", "left"])]
+        crop_box: Option<String>,
         /// Start view: show a live preview (display or synthetic).
         #[arg(long, value_parser = ["display", "synthetic"])]
         live: Option<String>,
@@ -336,7 +339,7 @@ fn main() -> Result<()> {
             println!("{}", output.display());
             Ok(())
         }
-        Some(Cmd::Snapshot { project, tab, select, export_sheet, export_state, key_settings, fresh, light, at, window, recents, record_options, menu, transport_state, live, output }) => {
+        Some(Cmd::Snapshot { project, tab, select, export_sheet, export_state, key_settings, fresh, light, at, window, recents, record_options, menu, transport_state, crop_box, live, output }) => {
             use glide::app::editor::Tab;
             let tab = tab.map(|t| {
                 match t.to_ascii_lowercase().as_str() {
@@ -361,6 +364,7 @@ fn main() -> Result<()> {
                 record_options,
                 menu,
                 transport_state,
+                crop_box,
                 live,
             };
             glide::app::snapshot::render(&shot, &output)?;

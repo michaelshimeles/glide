@@ -46,6 +46,8 @@ pub struct Shot<'a> {
     pub menu: Option<String>,
     /// Render one transport state without the rest of the editor.
     pub transport_state: Option<String>,
+    /// Render the interactive crop box-model prototype.
+    pub crop_box: Option<String>,
     /// Start view: show a live preview, of the main display ("display") or
     /// of Glide's synthetic demo screen ("synthetic").
     pub live: Option<String>,
@@ -60,7 +62,16 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
     theme::apply(&ctx);
     let ppp = 2.0f32;
     let compact_add = shot.menu.as_deref() == Some("id:add-menu");
-    let (w, h) = if compact_add { (640., 320.) } else if shot.transport_state.is_some() { (640.0, 192.0) } else { shot.size };
+    let (w, h) = if compact_add {
+        (640., 320.)
+    } else if shot.transport_state.is_some() {
+        (640.0, 192.0)
+    } else if shot.crop_box.is_some() {
+        (320.0, 320.0)
+
+    } else {
+        shot.size
+    };
 
     let mut editor = match shot.project {
         Some(p) => Some(Editor::open(p, gpu.clone())?),
@@ -83,6 +94,9 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
         }
         ed.fresh = shot.fresh;
         ed.seek(shot.playhead_ms);
+        if shot.select.as_deref() == Some("cut") && !ed.project.timeline.speech.is_empty() {
+            ed.speech.focus = Some(0);
+        }
     }
     let mut settings = Settings::default();
     if shot.menu.as_deref() == Some("id:clear-script-menu") {
@@ -166,6 +180,10 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
         .as_deref()
         .map(super::key_settings::Dialog::preview)
         .transpose()?;
+    let crop_recording = editor.as_ref().map_or_else(
+        || crate::engine::geom::v2(960.0, 600.0),
+        |ed| crate::engine::geom::v2(ed.rec.meta.screen.width as f64, ed.rec.meta.screen.height as f64),
+    );
     let mut last = None;
     for i in 0..8 {
         let mut input = egui::RawInput {
@@ -221,7 +239,22 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
                     egui::Popup::open_id(ui.ctx(), egui::Id::new(if shot.window { "resize-menu" } else { "presets-menu" }));
                 }
             }
-            if let Some(state) = shot.transport_state.as_deref().or(compact_add.then_some("idle")) {
+            if let Some(state) = shot.crop_box.as_deref() {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::new().fill(theme::pal(ui).inspector).inner_margin(egui::Margin::same(20)))
+                    .show(ui, |ui| {
+                        super::inspector::crop_box_header(ui, crop_recording);
+                        let mut crop = match state {
+                            "custom" => crate::engine::geom::Rect::new(0.08, 0.12, 0.76, 0.68),
+                            "extreme" => crate::engine::geom::Rect::new(0.45, 0.45, 0.1, 0.1),
+                            "left" => crate::engine::geom::Rect::new(0.22, 0.0, 0.78, 1.0),
+                            _ => crate::engine::geom::Rect::UNIT,
+                        };
+                        super::inspector::crop_box_model(ui, crop_recording, &mut crop);
+                        super::widgets::gap(ui, theme::ROW_GAP);
+                        ui.add_sized([ui.available_width(), theme::CONTROL_H], egui::Button::new("Reset crop"));
+                    });
+            } else if let Some(state) = shot.transport_state.as_deref().or(compact_add.then_some("idle")) {
                 let background = if ui.visuals().dark_mode {
                     egui::Color32::from_rgb(0x1c, 0x1c, 0x1e)
                 } else {
