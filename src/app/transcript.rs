@@ -6,7 +6,7 @@ use super::{
     widgets,
 };
 use crate::engine::cleanup::transcript;
-use egui::{Align, Color32, RichText, Sense, Ui, vec2};
+use egui::{Align, Color32, Sense, Ui, vec2};
 
 fn key_banner(ui: &mut Ui, enabled: bool) {
     let p = pal(ui);
@@ -16,7 +16,7 @@ fn key_banner(ui: &mut Ui, enabled: bool) {
         .inner_margin(theme::GROUP_GAP as i8)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
-            ui.label(RichText::new("Mistral API key required").font(theme::semibold(theme::BODY)).color(p.accent_text));
+            ui.label(theme::text(theme::TypeRole::Heading, "Mistral API key required", p.accent_text));
             widgets::caption(ui, "Add a key to transcribe new audio and remove filler words.");
             widgets::gap(ui, theme::ROW_GAP);
             if !enabled {
@@ -29,13 +29,15 @@ fn key_banner(ui: &mut Ui, enabled: bool) {
 }
 
 pub fn panel(ui: &mut Ui, ed: &mut Editor) {
+    let scroll_width = ui.available_width();
+    widgets::inspector_content(ui);
     let tl = &ed.project.timeline;
     let colors = pal(ui);
     let enabled = ed.voice.is_none() && ed.export.running.is_none();
     if tl.speech_tracks.is_empty() {
         widgets::heading_text(ui, "Transcript");
         if !tl.speech.is_empty() && !ed.speech.busy() {
-            widgets::caption(
+            widgets::description(
                 ui,
                 "Match saved cuts to the cached transcript on this Mac. No audio is uploaded.",
             );
@@ -49,7 +51,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                 widgets::caption(ui, note);
             }
         } else {
-            widgets::caption(
+            widgets::description(
                 ui,
                 "Remove fillers to review the full transcript and copy the cleaned text.",
             );
@@ -76,7 +78,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
         .filter(|w| w.removed.is_none())
         .count();
     ui.allocate_ui_with_layout(vec2(ui.available_width(), theme::BODY_LINE_H), egui::Layout::left_to_right(Align::Center), |ui| {
-        ui.heading(RichText::new("Transcript").font(theme::semibold(theme::BODY)).color(colors.text));
+        ui.label(theme::text(theme::TypeRole::Heading, "Transcript", colors.text));
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             let unit = if count == 1 { "word" } else { "words" };
             widgets::caption(ui, &format!("{count} {unit}"));
@@ -84,12 +86,11 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
     });
     // Keep the text in place when the last cut is restored.
     let summary = if tl.speech.is_empty() { "No cuts applied".to_owned() } else { speech::summary(tl) };
-    widgets::caption(ui, &summary);
-    widgets::gap(ui, theme::GROUP_GAP);
+    widgets::description(ui, &summary);
     widgets::choice(ui, &mut ed.speech.clean, &[(false, "Review cuts"), (true, "Final text")]);
     let clean = ed.speech.clean;
     if !transcript::covers_narration(tl) {
-        widgets::caption(
+        widgets::description(
             ui,
             "To include new voice-overs, select Analyse in Audio.",
         );
@@ -107,20 +108,19 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
     };
     let mut followed = false;
     let text_height = (ui.available_height() - theme::TASK_GAP - theme::CONTROL_H).max(0.);
+    ui.set_max_width(scroll_width);
     egui::ScrollArea::vertical()
         .id_salt("transcript-text")
         .max_height(text_height)
         .auto_shrink(false)
         .show(ui, |ui| {
+            widgets::inspector_content(ui);
             for (track, words) in tracks.iter().enumerate() {
                 if tracks.len() > 1 {
                     if track > 0 {
                         widgets::gap(ui, theme::GROUP_GAP);
                     }
-                    ui.label(
-                        RichText::new(format!("Voice-over {}", track + 1))
-                            .font(theme::semibold(theme::BODY)),
-                    );
+                    widgets::heading_text(ui, &format!("Voice-over {}", track + 1));
                 }
                 let shown: Vec<_> = words
                     .iter()
@@ -143,14 +143,10 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                     }
                     if first > 0 {
                         widgets::gap(ui, theme::GROUP_GAP);
-                    } else if tracks.len() > 1 {
-                        widgets::gap(ui, theme::HEADING_GAP);
                     }
                     let paragraph = &shown[first..last];
                     let at = paragraph[0].start;
-                    let label = RichText::new(widgets::fmt_time(at))
-                        .font(theme::semibold(theme::CAPTION))
-                        .color(colors.secondary);
+                    let label = theme::text(theme::TypeRole::SmallLabel, widgets::fmt_time(at), colors.secondary);
                     if ui
                         .add(egui::Label::new(label).sense(Sense::click()))
                         .clicked()
@@ -166,7 +162,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                             let active = w.removed.is_none()
                                 && w.start <= ed.playhead
                                 && ed.playhead < until;
-                            let mut text = RichText::new(w.text).size(theme::BODY).line_height(Some(theme::BODY_LINE_H)).color(colors.text);
+                            let mut text = theme::text(theme::TypeRole::Body, w.text, colors.text);
                             let mut edit = None;
                             if let Some(index) = w.removed {
                                 text = text.strikethrough().color(red);
@@ -213,8 +209,8 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                     first = last;
                 }
             }
-            widgets::gap(ui, theme::GROUP_GAP);
         });
+    widgets::inspector_content(ui);
     widgets::panel_divider(ui);
     let now = ui.input(|i| i.time);
     let label = if now < ed.speech.copied_until { "Copied" } else { "Copy final text" };

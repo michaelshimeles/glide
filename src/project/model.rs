@@ -85,7 +85,7 @@ impl Default for Background {
 #[serde(default)]
 pub struct Shadow {
     pub intensity: f64,
-    /// Direction the light comes from, degrees (90 = from above).
+    /// Direction the shadow falls, clockwise from the right (90 = down).
     pub angle: f64,
     pub distance: f64,
     pub blur: f64,
@@ -245,7 +245,7 @@ pub enum CameraShape {
 }
 
 impl CameraShape {
-    pub const ALL: [CameraShape; 5] = [CameraShape::Circle, CameraShape::Rounded, CameraShape::Square, CameraShape::Pill, CameraShape::Squircle];
+    pub const ALL: [CameraShape; 5] = [CameraShape::Circle, CameraShape::Square, CameraShape::Pill, CameraShape::Squircle, CameraShape::Rounded];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -279,20 +279,43 @@ pub struct CameraStyle {
     pub border_color: Color,
     /// Soft drop shadow under the bubble.
     pub shadow: bool,
+    pub shadow_settings: Shadow,
     /// Fraction of the safe frame the bubble may occupy.
     pub size: f64,
+    /// Independent horizontal multiplier for rounded-rectangle bubbles.
+    pub width: f64,
+    /// Independent vertical multiplier for rounded-rectangle bubbles.
+    pub height: f64,
+    /// Preserve the old uniform safe-frame clamp for saved custom dimensions.
+    pub legacy_dimensions: bool,
     /// Corner radius as a fraction of the bubble's short side (0.5 = round).
     pub roundness: f64,
     /// Position inside the safe frame, (0,0) top-left to (1,1) bottom-right.
     pub position: Vec2,
     pub aspect: CameraAspect,
-    /// Independent multipliers on the fitted custom bubble. Older projects use 100% on both axes.
-    pub custom_scale: Vec2,
     /// Bubble scale while the screen is zoomed in.
     pub zoom_scale: f64,
 }
 
 impl CameraStyle {
+    /// Read the W/H pair stored by the inspector preview before the timeline merge.
+    pub fn deserialize_saved<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let mut value = serde_json::Value::deserialize(d)?;
+        let legacy_dimensions = value.get("custom_scale").is_some()
+            || value.get("legacy_dimensions").and_then(serde_json::Value::as_bool).unwrap_or(false);
+        if let Some(fields) = value.as_object_mut() {
+            if let Some(legacy) = fields.remove("custom_scale") {
+                for (key, axis) in [("width", "x"), ("height", "y")] {
+                    if let Some(n) = legacy.get(axis) {
+                        fields.entry(key).or_insert_with(|| n.clone());
+                    }
+                }
+            }
+            fields.insert("legacy_dimensions".into(), serde_json::Value::Bool(legacy_dimensions));
+        }
+        serde_json::from_value(value).map_err(serde::de::Error::custom)
+    }
+
     /// Corner radius in pixels for a `w`x`h` bubble.
     pub fn radius(&self, w: f64, h: f64) -> f64 {
         let short = w.min(h);
@@ -313,9 +336,9 @@ impl CameraStyle {
         2.0 + 8.0 * (1.0 - r).powi(2)
     }
 
-    /// Border width in pixels for an output `out_h` pixels tall.
-    pub fn border_px(&self, out_h: f64) -> f64 {
-        (self.border.max(0.0) * out_h / 1080.0).round()
+    /// Keep at least half the short side visible inside the border.
+    pub fn border_px(&self, out_h: f64, short_side: f64) -> f64 {
+        (self.border.max(0.0) * out_h / 1080.0).round().min(short_side.max(0.0) * 0.25)
     }
 }
 
@@ -328,11 +351,14 @@ impl Default for CameraStyle {
             border: 0.0,
             border_color: Color::WHITE,
             shadow: true,
+            shadow_settings: Shadow::default(),
             size: 0.35,
+            width: 1.0,
+            height: 1.0,
+            legacy_dimensions: false,
             roundness: 0.25,
             position: v2(1.0, 1.0),
             aspect: CameraAspect::Original,
-            custom_scale: v2(1., 1.),
             zoom_scale: 0.7,
         }
     }
@@ -373,6 +399,10 @@ pub struct AudioStyle {
     pub mute_system: bool,
     /// Gentle denoise + level for the microphone track.
     pub enhance_mic: bool,
+    /// Pitch for microphone and voice-over tracks, in semitones (-3..3).
+    pub voice_pitch: f64,
+    /// Gentle low-pass warmth for microphone and voice-over tracks (0..1).
+    pub voice_warmth: f64,
     pub music: Option<String>,
     pub music_volume: f64,
     pub click_sounds: bool,
@@ -390,6 +420,8 @@ impl Default for AudioStyle {
             mute_mic: false,
             mute_system: false,
             enhance_mic: true,
+            voice_pitch: 0.0,
+            voice_warmth: 0.0,
             music: None,
             music_volume: 0.05,
             click_sounds: false,
@@ -421,6 +453,8 @@ pub struct Style {
     /// Window corner radius in recording pixels.
     pub corner_radius: f64,
     pub shadow: Shadow,
+    /// Keep the shared canvas/camera shadow rendering used by older projects.
+    pub legacy_shadows: bool,
     pub inset: Inset,
     pub aspect: Aspect,
     /// Normalised crop of the recording.
@@ -428,6 +462,7 @@ pub struct Style {
     pub cursor: CursorStyle,
     pub screen_spring: SpringConfig,
     pub motion_blur: MotionBlur,
+    #[serde(deserialize_with = "CameraStyle::deserialize_saved")]
     pub camera: CameraStyle,
     pub shortcuts: ShortcutStyle,
     pub captions: CaptionStyle,
@@ -435,6 +470,54 @@ pub struct Style {
     /// Zoom level used for new automatic zooms.
     pub default_zoom: f64,
     pub device: DeviceFrame,
+}
+
+impl Style {
+    fn legacy_default() -> Self {
+        Style { legacy_shadows: true, ..Default::default() }
+    }
+
+    /// Mark projects that predate independent camera shadow settings. The flag
+    /// is persisted so saving cannot silently change their rendered shadows.
+    pub fn deserialize_saved<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let mut value = serde_json::Value::deserialize(d)?;
+        let legacy = value.get("legacy_shadows").and_then(serde_json::Value::as_bool).unwrap_or(false)
+            || value.get("camera").and_then(|camera| camera.get("shadow_settings")).is_none();
+        if legacy {
+            value
+                .as_object_mut()
+                .ok_or_else(|| serde::de::Error::custom("style must be an object"))?
+                .insert("legacy_shadows".into(), serde_json::Value::Bool(true));
+        }
+        serde_json::from_value(value).map_err(serde::de::Error::custom)
+    }
+
+    /// Convert shared legacy shadows for a new recording without changing the
+    /// canvas appearance. The renderer normalizes shadow units at 1080 px.
+    pub fn make_camera_shadow_independent(&mut self) {
+        if !self.legacy_shadows {
+            return;
+        }
+        let canvas = self.shadow;
+        self.camera.shadow_settings = if canvas.intensity > 0.0 {
+            Shadow {
+                intensity: canvas.intensity * 0.85 / 0.6,
+                angle: canvas.angle,
+                distance: canvas.distance * 0.6,
+                blur: canvas.blur,
+            }
+        } else {
+            Shadow {
+                intensity: 0.75,
+                angle: 90.0,
+                distance: 5.184,
+                blur: 32.4,
+            }
+        };
+        // The shared renderer previously used 0.85 for the canvas and now 0.6.
+        self.shadow.intensity *= 0.85 / 0.6;
+        self.legacy_shadows = false;
+    }
 }
 
 impl Default for Style {
@@ -445,6 +528,7 @@ impl Default for Style {
             padding: 10.0,
             corner_radius: 12.0,
             shadow: Shadow::default(),
+            legacy_shadows: false,
             inset: Inset::default(),
             aspect: Aspect::Auto,
             crop: Rect::UNIT,
@@ -812,6 +896,10 @@ pub struct ExportSettings {
     pub quality: Quality,
     pub codec: Codec,
     pub gif_loop: bool,
+    /// MP4 H.264/HEVC only: seconds between keyframes.
+    pub keyframe_interval_secs: u32,
+    /// MP4 only: AAC stereo bitrate in bits per second.
+    pub audio_bitrate: u32,
     /// MP4 only: pick the bitrate so the file comes out at about this many MB.
     pub target_mb: Option<u32>,
 }
@@ -826,6 +914,8 @@ impl Default for ExportSettings {
             quality: Quality::Social,
             codec: Codec::H264,
             gif_loop: true,
+            keyframe_interval_secs: 2,
+            audio_bitrate: 192_000,
             target_mb: None,
         }
     }
@@ -855,8 +945,21 @@ impl ExportSettings {
         if self.codec == Codec::H264 && (long > 4096 || short > 2304) { Codec::Hevc } else { self.codec }
     }
 
-    /// Audio bitrate assumed for size estimates (AAC stereo).
+    /// Default audio bitrate assumed for size estimates (AAC stereo).
     pub const AUDIO_BPS: f64 = 192_000.0;
+    pub const AAC_KBPS: std::ops::RangeInclusive<u32> = 64..=320;
+
+    pub fn encoder_audio_bitrate(&self) -> u32 {
+        if !self.fits_size() {
+            return Self::AUDIO_BPS as u32;
+        }
+        self.audio_bitrate.clamp(Self::AAC_KBPS.start() * 1000, Self::AAC_KBPS.end() * 1000)
+    }
+
+    /// Audio bitrate used by the encoder and size estimates.
+    pub fn audio_bps(&self) -> f64 {
+        f64::from(self.encoder_audio_bitrate())
+    }
 
     /// Target video bitrate (bits/s) for an output size and duration. With a
     /// target size the bitrate fills that size (minus audio and container
@@ -866,7 +969,7 @@ impl ExportSettings {
             && secs > 0.0
         {
             let total = mb as f64 * 8e6 * 0.96 / secs;
-            return (total - Self::AUDIO_BPS).max(250_000.0) as u64;
+            return (total - self.audio_bps()).max(250_000.0) as u64;
         }
         // ProRes 4444 is fixed-quality intra-frame (~2-3 bits/pixel on screens).
         let bpp = if self.codec == Codec::Prores { 2.5 } else { self.quality.bits_per_pixel() };
@@ -879,7 +982,7 @@ impl ExportSettings {
     /// Rough output size in MB.
     pub fn estimate_mb(&self, width: u32, height: u32, secs: f64) -> f64 {
         match self.format {
-            ExportFormat::Mp4 => (self.bitrate(width, height, secs) as f64 + Self::AUDIO_BPS) * secs / 8e6,
+            ExportFormat::Mp4 => (self.bitrate(width, height, secs) as f64 + self.audio_bps()) * secs / 8e6,
             // Delta-frame GIFs of screen content average ~0.035 bytes per pixel per frame.
             ExportFormat::Gif => (width * height) as f64 * secs * self.fps as f64 * 0.035 / 1e6,
         }
@@ -894,6 +997,7 @@ pub struct Project {
     pub name: String,
     pub created_ms: i64,
     pub updated_ms: i64,
+    #[serde(default = "Style::legacy_default", deserialize_with = "Style::deserialize_saved")]
     pub style: Style,
     pub timeline: Timeline,
     pub export: ExportSettings,
@@ -950,9 +1054,112 @@ mod tests {
         let mut p = Project::default();
         p.style.background = Background::Gradient { angle: 135.0, stops: vec![(Color::BLACK, 0.0), (Color::WHITE, 1.0)] };
         p.timeline.zooms.push(Zoom { mode: ZoomMode::Manual { target: v2(0.2, 0.3) }, ..Default::default() });
+        p.style.audio.voice_pitch = -1.25;
+        p.style.audio.voice_warmth = 0.65;
+        p.style.camera.width = 1.4;
+        p.style.camera.height = 0.8;
+        p.export.keyframe_interval_secs = 4;
+        p.export.audio_bitrate = 96_000;
         let s = serde_json::to_string(&p).unwrap();
         let q: Project = serde_json::from_str(&s).unwrap();
         assert_eq!(p, q);
+    }
+
+    #[test]
+    fn inspector_camera_dimensions_survive_the_timeline_upgrade() {
+        let p: Project = serde_json::from_str(r#"{"style":{"camera":{"custom_scale":{"x":1.4,"y":0.91}}}}"#).unwrap();
+        assert_eq!((p.style.camera.width, p.style.camera.height), (1.4, 0.91));
+    }
+
+    #[test]
+    fn legacy_pill_dimensions_keep_shape_and_uniform_clamp() {
+        let p: Project = serde_json::from_str(
+            r#"{"style":{"camera":{"shape":"pill","size":0.8,"aspect":"horizontal","custom_scale":{"x":2.0,"y":0.5}}}}"#,
+        )
+        .unwrap();
+        let camera = p.style.camera;
+        assert_eq!(camera.shape, CameraShape::Pill);
+        assert!(camera.legacy_dimensions);
+        assert_eq!((camera.width, camera.height), (2.0, 0.5));
+        let out = v2(1920.0, 1080.0);
+        let video = v2(1280.0, 720.0);
+        let rect = crate::engine::camera::bubble_at(&camera, &[], out, video, 0.0, false);
+        let margin = out.y * crate::engine::camera::SAFE_MARGIN;
+        let frame = Rect::new(margin, margin, out.x - 2.0 * margin, out.y - 2.0 * margin);
+        let fit = frame.size().shrink_to_aspect(16.0 / 9.0).mul(v2(2.0, 0.5)) * 0.8;
+        let fit = fit * (frame.w / fit.x).min(frame.h / fit.y).min(1.0);
+        assert_eq!((rect.w, rect.h), (fit.x, fit.y));
+        assert_eq!(camera.radius(rect.w, rect.h), rect.w.min(rect.h) / 2.0);
+        let saved = serde_json::to_string(&p).unwrap();
+        assert_eq!(serde_json::from_str::<Project>(&saved).unwrap(), p);
+    }
+
+    #[test]
+    fn legacy_shadow_flag_survives_project_and_preset_loads() {
+        let json = r#"{"style":{"shadow":{"intensity":1.0,"angle":360.0,"distance":40.0,"blur":100.0},"camera":{"shadow":true}}}"#;
+        let p: Project = serde_json::from_str(json).unwrap();
+        assert!(p.style.legacy_shadows);
+        assert_eq!(p.style.shadow.intensity, 1.0);
+        assert_eq!(p.style.shadow.blur, 100.0);
+        assert_eq!(p.style.camera.shadow_settings, Shadow::default());
+        let saved = serde_json::to_string(&p).unwrap();
+        let loaded: Project = serde_json::from_str(&saved).unwrap();
+        assert_eq!(loaded, p);
+        assert!(loaded.style.legacy_shadows);
+        let missing_style: Project = serde_json::from_str("{}").unwrap();
+        assert!(missing_style.style.legacy_shadows);
+        assert!(!Project::default().style.legacy_shadows);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.json");
+        std::fs::write(&path, json).unwrap();
+        assert!(crate::project::read_style_json(&path).unwrap().legacy_shadows);
+
+        let independent: Project = serde_json::from_str(
+            r#"{"style":{"shadow":{"intensity":1.0},"camera":{"shadow_settings":{"intensity":0.2,"angle":10.0,"distance":3.0,"blur":4.0}}}}"#,
+        )
+        .unwrap();
+        assert!(!independent.style.legacy_shadows);
+        assert_eq!(independent.style.camera.shadow_settings, Shadow { intensity: 0.2, angle: 10.0, distance: 3.0, blur: 4.0 });
+    }
+
+    #[test]
+    fn independent_shadow_conversion_preserves_appearance_at_any_scale() {
+        let mut p: Project = serde_json::from_str(
+            r#"{"style":{"shadow":{"intensity":1.0,"angle":360.0,"distance":40.0,"blur":100.0},"camera":{"shadow":true}}}"#,
+        )
+        .unwrap();
+        p.style.make_camera_shadow_independent();
+        assert!(!p.style.legacy_shadows);
+        let camera = p.style.camera.shadow_settings;
+        assert!((camera.intensity - 0.85 / 0.6).abs() < 1e-9);
+        assert_eq!(camera.angle, 360.0);
+        assert_eq!(camera.distance, 24.0);
+        assert_eq!(camera.blur, 100.0);
+        assert!((p.style.shadow.intensity - 0.85 / 0.6).abs() < 1e-9);
+        for scale in [0.5, 1.0, 2.0] {
+            assert!((camera.distance * scale - 40.0 * scale * 0.6).abs() < 1e-9);
+            assert!((camera.blur * scale - 100.0 * scale).abs() < 1e-9);
+            assert!((camera.intensity * 0.6 - 0.85).abs() < 1e-9);
+            assert!((p.style.shadow.intensity * 0.6 - 0.85).abs() < 1e-9);
+        }
+
+        let mut fallback: Project = serde_json::from_str(
+            r#"{"style":{"shadow":{"intensity":0.0},"camera":{"shadow":true}}}"#,
+        )
+        .unwrap();
+        fallback.style.make_camera_shadow_independent();
+        let shadow = fallback.style.camera.shadow_settings;
+        assert_eq!(shadow.intensity, 0.75);
+        assert_eq!(shadow.angle, 90.0);
+        assert_eq!(shadow.distance, 5.184);
+        assert_eq!(shadow.blur, 32.4);
+        for output_height in [540.0, 1300.0, 2160.0] {
+            let scale = output_height / 1080.0;
+            assert!((shadow.distance * scale - output_height * 0.008 * 0.6).abs() < 1e-9);
+            assert!((shadow.blur * scale - output_height * 0.03).abs() < 1e-9);
+            assert!((shadow.intensity * 0.6 - 0.45).abs() < 1e-9);
+        }
     }
 
     #[test]
@@ -962,6 +1169,17 @@ mod tests {
         assert_eq!(p.style.corner_radius, 12.0);
         assert_eq!(p.export.fps, ExportSettings::default().fps);
         assert_eq!(p.export.height, ExportSettings::NATIVE);
+        assert_eq!(p.style.audio.voice_pitch, 0.0);
+        assert_eq!(p.style.audio.voice_warmth, 0.0);
+        assert_eq!(p.style.camera.width, 1.0);
+        assert_eq!(p.style.camera.height, 1.0);
+        assert_eq!(p.export.keyframe_interval_secs, 2);
+        assert_eq!(p.export.audio_bitrate, 192_000);
+    }
+
+    #[test]
+    fn rounded_camera_shape_is_rightmost() {
+        assert_eq!(CameraShape::ALL.last(), Some(&CameraShape::Rounded));
     }
 
     #[test]
@@ -972,6 +1190,17 @@ mod tests {
         let t = ExportSettings { target_mb: Some(10), ..e };
         assert_eq!(t.bitrate(1920, 1080, 20.0), (10.0 * 8e6 * 0.96 / 20.0 - ExportSettings::AUDIO_BPS) as u64);
         assert!((t.estimate_mb(1920, 1080, 20.0) - 9.6).abs() < 0.01);
+
+        let custom = ExportSettings { audio_bitrate: 96_000, ..t };
+        let prores = ExportSettings { codec: Codec::Prores, ..custom };
+        assert_eq!(prores.audio_bps(), ExportSettings::AUDIO_BPS);
+        assert_eq!(custom.bitrate(1920, 1080, 20.0), (10.0 * 8e6 * 0.96 / 20.0 - 96_000.0) as u64);
+        let high = ExportSettings { audio_bitrate: 384_000, ..e };
+        let low = ExportSettings { audio_bitrate: 32_000, ..e };
+        assert_eq!(high.encoder_audio_bitrate(), 320_000);
+        assert_eq!(low.encoder_audio_bitrate(), 64_000);
+        let difference = high.estimate_mb(1920, 1080, 10.0) - low.estimate_mb(1920, 1080, 10.0);
+        assert!((difference - 0.32).abs() < 1e-9);
     }
 
     #[test]

@@ -19,6 +19,7 @@ pub mod preview;
 pub mod prompter;
 mod rail;
 pub mod snapshot;
+mod shadow;
 mod key_settings;
 pub mod speech;
 pub mod theme;

@@ -5,11 +5,11 @@ use std::sync::{
 };
 use std::thread::JoinHandle;
 
-use egui::{Align, RichText, Sense, Ui, vec2};
+use egui::{Align, Sense, Ui, vec2};
 
 use super::editor::{Deferred, Editor, Selection, Tab};
 use super::theme::{self, pal};
-use super::widgets::{self, caption, fmt_time};
+use super::widgets::{self, fmt_time};
 use crate::engine::cleanup::review;
 use crate::fillers::{self, Draft};
 use crate::project::model::Timeline;
@@ -242,24 +242,40 @@ pub fn poll(ed: &mut Editor) {
 
 const ACTION_W: f32 = 88.;
 const RESTORE_W: f32 = theme::CONTROL_H;
-const CUT_INSET: i8 = 8;
+const CUT_INSET: i8 = theme::ROW_GAP as i8;
 
-fn detail_row(ui: &mut Ui, number: Option<usize>, title: egui::Label, detail: &str, controls: impl FnOnce(&mut Ui, egui::Response)) {
+fn detail_row(ui: &mut Ui, number: Option<usize>, title: egui::WidgetText, wrap: bool, detail: &str, controls: impl FnOnce(&mut Ui, egui::Response)) -> egui::Rect {
     let detail = number.map_or_else(|| detail.to_owned(), |n| format!("{n} · {detail}"));
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), 44.), egui::Layout::left_to_right(Align::Center), |ui| {
+    let action_width = if number.is_some() { RESTORE_W } else { ACTION_W };
+    let width = (ui.available_width() - action_width - theme::ROW_GAP).max(0.0);
+    let wrap_mode = if wrap { egui::TextWrapMode::Wrap } else { egui::TextWrapMode::Truncate };
+    // Use the same galleys for measurement and painting so their leading stays identical.
+    let title = title.into_galley(ui, Some(wrap_mode), width, egui::FontSelection::Default);
+    let detail_text = theme::text(theme::TypeRole::Caption, detail.as_str(), pal(ui).secondary);
+    let detail = egui::WidgetText::from(detail_text)
+        .into_galley(ui, Some(egui::TextWrapMode::Wrap), width, egui::FontSelection::Default);
+    let height = title.size().y + theme::DETAIL_GAP + detail.size().y;
+    let row = ui.allocate_ui_with_layout(vec2(ui.available_width(), height), egui::Layout::left_to_right(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
-        let width = ui.available_width() - if number.is_some() { RESTORE_W } else { ACTION_W } - theme::ROW_GAP;
-        let details = ui.allocate_ui_with_layout(vec2(width, 38.), egui::Layout::top_down(Align::Min), |ui| {
+        let full_rect = egui::Rect::from_min_size(ui.available_rect_before_wrap().min, vec2(width, height));
+        let details = ui.allocate_ui_with_layout(vec2(width, height), egui::Layout::top_down(Align::Min), |ui| {
             ui.set_width(width);
-            let rect = ui.available_rect_before_wrap();
-            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
-                ui.add(title);
-                caption(ui, &detail);
-            });
+            ui.set_min_height(height);
+            ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
+            ui.add(
+                egui::Label::new(title.clone())
+                    .selectable(false)
+                    .show_tooltip_when_elided(false)
+                    .wrap_mode(wrap_mode),
+            );
+            ui.add(egui::Label::new(detail.clone()));
         });
-        controls(ui, details.response);
+        let mut response = details.response;
+        response.rect = full_rect;
+        response.interact_rect = full_rect;
+        controls(ui, response);
     });
+    row.response.rect
 }
 
 fn cut_separator(ui: &mut Ui) {
@@ -302,10 +318,10 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                 action = Some(command);
             }
         };
-        let title = RichText::new("Remove fillers").font(theme::semibold(theme::BODY)).color(pal(ui).text);
+        let title = theme::text(theme::TypeRole::Heading, "Remove fillers", pal(ui).text);
         if busy || active {
             let detail = if busy { "Analysing speech…".to_owned() } else { summary(tl) };
-            detail_row(ui, None, egui::Label::new(title), &detail, |ui, _| button(ui));
+            detail_row(ui, None, title.into(), false, &detail, |ui, _| button(ui));
         } else {
             super::panel::title(ui, "Remove fillers");
             ui.add_enabled_ui(enabled && (available || saved), |ui| {
@@ -313,15 +329,15 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                     action = Some(command);
                 }
             });
-            if saved {
-                caption(ui, "Saved cuts can be reapplied offline.");
+            widgets::description(ui, if saved {
+                "Saved cuts can be reapplied offline."
             } else if !available {
-                caption(ui, "Record a voice-over or use a recording with microphone audio.");
+                "Record a voice-over or use a recording with microphone audio."
             } else if has_voice {
-                caption(ui, "Sends full voice-overs to Mistral. Only narration is shortened.");
+                "Sends full voice-overs to Mistral. Only narration is shortened."
             } else {
-                caption(ui, "Sends the full microphone track to Mistral. Cuts shorten video and audio together.");
-            }
+                "Sends the full microphone track to Mistral. Cuts shorten video and audio together."
+            });
         }
         if active && !busy {
             widgets::gap(ui, theme::GROUP_GAP);
@@ -337,7 +353,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
                     let timing = format!("{} · −{:.1} s", fmt_time(at), mark.saved_ms(tl) / 1000.);
                     let words = if mark.words == "(hesitation)" { "Hesitation" } else { &mark.words };
                     let mut frame = egui::Frame::new()
-                        .inner_margin(egui::Margin::symmetric(CUT_INSET, 4))
+                        .inner_margin(egui::Margin::symmetric(CUT_INSET, theme::DETAIL_GAP as i8))
                         .corner_radius(8.)
                         .begin(ui);
                     frame.content_ui.add_enabled_ui(enabled, |ui| {
@@ -361,7 +377,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
         }
         if let Some(note) = &ed.speech.notice {
             widgets::gap(ui, theme::ROW_GAP);
-            ui.label(RichText::new(note).size(theme::CAPTION).color(pal(ui).text));
+            ui.label(theme::text(theme::TypeRole::Caption, note, pal(ui).text));
             if note.contains("MISTRAL_API_KEY") || note.contains("HTTP 401") || note.contains("Keychain") {
                 super::key_settings::button(ui);
             }
@@ -374,9 +390,13 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
 
 fn cut_row(ui: &mut Ui, i: usize, words: &str, timing: &str, selected: bool, playing: bool) -> Option<Action> {
     let mut action = None;
-    let label = egui::Label::new(words).selectable(false).show_tooltip_when_elided(false);
-    let label = if selected { label.wrap() } else { label.truncate() };
-    detail_row(ui, Some(i + 1), label, timing, |ui, details| {
+    detail_row(
+        ui,
+        Some(i + 1),
+        theme::text(theme::TypeRole::Body, words, pal(ui).text).into(),
+        selected,
+        timing,
+        |ui, details| {
         let preview = details.interact(Sense::click());
         let verb = if playing { "Pause" } else { "Preview" };
         preview.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), format!("{verb} cut {}", i+1)));
@@ -459,28 +479,89 @@ mod tests {
         let ctx = Context::default();
         theme::apply(&ctx);
         let width = theme::PANEL_W - 2. * f32::from(theme::PANEL_INSET);
-        let render = |events, selected| {
+        let words = "a long repeated phrase ".repeat(6);
+        let timing = "12:30.0 · −2.3 s · wrapped metadata ".repeat(3);
+        let metadata = format!("12 · {timing}");
+        let render = |events: Vec<Event>, selected| {
             let mut action = None;
+            let mut row = Rect::NOTHING;
             let input = RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 400.))),
                 events,
                 ..Default::default()
             };
-            let _ = crate::app::test_frame(&ctx, input, |ui| {
-                action = cut_row(ui, 11, &"a long repeated phrase ".repeat(6), "12:30.0 · −2.3 s", selected, false);
+            let output = crate::app::test_frame(&ctx, input, |ui| {
+                action = cut_row(ui, 11, &words, &timing, selected, false);
                 assert!(ui.min_rect().width() <= width + 0.5);
+                row = ui.min_rect();
             });
-            action
+            let mut title_rows = None;
+            let mut metadata_rows = None;
+            let mut title_height = 0.;
+            let mut metadata_height = 0.;
+            for shape in &output.shapes {
+                let egui::Shape::Text(text) = &shape.shape else { continue };
+                let is_title = text.galley.text() == words;
+                let is_metadata = text.galley.text() == metadata;
+                if !is_title && !is_metadata {
+                    continue;
+                }
+                let role = if is_title { theme::TypeRole::Body } else { theme::TypeRole::Caption };
+                let bounds = text.galley.rect.translate(text.pos.to_vec2());
+                assert!(
+                    row.contains_rect(bounds),
+                    "row text {:?} escapes the cut: text bounds {bounds:?}, row {row:?}",
+                    text.galley.text(),
+                );
+                for placed in &text.galley.rows {
+                    assert!(
+                        (placed.rect().height() - role.line_height()).abs() < 0.5,
+                        "row text {:?} does not use its role leading",
+                        text.galley.text(),
+                    );
+                }
+                if is_title {
+                    title_rows = Some(text.galley.rows.len());
+                    title_height = text.galley.size().y;
+                } else {
+                    metadata_rows = Some(text.galley.rows.len());
+                    metadata_height = text.galley.size().y;
+                }
+            }
+            let title_rows = title_rows.expect("missing cut title");
+            assert!(metadata_rows.is_some_and(|rows| rows > 1), "metadata should wrap");
+            let expected_height = title_height + theme::DETAIL_GAP + metadata_height;
+            assert!(
+                (row.height() - expected_height).abs() < 0.5,
+                "row height {} does not match text height {expected_height}",
+                row.height(),
+            );
+            if selected {
+                assert!(title_rows > 1, "selected cut title should wrap");
+            }
+            (action, row)
         };
-        for (x, action) in [(13., Action::Listen(11)), (width - RESTORE_W / 2., Action::Restore(11))] {
-            let pos = egui::pos2(x, 20.);
-            let click = |pressed| Event::PointerButton {
-                pos, button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
-            };
-            render(vec![], false);
-            render(vec![Event::PointerMoved(pos), click(true)], false);
-            assert_eq!(render(vec![click(false)], false), Some(action));
+        let click = |pos: Pos2, pressed: bool| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for selected in [false, true] {
+            let (_, row) = render(vec![], selected);
+            for (x, expected) in [
+                (13., Action::Listen(11)),
+                (width - RESTORE_W / 2., Action::Restore(11)),
+            ] {
+                let pos = egui::pos2(x, row.center().y);
+                render(vec![], selected);
+                render(vec![Event::PointerMoved(pos), click(pos, true)], selected);
+                assert_eq!(render(vec![click(pos, false)], selected).0, Some(expected));
+            }
         }
-        render(vec![], true);
+        let (_, row) = render(vec![], true);
+        let pos = egui::pos2(13., row.bottom() - 2.);
+        render(vec![Event::PointerMoved(pos), click(pos, true)], true);
+        assert_eq!(render(vec![click(pos, false)], true).0, Some(Action::Listen(11)));
     }
 }

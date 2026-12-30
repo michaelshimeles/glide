@@ -1122,6 +1122,7 @@ dependencies = [
  "gif",
  "image",
  "libc",
+ "libsonic",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-av-foundation",
@@ -1574,6 +1575,12 @@ dependencies = [
  "plain",
  "redox_syscall 0.9.4",
 ]
+
+[[package]]
+name = "libsonic"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12144df92e273c46ee8e85aa84470319379d9d019db0bd490e6f77f5606e6b64"
 
 [[package]]
 name = "linebender_resource_handle"

@@ -11,7 +11,7 @@ use crate::engine::spring::SpringConfig;
 use crate::project::model::*;
 
 pub fn ui(ui: &mut Ui, ed: &mut Editor) {
-    ui.spacing_mut().item_spacing.y = theme::ROW_GAP;
+    widgets::panel_spacing(ui);
     widgets::inspector_scroll_style(ui);
     if ed.selection == Selection::None && ed.tab == Tab::Transcript {
         let mut draft = ed.project.clone();
@@ -19,7 +19,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             .id_salt("caption-options")
             .max_height(260.0)
             .auto_shrink([false, true])
-            .show(ui, |ui| captions(ui, ed, &mut draft));
+            .show(ui, |ui| { widgets::inspector_content(ui); captions(ui, ed, &mut draft); });
         ed.commit(draft);
         widgets::gap(ui, theme::GROUP_GAP);
         super::transcript::panel(ui, ed);
@@ -30,6 +30,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         .id_salt(("inspector", panel, std::mem::discriminant(&ed.selection)))
         .auto_shrink(false)
         .show(ui, |ui| {
+        widgets::inspector_content(ui);
         let mut draft = ed.project.clone();
         if !matches!(ed.selection, Selection::Slice(_) | Selection::Mask(_)) {
             panel::begin(ui);
@@ -374,6 +375,62 @@ mod tests {
     }
 
     #[test]
+    fn audio_controls_follow_effective_mute_state_without_clearing_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Audio.glide");
+        crate::synth::write_package(&path, 2.0, 640, 400).unwrap();
+        let mut ed = Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap();
+        ed.rec.meta.mic = Some(crate::project::recording::AudioTrack { file: "mic.wav".into(), track: 0 });
+        ed.rec.meta.system_audio = Some(crate::project::recording::AudioTrack { file: "system.wav".into(), track: 0 });
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let render = |ed: &mut Editor, project: &Project| {
+            let mut draft = project.clone();
+            let output = crate::app::test_frame(&ctx, RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 1000.0))),
+                ..Default::default()
+            }, |panel| audio(panel, ed, &mut draft));
+            (output, draft)
+        };
+        let has = |output: &egui::FullOutput, label: &str| output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == label)
+        });
+        let mut project = ed.project.clone();
+        project.style.audio.mute_mic = true;
+        project.style.audio.mute_system = true;
+        project.style.audio.enhance_mic = true;
+        let (output, draft) = render(&mut ed, &project);
+        assert!(!has(&output, "Enhance voice"));
+        assert!(!has(&output, "Voice modulation"));
+        assert!(draft.style.audio.enhance_mic);
+
+        project.style.audio.mute_mic = false;
+        let (output, _) = render(&mut ed, &project);
+        assert!(has(&output, "Enhance voice"), "an unmuted microphone needs no narration");
+        assert!(has(&output, "Voice modulation"));
+        project.style.audio.mute_mic = true;
+
+        project.timeline.voiceovers.push(VoiceOver { duration: 1000.0, ..Default::default() });
+        project.style.audio.duck_under_voiceover = true;
+        project.style.audio.duck_level = 0.15;
+        project.style.audio.voice_pitch = 2.0;
+        project.style.audio.voice_warmth = 0.4;
+        let (output, draft) = render(&mut ed, &project);
+        assert!(has(&output, "Enhance voice"));
+        assert!(has(&output, "Voice modulation"));
+        assert!(!has(&output, "Lower recorded audio"));
+        assert!(draft.style.audio.duck_under_voiceover);
+        assert_eq!(draft.style.audio.duck_level, 0.15);
+        assert_eq!(draft.style.audio.voice_pitch, 2.0);
+        assert_eq!(draft.style.audio.voice_warmth, 0.4);
+
+        project.style.audio.mute_mic = false;
+        project.style.audio.mute_system = false;
+        let (output, _) = render(&mut ed, &project);
+        assert!(has(&output, "Lower recorded audio"));
+    }
+
+    #[test]
     fn cursor_style_cards_show_images_and_select_each_skin() {
         let dir = std::env::temp_dir().join(format!("glide-cursor-cards-{}", std::process::id()));
         let path = dir.join("Cursor.glide");
@@ -391,8 +448,9 @@ mod tests {
             cursor_style_picker(ui, &ed, skin);
         });
         render(&mut skin, vec![]);
-        let previews = (0..3u8).filter(|skin_key| {
-            let id = egui::Id::new(("cursor-style-preview", ed.package.root.clone(), *skin_key));
+        let image_id = ed.preview.scene.cursor_image_at(ed.source_at_playhead());
+        let previews = [CursorSkin::System, CursorSkin::Vector, CursorSkin::Touch].into_iter().filter(|skin| {
+            let id = cursor_preview_id(&ed, *skin, image_id);
             ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).is_some()
         }).count();
         assert_eq!(previews, 3, "missing cursor preview textures");
@@ -941,30 +999,23 @@ fn percentage(ui: &mut Ui, label: &str, value: &mut f64, min: f64, max: f64) -> 
     false
 }
 
+fn cursor_preview_id(ed: &Editor, skin: CursorSkin, image_id: u32) -> egui::Id {
+    egui::Id::new(("cursor-style-preview", &ed.package.root, std::mem::discriminant(&skin), image_id))
+}
+
 fn cursor_preview_texture(ui: &Ui, ed: &Editor, skin: CursorSkin) -> egui::TextureHandle {
-    let skin_key = match skin {
-        CursorSkin::System => 0,
-        CursorSkin::Vector => 1,
-        CursorSkin::Touch => 2,
-    };
-    let id = egui::Id::new(("cursor-style-preview", ed.package.root.clone(), skin_key));
+    let image_id = ed.preview.scene.cursor_image_at(ed.source_at_playhead());
+    let id = cursor_preview_id(ed, skin, image_id);
     if let Some(texture) = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return texture;
     }
-    let recorded = ed.rec.cursors.first();
-    let image = match skin {
-        CursorSkin::System => recorded
-            .and_then(|c| c.file.as_ref())
-            .and_then(|file| crate::render::Image::from_png(&ed.package.root.join("recording/cursors").join(file)).ok())
-            .unwrap_or_else(|| crate::render::art::vector_cursor(recorded.and_then(|c| c.system.as_deref())).0),
-        CursorSkin::Vector => crate::render::art::vector_cursor(recorded.and_then(|c| c.system.as_deref())).0,
-        CursorSkin::Touch => crate::render::art::touch_cursor().0,
-    };
+    let recorded = ed.rec.cursors.iter().find(|c| c.id == image_id);
+    let image = crate::render::cursor_artwork(skin, recorded, Some(&ed.package.root)).0;
     let pixels = egui::ColorImage::from_rgba_premultiplied(
         [image.width as usize, image.height as usize],
         &image.rgba,
     );
-    let texture = ui.ctx().load_texture(format!("cursor-preview-{skin_key}"), pixels, egui::TextureOptions::LINEAR);
+    let texture = ui.ctx().load_texture(format!("cursor-preview-{skin:?}-{image_id}"), pixels, egui::TextureOptions::LINEAR);
     ui.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));
     texture
 }
@@ -1025,6 +1076,21 @@ fn cursor(ui: &mut Ui, ed: &Editor, d: &mut Project) {
     let c = &mut d.style.cursor;
     let mut show = !c.hide;
     if panel::switch(ui, "Cursor", &mut show, true).changed() { c.hide = !show; }
+    if show { cursor_appearance(ui, ed, c); }
+    panel::divider(ui);
+    panel::switch(ui, "Click sounds", &mut d.style.audio.click_sounds, true);
+    if d.style.audio.click_sounds { percentage(ui, "Volume", &mut d.style.audio.click_volume, 0., 100.); }
+    if !show { return; }
+    panel::section(ui, "Movement");
+    if c.smoothing.is_some() { percentage(ui, "Tilt", &mut c.tilt, 0., 100.); }
+    let mut options = vec![(None, "Off"), (Some(SpringConfig::CURSOR_RAPID), "Responsive"),
+        (Some(SpringConfig::CURSOR_SMOOTH), "Balanced"), (Some(SpringConfig::CURSOR_MEDIUM), "Gentle")];
+    if !options.iter().any(|(v,_)| *v == c.smoothing) { options.push((c.smoothing, "Custom")); }
+    panel::dropdown(ui, "Smoothing", &mut c.smoothing, &options);
+    if let Some(cfg) = &mut c.smoothing { spring_controls(ui, cfg); }
+}
+
+fn cursor_appearance(ui: &mut Ui, ed: &Editor, c: &mut CursorStyle) {
     cursor_style_picker(ui, ed, &mut c.skin);
     if ed.rec.mouse.is_empty() { caption(ui, "This recording has no cursor data."); }
     panel::section(ui, "Visibility");
@@ -1047,16 +1113,6 @@ fn cursor(ui: &mut Ui, ed: &Editor, d: &mut Project) {
     if let ClickEffect::Ripple { strength } = &mut c.click_effect {
         panel::slider(ui, "Strength", strength, 0.5..=5., 0.01, "");
     }
-    panel::divider(ui);
-    panel::switch(ui, "Click sounds", &mut d.style.audio.click_sounds, true);
-    if d.style.audio.click_sounds { percentage(ui, "Volume", &mut d.style.audio.click_volume, 0., 100.); }
-    panel::section(ui, "Movement");
-    percentage(ui, "Tilt", &mut c.tilt, 0., 100.);
-    let mut options = vec![(None, "Off"), (Some(SpringConfig::CURSOR_RAPID), "Responsive"),
-        (Some(SpringConfig::CURSOR_SMOOTH), "Balanced"), (Some(SpringConfig::CURSOR_MEDIUM), "Gentle")];
-    if !options.iter().any(|(v,_)| *v == c.smoothing) { options.push((c.smoothing, "Custom")); }
-    panel::dropdown(ui, "Smoothing", &mut c.smoothing, &options);
-    if let Some(cfg) = &mut c.smoothing { spring_controls(ui, cfg); }
 }
 
 pub(super) fn camera(ui: &mut Ui, d: &mut Project, has: bool) {
@@ -1069,28 +1125,38 @@ pub(super) fn camera(ui: &mut Ui, d: &mut Project, has: bool) {
     let c = &mut d.style.camera;
     let mut show = !c.hide;
     if panel::switch(ui, "Camera", &mut show, true).changed() { c.hide = !show; }
+    if !show { return; }
     panel::camera_look(ui, c);
-    panel::switch(ui, "Shadow", &mut c.shadow, true)
-        .on_hover_text("The camera uses the canvas shadow settings. When the canvas shadow is off, it uses a soft shadow.");
-    if c.shadow {
-        panel::shadow(ui, &mut d.style.shadow);
+    panel::switch(ui, "Shadow", &mut c.shadow, true);
+    let enabled = c.shadow;
+    if enabled {
+        if d.style.legacy_shadows {
+            caption(ui, "Using the Canvas shadow.");
+        }
+        if d.style.legacy_shadows {
+            panel::shadow(ui, &mut d.style.shadow);
+        } else {
+            panel::shadow(ui, &mut d.style.camera.shadow_settings);
+        }
     }
 }
 
 fn captions(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
     widgets::heading_text(ui, "Captions");
     toggle_row(ui, "Show captions", &mut d.style.captions.show);
-    slider(ui, "Text size", &mut d.style.captions.size, 0.5..=2.0, "×");
+    if d.style.captions.show {
+        slider(ui, "Text size", &mut d.style.captions.size, 0.5..=2.0, "×");
+    }
     let title = if ed.rec.transcript.is_empty() { "Transcription" } else { "Edit captions" };
     divided_section(ui, title, |ui| {
         if ed.rec.transcript.is_empty() {
             if ed.rec.meta.mic.is_some() {
                 transcribe_controls(ui, ed);
             } else {
-                caption(ui, "Record with the microphone to generate captions.");
+                widgets::description(ui, "Record with the microphone to generate captions.");
             }
         } else {
-            caption(ui, &format!("{} words · Click a line to edit", ed.rec.transcript.len()));
+            widgets::description(ui, &format!("{} words · Click a line to edit", ed.rec.transcript.len()));
             widgets::disclosure("Transcribe again").show(ui, |ui| {
                 caption(ui, "Replaces the current captions, including your edits.");
                 transcribe_controls(ui, ed);
@@ -1101,8 +1167,16 @@ fn captions(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
                 let id = ui.id().with(("caption-line", i, line.start.to_bits()));
                 let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| line.text());
                 ui.horizontal(|ui| {
-                    caption(ui, &widgets::fmt_time(line.start));
-                    let r = ui.add(egui::TextEdit::multiline(&mut buf).desired_rows(1).margin(8).desired_width(f32::INFINITY).font(egui::FontId::proportional(theme::BODY)));
+                    widgets::small_label(ui, &widgets::fmt_time(line.start));
+                    let r = widgets::with_role_leading(ui, theme::TypeRole::Body, |ui| {
+                        ui.add(egui::TextEdit::multiline(&mut buf)
+                            .desired_rows(1)
+                            .margin(egui::Margin::symmetric(theme::ROW_GAP as i8, theme::DETAIL_GAP as i8))
+                            .min_size(vec2(0., theme::CONTROL_H))
+                            .vertical_align(egui::Align::Center)
+                            .desired_width(f32::INFINITY)
+                            .font(theme::TypeRole::Body.font()))
+                    });
                     if r.changed() {
                         ui.data_mut(|d| d.insert_temp(id, buf.clone()));
                     }
@@ -1173,27 +1247,49 @@ fn audio(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
     let system = ed.rec.meta.system_audio.is_some();
     let narration = !d.timeline.voiceovers.is_empty();
     let a = &mut d.style.audio;
+    let mut mic_on = mic && !a.mute_mic;
+    let mut system_on = system && !a.mute_system;
     panel::title(ui, "Audio mix");
     let peaks = *ed.peaks.lock().unwrap_or_else(|e| e.into_inner());
     let silent = |p: Option<f32>| peaks.is_some() && super::editor::TrackPeaks::silent(p);
     if mic {
-        let mut on = !a.mute_mic;
-        if panel::toggle_row(ui, "Microphone", &mut on) { a.mute_mic = !on; }
-        if silent(peaks.and_then(|p| p.mic)) { caption(ui, "The microphone track is silent."); }
+        let mut on = mic_on;
+        if panel::toggle_row(ui, "Microphone", &mut on) {
+            a.mute_mic = !on;
+            mic_on = on;
+        }
+        if mic_on && silent(peaks.and_then(|p| p.mic)) { caption(ui, "The microphone track is silent."); }
     }
-    if mic || narration { panel::toggle_row(ui, "Enhance voice", &mut a.enhance_mic); }
+    if mic_on || narration { panel::toggle_row(ui, "Enhance voice", &mut a.enhance_mic); }
     percentage(ui, "Master volume", &mut a.volume, 0., 200.);
     if system {
-        let mut on = !a.mute_system;
-        if panel::toggle_row(ui, "System audio", &mut on) { a.mute_system = !on; }
-        if silent(peaks.and_then(|p| p.system)) { caption(ui, "The system audio track is silent."); }
+        let mut on = system_on;
+        if panel::toggle_row(ui, "System audio", &mut on) {
+            a.mute_system = !on;
+            system_on = on;
+        }
+        if system_on && silent(peaks.and_then(|p| p.system)) { caption(ui, "The system audio track is silent."); }
     }
     if mic || narration || !d.timeline.speech.is_empty() || ed.speech.busy() || ed.speech.notice.is_some() {
         panel::divider(ui);
         super::speech::panel(ui, ed);
     }
+    if mic_on || narration {
+        panel::section(ui, "Voice modulation");
+        let mut preset = match a.voice_pitch {
+            -3.0 => 0,
+            0.0 => 1,
+            3.0 => 2,
+            _ => -1,
+        };
+        if widgets::choice(ui, &mut preset, &[(0, "Masculine"), (1, "Natural"), (2, "Feminine")]) {
+            a.voice_pitch = f64::from(preset - 1) * 3.;
+        }
+        panel::slider(ui, "Pitch", &mut a.voice_pitch, -3.0..=3., 0.1, " st");
+        percentage(ui, "Warmth", &mut a.voice_warmth, 0., 100.);
+    }
     panel::section(ui, "Voice-over");
-    if narration && (mic || system) {
+    if narration && (mic_on || system_on) {
         panel::toggle_row(ui, "Lower recorded audio", &mut a.duck_under_voiceover);
         if a.duck_under_voiceover { percentage(ui, "Reduced level", &mut a.duck_level, 0., 100.); }
     }
@@ -1243,6 +1339,7 @@ pub(super) fn shortcuts(ui: &mut Ui, d: &mut Project, keys: usize) {
     let s = &mut d.style.shortcuts;
     panel::begin(ui);
     panel::switch(ui, "Keystrokes", &mut s.show, true);
+    if !s.show { return; }
     panel::dropdown(ui, "Show", &mut s.single_keys, &[(false, "Shortcuts only"), (true, "All keys")]);
     panel::key_size(ui, &mut s.size);
     if keys == 0 {
@@ -1296,6 +1393,7 @@ fn zoom_panel(ui: &mut Ui, ed: &Editor, d: &mut Project, id: u64) {
     let Some(z) = d.timeline.zooms.iter_mut().find(|z| z.id == id) else { return };
     let mut enabled = !z.disabled;
     if panel::switch(ui, "Zoom", &mut enabled, true).changed() { z.disabled = !enabled; }
+    if !enabled { return; }
     let current = match z.mode {
         ZoomMode::Auto => 0,
         ZoomMode::Manual { .. } => 1,
@@ -1324,10 +1422,14 @@ fn zoom_panel(ui: &mut Ui, ed: &Editor, d: &mut Project, id: u64) {
     }
 }
 
+fn selection_timing(ui: &mut Ui, timing: &str) {
+    widgets::panel_divider(ui);
+    widgets::small_label(ui, timing);
+}
+
 fn slice_panel(ui: &mut Ui, d: &mut Project, id: u64) {
     let Some(s) = d.timeline.slices.iter_mut().find(|s| s.id == id) else { return };
     section(ui, "Clip", |ui| {
-        caption(ui, &format!("Source {} – {}", widgets::fmt_time(s.start), widgets::fmt_time(s.end)));
         row(ui, "Speed", |ui| {
             widgets::combo_box(ui, "clip-speed", theme::PROPERTY_W, format!("{}×", s.speed)).show_ui(ui, |ui| {
                 for sp in [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 8.0] {
@@ -1344,6 +1446,7 @@ fn slice_panel(ui: &mut Ui, d: &mut Project, id: u64) {
         toggle_row(ui, "Hide cursor", &mut s.hide_cursor);
         toggle_row(ui, "Raw cursor movement", &mut s.no_smoothing);
     });
+    selection_timing(ui, &format!("Source {} – {}", widgets::fmt_time(s.start), widgets::fmt_time(s.end)));
 }
 
 fn layout_panel(ui: &mut Ui, d: &mut Project, id: u64) {
@@ -1371,15 +1474,18 @@ fn mask_panel(ui: &mut Ui, d: &mut Project, id: u64) {
             MaskKind::Highlight => percent(ui, "Dimming", &mut m.amount, 0.1..=0.95),
         };
         slider(ui, "Roundness", &mut m.radius, 0.0..=60.0, " px");
-        caption(ui, "Drag to draw a mask. Drag inside it to move it.");
         divided_section(ui, "Position and size", |ui| {
-            widgets::position_picker(ui, "Position", &mut m.rect.x, &mut m.rect.y, (1. - m.rect.w, 1. - m.rect.h));
-            percent(ui, "Left", &mut m.rect.x, 0.0..=1.0);
-            percent(ui, "Top", &mut m.rect.y, 0.0..=1.0);
-            percent(ui, "Width", &mut m.rect.w, 0.01..=1.0);
-            percent(ui, "Height", &mut m.rect.h, 0.01..=1.0);
+            widgets::description(ui, "Drag to draw a mask. Drag inside it to move it.");
+            widgets::position_and_size_editor(
+                ui,
+                "Position",
+                &mut m.rect.x,
+                &mut m.rect.y,
+                &mut m.rect.w,
+                &mut m.rect.h,
+                0.01,
+            );
         });
-        widgets::panel_divider(ui);
-        caption(ui, &format!("{} – {}", widgets::fmt_time(m.start), widgets::fmt_time(m.end)));
+        selection_timing(ui, &format!("{} – {}", widgets::fmt_time(m.start), widgets::fmt_time(m.end)));
     });
 }

@@ -4,11 +4,12 @@ use egui::{Color32, FontId, Id, Pos2, Sense, Stroke, Ui, vec2, pos2};
 use super::editor::Editor;
 use super::icons::{self, Icon};
 use super::theme::{self, pal};
-use super::widgets::{self, button_width, fmt_time};
+use super::widgets::{self, fmt_time};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Command {
     PlayPause,
+    FromBeginning,
     Loop,
     Split,
     Zoom,
@@ -18,9 +19,9 @@ pub(super) enum Command {
 
 // Use the same commands, names and shortcuts in the row and its compact menu.
 const ADD: &[(Command, Icon, &str, &str)] = &[
-    (Command::Zoom, Icon::ZoomIn, "Add zoom effect", "Add a zoom effect at the playhead (Z)"),
+    (Command::Zoom, Icon::ZoomIn, "Add zoom", "Add a zoom effect at the playhead (Z)"),
     (Command::Mask, Icon::EyeSlash, "Add mask", "Blur, pixelate or highlight a region (M)"),
-    (Command::Camera, Icon::VideoCamera, "Add camera layout", "Add a camera layout at the playhead"),
+    (Command::Camera, Icon::VideoCamera, "Add camera", "Add a camera layout at the playhead"),
 ];
 
 pub(super) fn playback(ui: &mut Ui, ed: &mut Editor) {
@@ -31,13 +32,24 @@ pub(super) fn playback(ui: &mut Ui, ed: &mut Editor) {
 }
 
 pub(super) fn edits(ui: &mut Ui, ed: &mut Editor) {
-    let command = tools(ui, ed.rec.meta.camera.is_some(), ed.is_playing(), ed.looping, &mut ed.px_per_sec);
+    let fit = super::timeline::fit_scale(ui.available_width(), ed.duration());
+    let mut scale = if ed.px_per_sec == 0. { fit } else { ed.px_per_sec };
+    let before = scale;
+    let command = tools(ui, ed.rec.meta.camera.is_some(), ed.is_playing(), ed.looping, &mut scale, fit / 2.5..=(fit * 8.).max(400.));
+    if before != scale {
+        ed.px_per_sec = if (scale / fit - 1.).abs() < 0.001 { 0. } else { scale };
+        ed.speech.scroll_timeline = true;
+    }
     dispatch(ed, command);
 }
 
 fn dispatch(ed: &mut Editor, command: Option<Command>) {
     match command {
         Some(Command::PlayPause) => ed.toggle_play(),
+        Some(Command::FromBeginning) => {
+            ed.seek(0.0);
+            ed.speech.scroll_timeline = true;
+        }
         Some(Command::Loop) => ed.looping = !ed.looping,
         Some(Command::Split) => ed.split(),
         Some(Command::Zoom) => ed.add_zoom(),
@@ -51,7 +63,7 @@ pub(super) fn empty(ui: &mut Ui) {
     ui.add_enabled_ui(false, |ui| {
         clock(ui, "0:00.0", "0:00.0", None);
         widgets::gap(ui, theme::GROUP_GAP);
-        tools(ui, false, false, false, &mut 20.0);
+        tools(ui, false, false, false, &mut 20.0, 20.0..=400.0);
     });
 }
 
@@ -163,19 +175,19 @@ fn playback_button(ui: &mut Ui, playing: bool) -> egui::Response {
     let fill = if !enabled {
         p.control
     } else if pressed {
-        theme::blend(theme::accent(), Color32::from_black_alpha(40))
+        theme::blend(p.text, p.pressed)
     } else if hovered {
-        theme::blend(theme::accent(), Color32::from_white_alpha(48))
+        theme::blend(p.text, p.hover)
     } else {
-        theme::accent()
+        p.text
     };
     ui.painter().rect_filled(rect, 6, fill);
     ui.painter().rect_stroke(rect, 6, Stroke::new(1.0, p.control_border), egui::StrokeKind::Inside);
     if focused && enabled {
         ui.painter().rect_stroke(rect.expand(2.0), 8, Stroke::new(1.5, p.accent_line), egui::StrokeKind::Outside);
     }
-    let ink = if enabled { theme::ON_YELLOW } else { p.secondary };
-    let text = ui.painter().layout_no_wrap(label.into(), theme::semibold(theme::BODY), ink);
+    let ink = if enabled { p.inspector } else { p.secondary };
+    let text = ui.painter().layout_no_wrap(label.into(), theme::TypeRole::PrimaryButton.font(), ink);
     let start = rect.center() - vec2((text.size().x + 20.0) / 2.0, 0.0);
     icon.paint(ui, start + vec2(8.0, 0.0), 16.0, ink);
     ui.painter().galley(start + vec2(20.0, -text.size().y / 2.0), text, ink);
@@ -234,7 +246,7 @@ fn loop_button(ui: &mut Ui, looping: bool) -> egui::Response {
 pub(super) fn clock(ui: &mut Ui, elapsed: &str, total: &str, status: Option<&str>) {
     ui.scope(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), CLOCK_H), Sense::hover());
-        let font = FontId::proportional(theme::BODY);
+        let font = theme::TypeRole::Body.font();
         let digit_w = digit_width(ui, &font);
         let clock_w = tabular_width(ui, &format!("{total} / {total}"), &font, digit_w);
         let right = rect.center().x + clock_w / 2.0;
@@ -260,7 +272,7 @@ pub(super) fn clock(ui: &mut Ui, elapsed: &str, total: &str, status: Option<&str
             if bounds.is_positive() {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(bounds)
                     .layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
-                    let text = egui::RichText::new(message).size(theme::CAPTION).color(p.secondary);
+                    let text = theme::text(theme::TypeRole::Caption, message, p.secondary);
                     ui.add(egui::Label::new(text).truncate()).on_hover_text(message);
                 });
             }
@@ -269,25 +281,57 @@ pub(super) fn clock(ui: &mut Ui, elapsed: &str, total: &str, status: Option<&str
     });
 }
 
-pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, scale: &mut f32) -> Option<Command> {
+const SCALE_WIDTH: f32 = 72.;
+const FROM_BEGINNING: &str = "From the beginning";
+
+pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, scale: &mut f32, range: std::ops::RangeInclusive<f32>) -> Option<Command> {
     let mut command = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
         let bar = ui.available_rect_before_wrap();
         let additions = if camera { ADD } else { &ADD[..2] };
-        let split = button_width(ui, "Split", true) + theme::ROW_GAP;
-        let full = additions.iter().map(|(_, _, label, _)| button_width(ui, label, true) + theme::ROW_GAP).sum::<f32>();
-        let zoom_width = 3.0 * theme::CONTROL_H + theme::GROUP_GAP + theme::DETAIL_GAP;
-        let room = bar.width() - PLAY_W - theme::ROW_GAP - split - zoom_width;
+        let width = |ui: &Ui, label: &str| {
+            ui.painter().layout_no_wrap(label.into(), theme::TypeRole::Button.font(), pal(ui).text).size().x + 40.
+        };
+        let action = |ui: &mut Ui, icon: Icon, label: &str| {
+            let size = vec2(width(ui, label), theme::CONTROL_H);
+            widgets::symbol_button(ui, label, true, size, true, |ui, center, color| {
+                let left = center - vec2(size.x / 2., 0.);
+                icon.paint(ui, left + vec2(16., 0.), 16., color);
+                ui.painter().text(left + vec2(32., 0.), egui::Align2::LEFT_CENTER, label, theme::TypeRole::Button.font(), color);
+            })
+        };
+        let split = width(ui, "Split") + theme::ROW_GAP;
+        let full = additions.iter().map(|(_, _, label, _)| width(ui, label) + theme::ROW_GAP).sum::<f32>();
+        let base = 2.0 * theme::CONTROL_H + theme::DETAIL_GAP;
+        let leading = PLAY_W + 3.0 * theme::ROW_GAP + 2.0 * theme::CONTROL_H;
+        let free = bar.width() - leading - split - base;
+        let slider_width = if free >= SCALE_WIDTH + theme::DETAIL_GAP + theme::GROUP_GAP + full
+            || (free < full + theme::GROUP_GAP && bar.width() >= 480.) { SCALE_WIDTH } else { 0. };
+        let zoom_width = base + if slider_width > 0. { slider_width + theme::DETAIL_GAP } else { 0. };
+        let room = free - (zoom_width-base);
         let compact = room < full + theme::GROUP_GAP;
         if playback_button(ui, playing).clicked() {
             command = Some(Command::PlayPause);
         }
-        if widgets::icon_text_button(ui, Icon::Scissors, "Split", None).on_hover_text("Split at playhead (S)").clicked() {
+        if widgets::symbol_button(ui, FROM_BEGINNING, true, vec2(theme::CONTROL_H, theme::CONTROL_H), true, |ui, center, color| {
+            Icon::SkipBackward.paint(ui, center, 16.0, color);
+        }).on_hover_text(FROM_BEGINNING)
+            .on_disabled_hover_text("Record a clip to enable seeking")
+            .clicked()
+        {
+            command = Some(Command::FromBeginning);
+        }
+        if loop_button(ui, looping).clicked() {
+            command = Some(Command::Loop);
+        }
+        if action(ui, Icon::Scissors, "Split").on_hover_text("Split at playhead (S)").clicked() {
             command = Some(Command::Split);
         }
         if compact {
-            let button = widgets::flat_button_quiet(ui, "Add", Some(Icon::AngleDown), false);
+            let button = ui.push_id("compact-add", |ui| {
+                widgets::flat_button_quiet(ui, "Add", Some(Icon::AngleDown), false)
+            }).inner;
             widgets::menu_popup_sized(ui, &button, widgets::MENU_SUB_W).id(egui::Id::new("add-menu")).show(|ui| {
                 widgets::menu_contents(ui, widgets::MENU_SUB_W);
                 for &(action, icon, label, tip) in additions {
@@ -298,35 +342,53 @@ pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, sca
                 }
             });
         } else {
-            for &(action, icon, label, tip) in additions {
-                if widgets::icon_text_button(ui, icon, label, None).on_hover_text(tip).clicked() {
-                    command = Some(action);
+            ui.push_id("expanded-add", |ui| {
+                for &(cmd, icon, label, tip) in additions {
+                    if action(ui, icon, label).on_hover_text(tip).clicked() {
+                        command = Some(cmd);
+                    }
                 }
-            }
+            });
         }
 
         ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
         ui.add_space((ui.available_width() - zoom_width).max(0.0));
-        if loop_button(ui, looping).clicked() {
-            command = Some(Command::Loop);
-        }
-        widgets::gap_x(ui, theme::GROUP_GAP);
         let size = vec2(theme::CONTROL_H, theme::CONTROL_H);
         let symbol = |ui: &mut Ui, name: &str, increase: bool, enabled: bool| {
             widgets::symbol_button(ui, name, enabled, size, true, |ui, center, color| {
                 icons::zoom_icon(ui, center, 16.0, color, increase);
             })
         };
-        if symbol(ui, "Zoom out timeline view", false, *scale > 20.0)
+        if symbol(ui, "Zoom out timeline view", false, *scale > *range.start())
             .on_hover_text("Zoom out the timeline view").clicked()
         {
-            *scale = (*scale / 1.25).max(20.0);
+            *scale = (*scale / 1.25).max(*range.start());
         }
-        widgets::gap_x(ui, theme::DETAIL_GAP);
-        if symbol(ui, "Zoom in timeline view", true, *scale < 400.0)
+        if slider_width > 0. {
+            ui.scope(|ui| {
+                ui.spacing_mut().slider_width = slider_width;
+                if state_override(ui) == Some(Preview::Disabled) {
+                    ui.disable();
+                }
+                ui.visuals_mut().selection.bg_fill = pal(ui).accent_line;
+                let response = ui.scope(|ui| {
+                    // Keep egui's input handling without drawing a second knob underneath.
+                    ui.set_opacity(0.);
+                    ui.add(egui::Slider::new(scale, range.clone())
+                        .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: theme::SLIDER_KNOB_ASPECT })
+                        .logarithmic(true).show_value(false).smart_aim(false))
+                }).inner.on_hover_text("Timeline zoom · Double-click to fit");
+                if response.double_clicked() { *scale = *range.start() * 2.5; }
+                let limits = f64::from(*range.start())..=f64::from(*range.end());
+                widgets::repaint_compact_slider(ui, &response, f64::from(*scale), limits, true, slider_width, false);
+            });
+        } else {
+            ui.skip_ahead_auto_ids(1);
+        }
+        if symbol(ui, "Zoom in timeline view", true, *scale < *range.end())
             .on_hover_text("Zoom in the timeline view").clicked()
         {
-            *scale = (*scale * 1.25).min(400.0);
+            *scale = (*scale * 1.25).min(*range.end());
         }
     });
     command
@@ -347,11 +409,31 @@ mod tests {
         }, |ui| {
             clock(ui, "125:34.5", "167:12.0", None);
             widgets::gap(ui, theme::GROUP_GAP);
-            command = tools(ui, camera, false, false, &mut scale);
+            command = tools(ui, camera, false, false, &mut scale, 20.0..=400.0);
             assert!(ui.min_rect().width() <= width + 1.0, "{width} {:?}", ui.min_rect());
             assert_eq!(ui.min_rect().height(), CLOCK_H + theme::CONTROL_H + theme::GROUP_GAP);
         });
         (output, command)
+    }
+
+    #[test]
+    fn resizing_preserves_loop_focus() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let press = |width, key| {
+            let event = |pressed| Event::Key {
+                key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE,
+            };
+            let command = render(&ctx, width, true, vec![event(true)]).1;
+            render(&ctx, width, true, vec![event(false)]);
+            command
+        };
+        render(&ctx, 640., true, vec![]);
+        for _ in 0..3 {
+            press(640., egui::Key::Tab);
+        }
+        render(&ctx, 760., true, vec![]);
+        assert_eq!(press(760., egui::Key::Enter), Some(Command::Loop));
     }
 
     fn label(out: &FullOutput, name: &str) -> Option<Pos2> {
@@ -376,8 +458,8 @@ mod tests {
     fn command_edge(out: &FullOutput, name: &str, left: bool) -> Option<f32> {
         out.shapes.iter().find_map(|shape| match &shape.shape {
             egui::Shape::Text(text) if text.galley.text() == name && !text.galley.elided => {
-                let button_left = text.pos.x - 28.0;
-                Some(if left { button_left } else { button_left + text.galley.size().x + 36.0 })
+                let button_left = text.pos.x - 32.0;
+                Some(if left { button_left } else { button_left + text.galley.size().x + 40.0 })
             }
             _ => None,
         })
@@ -387,7 +469,7 @@ mod tests {
         let mut centers: Vec<_> = out.shapes.iter().filter_map(|shape| match &shape.shape {
             egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => {
                 let rect = Rect::from_points(&mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>());
-                (rect.width() == 16.0 && rect.height() == 16.0 && rect.center().x > width - 120.0).then_some(rect.center())
+                (rect.width() == 16.0 && rect.height() == 16.0 && rect.center().x > width - 150.0).then_some(rect.center())
             }
             _ => None,
         }).collect();
@@ -406,20 +488,20 @@ mod tests {
                 let play = label(&out, "Play").unwrap();
                 let split = label(&out, "Split").unwrap();
                 let icons = zoom_icons(&out, width);
-                assert_eq!(icons.len(), 3, "missing loop/zoom icons at {width}");
-                let (loop_icon, minus, plus) = (icons[0], icons[1], icons[2]);
-                assert!((clock.x - width / 2.0).abs() < 1.0 && loop_icon.x > width / 2.0);
+                assert_eq!(icons.len(), 2, "missing zoom icons at {width}");
+                let (minus, plus) = (icons[0], icons[1]);
+                assert!((clock.x - width / 2.0).abs() < 1.0);
                 assert!(play.x < split.x && (play.y - split.y).abs() < 2.0);
-                assert!(minus.x > width - 80.0 && plus.x > width - 40.0);
+                assert!(minus.x > width - 150.0 && plus.x > width - 40.0);
                 assert!((split.y - minus.y).abs() < 2.0 && (minus.y - plus.y).abs() < 2.0);
                 let row_center_gap = (CLOCK_H + theme::CONTROL_H) / 2.0 + theme::GROUP_GAP;
                 assert!((split.y - clock.y - row_center_gap).abs() < 2.0, "split y {} clock y {} expected {}", split.y, clock.y, row_center_gap);
                 let compact = label(&out, "Add").is_some();
                 if width == 584.0 && camera { assert!(compact); }
                 if width >= 760.0 || !camera { assert!(!compact); }
-                assert_eq!(label(&out, "Add zoom effect").is_some(), !compact);
+                assert_eq!(label(&out, "Add zoom").is_some(), !compact);
                 assert_eq!(label(&out, "Add mask").is_some(), !compact);
-                assert_eq!(label(&out, "Add camera layout").is_some(), camera && !compact);
+                assert_eq!(label(&out, "Add camera").is_some(), camera && !compact);
             }
         }
     }
@@ -429,7 +511,7 @@ mod tests {
         let ctx = Context::default();
         theme::apply(&ctx);
         let (out, _) = render(&ctx, 1280.0, true, vec![]);
-        let labels = ["Split", "Add zoom effect", "Add mask", "Add camera layout"];
+        let labels = ["Split", "Add zoom", "Add mask", "Add camera"];
         for pair in labels.windows(2) {
             let right = command_edge(&out, pair[0], false).unwrap();
             let next = command_edge(&out, pair[1], true).unwrap();
@@ -437,9 +519,8 @@ mod tests {
             assert!((next - right - theme::ROW_GAP).abs() < 0.25, "{} to {}: {}", pair[0], pair[1], next - right);
         }
         let icons = zoom_icons(&out, 1280.0);
-        assert_eq!(icons.len(), 3);
-        assert!((icons[1].x - icons[0].x - theme::CONTROL_H - theme::GROUP_GAP).abs() < 0.25);
-        assert!((icons[2].x - icons[1].x - theme::CONTROL_H - theme::DETAIL_GAP).abs() < 0.25);
+        assert_eq!(icons.len(), 2);
+        assert!((icons[1].x - icons[0].x - theme::CONTROL_H - 2.*theme::DETAIL_GAP - SCALE_WIDTH).abs() < 0.25);
     }
 
     #[test]
@@ -449,16 +530,12 @@ mod tests {
         let (out, _) = render(&ctx, 924.0, false, vec![]);
         let clock = clock_bounds(&out);
         let play = out.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::Shape::Rect(r) if r.fill == theme::accent() => Some(r.rect),
+            egui::Shape::Rect(r) if r.rect.width() == PLAY_W && r.fill != Color32::TRANSPARENT => Some(r.rect),
             _ => None,
         }).expect("play button");
         assert_eq!(play.size(), vec2(PLAY_W, theme::CONTROL_H));
         assert!((clock.center().y - CLOCK_H / 2.0).abs() < 1.0);
-        assert!((command_edge(&out, "Split", true).unwrap() - play.right() - theme::ROW_GAP).abs() < 0.25);
-        let icons = zoom_icons(&out, 924.0);
-        assert_eq!(icons.len(), 3);
-        assert!((icons[1].x - icons[0].x - theme::CONTROL_H - theme::GROUP_GAP).abs() < 0.25);
-        assert!((icons[2].x - icons[1].x - theme::CONTROL_H - theme::DETAIL_GAP).abs() < 0.25);
+        assert!((command_edge(&out, "Split", true).unwrap() - play.right() - 3.0 * theme::ROW_GAP - 2.0 * theme::CONTROL_H).abs() < 0.25);
         assert_eq!(CLOCK_H, 24.0);
     }
 
@@ -496,7 +573,7 @@ mod tests {
         let ctx = Context::default();
         theme::apply(&ctx);
         crate::app::test_frame(&ctx, RawInput::default(), |ui| {
-            let font = FontId::proportional(theme::BODY);
+            let font = theme::TypeRole::Body.font();
             let digit_w = digit_width(ui, &font);
             for (a, b) in [("0:00.0", "1:11.1"), ("9:59.9", "0:00.0"), ("125:34.5", "888:88.8")] {
                 assert_eq!(tabular_width(ui, a, &font, digit_w), tabular_width(ui, b, &font, digit_w), "{a} vs {b}");
@@ -516,7 +593,7 @@ mod tests {
                 set_preview(ui, state);
                 clock(ui, "0:00.0", "0:48.7", None);
                 widgets::gap(ui, theme::GROUP_GAP);
-                tools(ui, false, false, looping, &mut 20.0);
+                tools(ui, false, false, looping, &mut 20.0, 20.0..=400.0);
             });
             (output, palette.unwrap())
         }
@@ -546,24 +623,37 @@ mod tests {
     }
 
     #[test]
-    fn play_split_and_loop_dispatch_independently() {
+    fn transport_buttons_dispatch_independently() {
         for (width, camera) in [(584., true), (924., false), (1280., true)] {
             let ctx = Context::default();
             theme::apply(&ctx);
             let frame = |events| render(&ctx, width, camera, events);
             let (out, _) = frame(vec![]);
             let center = label(&out, "Play").unwrap();
-            let loop_pos = zoom_icons(&out, width)[0];
+            let split = label(&out, "Split").unwrap();
+            let loop_pos = pos2(
+                command_edge(&out, "Split", true).unwrap() - theme::ROW_GAP - theme::CONTROL_H / 2.0,
+                split.y,
+            );
+            let beginning = loop_pos - vec2(theme::CONTROL_H + theme::ROW_GAP, 0.);
             for (pos, expected) in [
                 (center, Command::PlayPause),
+                (beginning, Command::FromBeginning),
+                (split, Command::Split),
                 (loop_pos, Command::Loop),
-                (label(&out, "Split").unwrap(), Command::Split),
             ] {
                 let button = |pressed| Event::PointerButton {
                     pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
                 };
                 frame(vec![Event::PointerMoved(pos), button(true)]);
-                assert_eq!(frame(vec![button(false)]).1, Some(expected));
+                let (out, command) = frame(vec![button(false)]);
+                assert_eq!(command, Some(expected));
+                if expected == Command::FromBeginning {
+                    assert!(out.platform_output.events.iter().any(|event| matches!(
+                        event,
+                        egui::output::OutputEvent::Clicked(info) if info.label.as_deref() == Some(FROM_BEGINNING)
+                    )));
+                }
             }
         }
     }
@@ -575,12 +665,12 @@ mod tests {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(924.0, 40.0))),
                 events,
                 ..Default::default()
-            }, |ui| { tools(ui, false, false, false, scale); })
+            }, |ui| { tools(ui, false, false, false, scale, 20.0..=400.0); })
         }
         fn click(ctx: &Context, scale: &mut f32, increase: bool) {
             let icons = zoom_icons(&frame(ctx, scale, vec![]), 924.0);
-            assert_eq!(icons.len(), 3);
-            let pos = icons[1 + usize::from(increase)];
+            assert_eq!(icons.len(), 2);
+            let pos = icons[usize::from(increase)];
             let button = |pressed| Event::PointerButton {
                 pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
             };

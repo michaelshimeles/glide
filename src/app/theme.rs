@@ -2,7 +2,7 @@
 //! light/dark palettes that follow the system appearance.
 
 use egui::{
-    Color32, CornerRadius, FontData, FontFamily, FontId, Shadow, Stroke,
+    Color32, CornerRadius, FontData, FontFamily, FontId, RichText, Shadow, Stroke,
     vec2,
 };
 use std::sync::Arc;
@@ -15,18 +15,92 @@ pub static INTER_SEMIBOLD: &[u8] = include_bytes!("../../assets/fonts/Inter-Semi
 pub const YELLOW: Color32 = Color32::from_rgb(0xff, 0xda, 0x33);
 pub const ON_YELLOW: Color32 = Color32::from_rgb(0x21, 0x1c, 0x09);
 
-/// Three-step type scale: dialog titles 17, body 13, captions 11.
-/// Section headings use body size with semibold weight instead of a fourth size.
-pub const TITLE: f32 = 17.0;
-pub const BODY: f32 = 13.0;
-/// Comfortable line advance for wrapped 13 pt paragraphs.
-pub const BODY_LINE_H: f32 = 18.0;
-pub const CAPTION: f32 = 11.0;
-/// Comfortable line height for small, wrapping text.
-pub const CAPTION_LINE_H: f32 = 16.0;
-/// Kept as a name for quiet metadata; same size as captions.
+/// Type is assigned by role, not by whichever size happens to fit a panel.
+/// Colors remain semantic palette choices; these roles define size, weight and leading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TypeRole {
+    Title,
+    Heading,
+    Body,
+    Caption,
+    Value,
+    Metadata,
+    SmallLabel,
+    Button,
+    PrimaryButton,
+    CompactButton,
+    Compact,
+    Micro,
+}
+
+impl TypeRole {
+    pub const fn size(self) -> f32 {
+        match self {
+            Self::Title => 17.0,
+            Self::Heading | Self::Body | Self::Value | Self::Button | Self::PrimaryButton => 13.0,
+            Self::Caption | Self::Metadata | Self::CompactButton => 11.0,
+            Self::SmallLabel => 11.0,
+            Self::Compact => 12.0,
+            Self::Micro => 8.0,
+        }
+    }
+
+    pub const fn line_height(self) -> f32 {
+        match self {
+            Self::Title => 20.0,
+            Self::Heading | Self::Body | Self::Value | Self::Button | Self::PrimaryButton => 18.0,
+            Self::Caption | Self::Metadata | Self::CompactButton | Self::Compact => 16.0,
+            Self::SmallLabel => 16.0,
+            Self::Micro => 12.0,
+        }
+    }
+
+    pub fn font(self) -> FontId {
+        match self {
+            Self::Body | Self::Caption | Self::Metadata | Self::Button | Self::CompactButton => FontId::proportional(self.size()),
+            Self::SmallLabel | Self::PrimaryButton => semibold(self.size()),
+            _ => semibold(self.size()),
+        }
+    }
+
+    pub fn rich_text(self, text: impl Into<String>) -> RichText {
+        RichText::new(text)
+            .font(self.font())
+            .line_height(Some(self.line_height()))
+    }
+}
+
+pub fn text(role: TypeRole, text: impl Into<String>, color: Color32) -> RichText {
+    role.rich_text(text).color(color)
+}
+
+/// Lay out wrapped text with the same leading as its semantic role.
+pub fn layout_job(role: TypeRole, text: impl Into<String>, color: Color32, wrap_width: f32) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::simple(text.into(), role.font(), color, wrap_width);
+    for section in &mut job.sections {
+        section.format.line_height = Some(role.line_height());
+    }
+    job
+}
+
+pub fn singleline_job(role: TypeRole, text: impl Into<String>, color: Color32) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.into(), role.font(), color);
+    for section in &mut job.sections {
+        section.format.line_height = Some(role.line_height());
+    }
+    job
+}
+
+/// Compatibility names for code that needs a metric rather than a complete role.
+pub const TITLE: f32 = TypeRole::Title.size();
+pub const BODY: f32 = TypeRole::Body.size();
+pub const BODY_LINE_H: f32 = TypeRole::Body.line_height();
+pub const CAPTION: f32 = TypeRole::Caption.size();
+pub const CAPTION_LINE_H: f32 = TypeRole::Caption.line_height();
 pub const SECONDARY: f32 = CAPTION;
-pub const PANEL_INSET: i8 = 20;
+/// Layout distances use logical points. Control sizes follow macOS metrics.
+pub const GRID: f32 = 4.0;
+pub const PANEL_INSET: i8 = (5. * GRID) as i8;
 pub const PANEL_W: f32 = 320.0;
 pub const CONTROL_H: f32 = 30.0;
 pub const PROPERTY_W: f32 = 172.0;
@@ -39,12 +113,12 @@ pub const SLIDER_KNOB_H: f32 = 12.0;
 pub const SLIDER_RAIL_H: f32 = 4.0;
 /// egui uses this aspect when mapping values to the knob centre.
 pub const SLIDER_KNOB_ASPECT: f32 = 1.25;
-pub const DETAIL_GAP: f32 = 4.0;
-pub const ROW_GAP: f32 = 8.0;
-pub const GROUP_GAP: f32 = 16.0;
-pub const SECTION_GAP: f32 = 24.0;
-pub const HEADING_GAP: f32 = 8.0;
-pub const TASK_GAP: f32 = 32.0;
+pub const DETAIL_GAP: f32 = GRID;
+pub const ROW_GAP: f32 = 2. * GRID;
+pub const GROUP_GAP: f32 = 4. * GRID;
+pub const SECTION_GAP: f32 = 6. * GRID;
+pub const HEADING_GAP: f32 = ROW_GAP;
+pub const TASK_GAP: f32 = 2. * GROUP_GAP;
 /// Height of the unified toolbar.
 pub const TOOLBAR_H: f32 = 40.0;
 /// Traffic lights: left inset and the height of the bar they are centred in (points).
@@ -190,13 +264,15 @@ fn style_for(s: &mut egui::Style, dark: bool) {
         egui::Visuals::light()
     };
     s.text_styles = [
-        (T::Small, FontId::proportional(SECONDARY)),
-        (T::Body, FontId::proportional(BODY)),
-        (T::Button, FontId::proportional(BODY)),
-        (T::Heading, semibold(BODY)),
-        (T::Monospace, FontId::proportional(CAPTION)),
+        (T::Small, TypeRole::Caption.font()),
+        (T::Body, TypeRole::Body.font()),
+        (T::Button, TypeRole::Button.font()),
+        (T::Heading, TypeRole::Heading.font()),
+        (T::Monospace, TypeRole::Caption.font()),
+        (T::Name("value".into()), TypeRole::Value.font()),
     ]
     .into();
+    s.drag_value_text_style = T::Name("value".into());
     s.spacing.item_spacing = vec2(DETAIL_GAP, DETAIL_GAP);
     s.spacing.button_padding = vec2(8.0, DETAIL_GAP);
     s.spacing.interact_size = vec2(24.0, CONTROL_H);
@@ -314,6 +390,41 @@ mod tests {
         apply(&ctx);
         let style = ctx.style_of(egui::Theme::Light);
         assert_eq!(style.text_styles.get(&egui::TextStyle::Monospace).map(|font| font.family.clone()), Some(FontFamily::Proportional));
+    }
+
+    #[test]
+    fn type_roles_have_explicit_metrics_and_weights() {
+        let cases = [
+            (TypeRole::Title, 17.0, 20.0, true),
+            (TypeRole::Heading, 13.0, 18.0, true),
+            (TypeRole::Body, 13.0, 18.0, false),
+            (TypeRole::Caption, 11.0, 16.0, false),
+            (TypeRole::Value, 13.0, 18.0, true),
+            (TypeRole::Metadata, 11.0, 16.0, false),
+            (TypeRole::SmallLabel, 11.0, 16.0, true),
+            (TypeRole::Button, 13.0, 18.0, false),
+            (TypeRole::PrimaryButton, 13.0, 18.0, true),
+            (TypeRole::CompactButton, 11.0, 16.0, false),
+            (TypeRole::Compact, 12.0, 16.0, true),
+            (TypeRole::Micro, 8.0, 12.0, true),
+        ];
+        for (role, size, leading, strong) in cases {
+            let font = role.font();
+            assert_eq!(font.size, size, "{role:?} size");
+            assert_eq!(role.line_height(), leading, "{role:?} leading");
+            let expected = if strong { FontFamily::Name("semibold".into()) } else { FontFamily::Proportional };
+            assert_eq!(font.family, expected, "{role:?} family");
+        }
+        let job = layout_job(TypeRole::Body, "leading", Color32::WHITE, 100.0);
+        assert_eq!(job.sections[0].format.line_height, Some(TypeRole::Body.line_height()));
+        let singleline = singleline_job(TypeRole::SmallLabel, "leading", Color32::WHITE);
+        assert_eq!(singleline.sections[0].format.line_height, Some(TypeRole::SmallLabel.line_height()));
+    }
+
+    #[test]
+    fn spacing_scale_is_4_8_16_24() {
+        assert_eq!(GRID, 4.0);
+        assert_eq!((DETAIL_GAP, ROW_GAP, GROUP_GAP, SECTION_GAP), (4.0, 8.0, 16.0, 24.0));
     }
 }
 

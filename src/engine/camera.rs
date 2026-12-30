@@ -1,7 +1,7 @@
 //! Camera bubble placement and layout switching.
 
 use super::geom::{Rect, Vec2, v2};
-use crate::project::model::{CameraAspect, CameraStyle, LayoutKind, LayoutRange};
+use crate::project::model::{CameraAspect, CameraShape, CameraStyle, LayoutKind, LayoutRange};
 
 /// Safe margin around the bubble, as a fraction of the output's short side.
 pub const SAFE_MARGIN: f64 = 0.05;
@@ -15,8 +15,13 @@ pub fn kind_at(layouts: &[LayoutRange], t: f64) -> LayoutKind {
     layout_at(layouts, t).map_or(LayoutKind::Both, |l| l.kind)
 }
 
-/// Aspect ratio (w/h) of the bubble.
-fn base_aspect(style: &CameraStyle, video: Vec2) -> f64 {
+fn dimension_multiplier(value: f64) -> f64 {
+    if value.is_finite() { value.clamp(0.02, 4.0) } else { 1.0 }
+}
+
+/// Aspect ratio (w/h) before the rounded rectangle's dimension multipliers.
+/// Keeping this separate preserves the saved aspect choice for every shape.
+pub fn base_aspect(style: &CameraStyle, video: Vec2) -> f64 {
     if style.shape.is_square() {
         return 1.0;
     }
@@ -34,25 +39,65 @@ fn base_aspect(style: &CameraStyle, video: Vec2) -> f64 {
     }
 }
 
-fn custom_scale(style: &CameraStyle) -> Vec2 {
-    if style.shape.is_square() { v2(1., 1.) } else { style.custom_scale.clamp(0.1, 2.0) }
+/// Target aspect ratio (w/h) of the bubble. Width and height affect only the
+/// rounded rectangle; all other shapes retain their original aspect data.
+pub fn aspect(style: &CameraStyle, video: Vec2) -> f64 {
+    let base = base_aspect(style, video);
+    if style.legacy_dimensions {
+        let scale = legacy_scale(style);
+        base * scale.x / scale.y
+    } else if style.shape == CameraShape::Rounded {
+        base * dimension_multiplier(style.width) / dimension_multiplier(style.height)
+    } else {
+        base
+    }
 }
 
-pub fn aspect(style: &CameraStyle, video: Vec2) -> f64 {
-    let scale = custom_scale(style);
-    base_aspect(style, video) * scale.x / scale.y
+fn legacy_scale(style: &CameraStyle) -> Vec2 {
+    if style.shape.is_square() {
+        v2(1.0, 1.0)
+    } else {
+        v2(
+            dimension_multiplier(style.width).clamp(0.1, 2.0),
+            dimension_multiplier(style.height).clamp(0.1, 2.0),
+        )
+    }
+}
+
+fn safe_frame(output: Vec2) -> Rect {
+    let m = output.min_elem() * SAFE_MARGIN;
+    Rect::new(m, m, output.x - 2.0 * m, output.y - 2.0 * m)
 }
 
 /// Bubble rect in design pixels for a given size fraction and position.
 pub fn bubble_rect(output: Vec2, aspect: f64, size: f64, position: Vec2) -> Rect {
-    scaled_rect(output, aspect, size, position, v2(1., 1.))
+    let frame = safe_frame(output);
+    let fit = frame.size().shrink_to_aspect(aspect) * size.clamp(0.02, 1.0);
+    let room = frame.size() - fit;
+    let p = position.clamp(0.0, 1.0);
+    Rect::new(frame.x + p.x * room.x, frame.y + p.y * room.y, fit.x, fit.y)
 }
 
-fn scaled_rect(output: Vec2, aspect: f64, size: f64, position: Vec2, scale: Vec2) -> Rect {
-    let m = output.min_elem() * SAFE_MARGIN;
-    let frame = Rect::new(m, m, output.x - 2.0 * m, output.y - 2.0 * m);
-    let fit = frame.size().shrink_to_aspect(aspect).mul(scale) * size.clamp(0.02, 1.0);
-    let fit = fit * (frame.w / fit.x).min(frame.h / fit.y).min(1.);
+/// Bubble rect with the style's independent rounded-rectangle dimensions.
+/// The position remains relative to the safe frame after either dimension
+/// changes, and oversized bubbles are kept inside that frame.
+pub fn bubble_rect_for_style(output: Vec2, style: &CameraStyle, video: Vec2, size: f64, position: Vec2) -> Rect {
+    if style.legacy_dimensions {
+        let frame = safe_frame(output);
+        let fit = frame.size().shrink_to_aspect(base_aspect(style, video)).mul(legacy_scale(style)) * size.clamp(0.02, 1.0);
+        let fit = fit * (frame.w / fit.x).min(frame.h / fit.y).min(1.0);
+        let room = frame.size() - fit;
+        let p = position.clamp(0.0, 1.0);
+        return Rect::new(frame.x + p.x * room.x, frame.y + p.y * room.y, fit.x, fit.y);
+    }
+    let base = bubble_rect(output, base_aspect(style, video), size, position);
+    let width = dimension_multiplier(style.width);
+    let height = dimension_multiplier(style.height);
+    if style.shape != CameraShape::Rounded || (width == 1.0 && height == 1.0) {
+        return base;
+    }
+    let frame = safe_frame(output);
+    let fit = v2((base.w * width).min(frame.w), (base.h * height).min(frame.h));
     let room = frame.size() - fit;
     let p = position.clamp(0.0, 1.0);
     Rect::new(frame.x + p.x * room.x, frame.y + p.y * room.y, fit.x, fit.y)
@@ -64,7 +109,7 @@ pub fn bubble_at(style: &CameraStyle, layouts: &[LayoutRange], output: Vec2, vid
     let size = l.and_then(|l| l.camera_size).unwrap_or(style.size);
     let size = if zoomed { size * style.zoom_scale } else { size };
     let position = l.and_then(|l| l.camera_position).unwrap_or(style.position);
-    scaled_rect(output, base_aspect(style, video), size, position, custom_scale(style))
+    bubble_rect_for_style(output, style, video, size, position)
 }
 
 /// Named corner positions for the inspector.
@@ -86,21 +131,31 @@ mod tests {
     }
 
     #[test]
-    fn custom_dimensions_are_independent_and_survive_round_trip() {
-        let mut style: CameraStyle = serde_json::from_str("{}").unwrap();
-        let video = v2(1280., 720.);
-        let rect = |style: &CameraStyle| bubble_at(style, &[], v2(1920., 1080.), video, 0., false);
-        let initial = rect(&style);
-        style.custom_scale = v2(1.4, 0.91);
-        let saved: CameraStyle = serde_json::from_str(&serde_json::to_string(&style).unwrap()).unwrap();
-        let r = rect(&saved);
-        assert!((r.w / initial.w - 1.4).abs() < 1e-9);
-        assert!((r.h / initial.h - 0.91).abs() < 1e-9);
-        assert!((r.w / r.h - aspect(&saved, video)).abs() < 1e-9);
-        style.shape = crate::project::model::CameraShape::Circle;
-        assert_eq!(rect(&style).w, rect(&style).h);
-        style.shape = crate::project::model::CameraShape::Square;
-        assert_eq!(rect(&style).w, rect(&style).h);
+    fn rounded_width_and_height_are_independent() {
+        let out = v2(1920.0, 1080.0);
+        let video = v2(1920.0, 1080.0);
+        let plain = CameraStyle { position: v2(0.0, 0.0), ..Default::default() };
+        let base = bubble_at(&plain, &[], out, video, 0.0, false);
+        let legacy = bubble_rect(out, base_aspect(&plain, video), plain.size, plain.position);
+        assert_eq!(base, legacy);
+
+        let scaled = CameraStyle { width: 1.5, height: 0.75, ..plain };
+        let r = bubble_at(&scaled, &[], out, video, 0.0, false);
+        assert!((r.w - base.w * 1.5).abs() < 1e-9);
+        assert!((r.h - base.h * 0.75).abs() < 1e-9);
+        assert!((aspect(&scaled, video) - r.size().aspect()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn dimension_multipliers_leave_other_shapes_unchanged() {
+        let out = v2(1920.0, 1080.0);
+        let video = v2(1280.0, 720.0);
+        for shape in [CameraShape::Circle, CameraShape::Square, CameraShape::Pill, CameraShape::Squircle] {
+            let plain = CameraStyle { shape, ..Default::default() };
+            let scaled = CameraStyle { width: 2.0, height: 0.5, ..plain };
+            assert_eq!(bubble_at(&scaled, &[], out, video, 0.0, false), bubble_at(&plain, &[], out, video, 0.0, false));
+            assert_eq!(aspect(&scaled, video), aspect(&plain, video));
+        }
     }
 
     #[test]

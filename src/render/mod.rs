@@ -17,9 +17,25 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::engine::geom::{Rect, Vec2, v2};
 use crate::engine::scene::{CameraLayer, Frame, TextLayer};
-use crate::project::model::{Background, Color, CursorSkin, MaskKind, Style};
-use crate::project::recording::Recording;
+use crate::project::model::{Background, Color, CursorSkin, MaskKind, Shadow, Style};
+use crate::project::recording::{CursorImage, Recording};
 pub use gpu::Gpu;
+
+pub(crate) fn cursor_artwork(skin: CursorSkin, cursor: Option<&CursorImage>, package: Option<&Path>) -> (Image, Vec2, f64) {
+    if skin == CursorSkin::Touch {
+        return art::touch_cursor();
+    }
+    let kind = cursor.and_then(|c| c.system.as_deref());
+    // Keep the recorded pointer for shapes without a vector equivalent.
+    if (skin == CursorSkin::System || !matches!(kind, Some("arrow" | "ibeam")))
+        && let Some(c) = cursor
+        && let Some((file, dir)) = c.file.as_ref().zip(package)
+        && let Ok(img) = Image::from_png(&dir.join("recording/cursors").join(file))
+    {
+        return (img, v2(c.hotspot.0, c.hotspot.1), c.size.1 / 23.0);
+    }
+    art::vector_cursor(kind)
+}
 
 /// Format of the final frame (matches CoreVideo BGRA buffers).
 pub const OUTPUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
@@ -137,6 +153,7 @@ pub struct Renderer {
     textures: HashMap<TexId, Tex>,
     layer_view: Option<(wgpu::TextureView, (u32, u32))>,
     cursor_art: HashMap<u32, (Vec2, f64)>,
+    cursor_skin: Option<CursorSkin>,
     background: Option<Background>,
     background_size: Vec2,
     text: text::TextCache,
@@ -235,6 +252,7 @@ impl Renderer {
             textures: HashMap::new(),
             layer_view: None,
             cursor_art: HashMap::new(),
+            cursor_skin: None,
             background: None,
             background_size: Vec2::ZERO,
             text: text::TextCache::new(),
@@ -407,12 +425,8 @@ impl Renderer {
                 self.textures.remove(&TexId::Background);
             }
         }
-        let skin_key = match style.cursor.skin {
-            CursorSkin::System => 0,
-            CursorSkin::Vector => 1,
-            CursorSkin::Touch => 2,
-        };
-        if self.cursor_art.get(&u32::MAX).map(|v| v.1) != Some(skin_key as f64) {
+        if self.cursor_skin != Some(style.cursor.skin) {
+            self.cursor_skin = Some(style.cursor.skin);
             self.cursor_art.clear();
             for k in self.textures.keys().copied().collect::<Vec<_>>() {
                 if matches!(k, TexId::Cursor(_)) {
@@ -420,34 +434,15 @@ impl Renderer {
                 }
             }
             for c in &rec.cursors {
-                let (img, hotspot, scale) = match style.cursor.skin {
-                    CursorSkin::System => {
-                        let loaded =
-                            c.file.as_ref().zip(package_dir).and_then(|(f, dir)| Image::from_png(&dir.join("recording/cursors").join(f)).ok());
-                        match loaded {
-                            Some(img) => {
-                                // Height relative to a standard 23 pt arrow.
-                                let scale = c.size.1 / 23.0;
-                                (img, v2(c.hotspot.0, c.hotspot.1), scale)
-                            }
-                            None => art::vector_cursor(c.system.as_deref()),
-                        }
-                    }
-                    CursorSkin::Vector => art::vector_cursor(c.system.as_deref()),
-                    CursorSkin::Touch => art::touch_cursor(),
-                };
+                let (img, hotspot, scale) = cursor_artwork(style.cursor.skin, Some(c), package_dir);
                 self.upload(TexId::Cursor(c.id), &img, true);
                 self.cursor_art.insert(c.id, (hotspot, scale));
             }
             if rec.cursors.is_empty() {
-                let (img, hotspot, scale) = match style.cursor.skin {
-                    CursorSkin::Touch => art::touch_cursor(),
-                    _ => art::vector_cursor(Some("arrow")),
-                };
+                let (img, hotspot, scale) = cursor_artwork(style.cursor.skin, None, package_dir);
                 self.upload(TexId::Cursor(0), &img, true);
                 self.cursor_art.insert(0, (hotspot, scale));
             }
-            self.cursor_art.insert(u32::MAX, (Vec2::ZERO, skin_key as f64));
         }
     }
 
@@ -510,22 +505,13 @@ impl Renderer {
         // Window layer: shadow + window, drawn to an offscreen layer so the
         // whole moving window can be motion-blurred when composited.
         let win = &frame.window;
-        let s = win.shadow;
-        if s.intensity > 0.0 {
-            let ws = win.scale;
-            let dist = s.distance * ws;
-            let a = s.angle.to_radians();
-            let off = v2(a.cos() * dist, a.sin() * dist);
-            let sigma = (s.blur * ws).max(1.0) * 0.6;
+        if win.shadow.intensity > 0.0 {
             // With a device frame the shadow follows the device body.
             let (outline, radius) = frame.device_body.unwrap_or((win.rect, win.radius));
-            let shape = outline.translate(off);
-            let rect = shape.inset(-(sigma * 3.0 + 2.0));
-            let mut d = Draw::new(MODE_SHADOW, rect, size);
-            d.shape = r4(shape);
-            d.color = [0.0, 0.0, 0.0, (s.intensity * 0.85) as f32];
-            d.p0[0] = radius as f32;
-            d.p2[0] = sigma as f32;
+            let mut d = shadow_draw(win.shadow, outline, radius, win.scale, 1.0, size);
+            if style.legacy_shadows {
+                d.color[3] = (win.shadow.intensity * 0.85) as f32;
+            }
             layer.push((d, TexId::Dummy));
         }
         let device_draw = |p: &crate::engine::device::Part| {
@@ -626,23 +612,31 @@ impl Renderer {
         // Camera.
         if self.has_camera {
             if let Some(cam) = &frame.camera {
-                if cam.shadow {
-                    // The screen's shadow, or a soft one when that is off.
-                    let (blur, angle, distance, intensity) = if style.shadow.intensity > 0.0 {
-                        (style.shadow.blur * k, style.shadow.angle, style.shadow.distance * k, style.shadow.intensity * 0.85)
+                if let Some(s) = cam.shadow
+                    && (style.legacy_shadows || s.intensity > 0.0)
+                {
+                    if style.legacy_shadows {
+                        // Shared canvas shadow, or the old soft fallback when
+                        // the canvas shadow is off. Keep this path size-exact.
+                        let (blur, angle, distance, intensity) = if s.intensity > 0.0 {
+                            (s.blur * k, s.angle, s.distance * k, s.intensity * 0.85)
+                        } else {
+                            (size.y * 0.03, 90.0, size.y * 0.008, 0.45)
+                        };
+                        let sigma = blur.max(1.0) * 0.6;
+                        let a = angle.to_radians();
+                        let off = v2(a.cos(), a.sin()) * (distance * 0.6);
+                        let shape = cam.rect.translate(off);
+                        let mut d = Draw::new(MODE_SHADOW, shape.inset(-(sigma * 3.0 + 2.0)), size);
+                        d.shape = r4(shape);
+                        d.color = [0.0, 0.0, 0.0, (intensity * cam.alpha) as f32];
+                        d.p0[0] = cam.radius as f32;
+                        d.p2[0] = sigma as f32;
+                        main.push((d, TexId::Dummy));
                     } else {
-                        (size.y * 0.03, 90.0, size.y * 0.008, 0.45)
-                    };
-                    let sigma = blur.max(1.0) * 0.6;
-                    let a = angle.to_radians();
-                    let off = v2(a.cos(), a.sin()) * (distance * 0.6);
-                    let shape = cam.rect.translate(off);
-                    let mut d = Draw::new(MODE_SHADOW, shape.inset(-(sigma * 3.0 + 2.0)), size);
-                    d.shape = r4(shape);
-                    d.color = [0.0, 0.0, 0.0, (intensity * cam.alpha) as f32];
-                    d.p0[0] = cam.radius as f32;
-                    d.p2[0] = sigma as f32;
-                    main.push((d, TexId::Dummy));
+                        let d = shadow_draw(s, cam.rect, cam.radius, k, cam.alpha, size);
+                        main.push((d, TexId::Dummy));
+                    }
                 }
                 main.push((camera_draw(cam, size, true), TexId::Camera));
             }
@@ -732,6 +726,18 @@ impl Renderer {
     }
 }
 
+fn shadow_draw(s: Shadow, outline: Rect, radius: f64, scale: f64, alpha: f64, size: Vec2) -> Draw {
+    let (sin, cos) = s.angle.to_radians().sin_cos();
+    let shape = outline.translate(v2(cos, sin) * (s.distance * scale));
+    let sigma = (s.blur * scale).max(1.0) * 0.6;
+    let mut d = Draw::new(MODE_SHADOW, shape.inset(-(sigma * 3.0 + 2.0)), size);
+    d.shape = r4(shape);
+    d.color = [0.0, 0.0, 0.0, (s.intensity * 0.6 * alpha) as f32];
+    d.p0[0] = radius as f32;
+    d.p2[0] = sigma as f32;
+    d
+}
+
 fn camera_draw(cam: &CameraLayer, size: Vec2, rounded: bool) -> Draw {
     let mut d = Draw::new(MODE_TEXTURE, cam.rect, size);
     d.uv = r4(cam.uv);
@@ -779,4 +785,37 @@ fn mip_chain(img: &Image) -> Vec<Image> {
         }
     }
     levels
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changing_cursor_skin_replaces_cached_cursor_art() {
+        let dir = std::env::temp_dir().join(format!("glide-render-cursor-skin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("Cursor.glide");
+        crate::synth::write_package(&path, 1.0, 640, 400).unwrap();
+        let package = crate::project::Package::new(&path);
+        let (mut project, rec) = package.load().unwrap();
+        let mut renderer = Renderer::new(Gpu::headless().unwrap());
+        renderer.prepare(&project.style, &rec, Some(&path));
+        let vector_size = renderer.textures[&TexId::Cursor(0)].size;
+        let vector_art = renderer.cursor_art[&0];
+
+        project.style.cursor.skin = CursorSkin::Touch;
+        renderer.prepare(&project.style, &rec, Some(&path));
+        assert_eq!(renderer.cursor_skin, Some(CursorSkin::Touch));
+        assert_ne!(renderer.textures[&TexId::Cursor(0)].size, vector_size);
+        assert_ne!(renderer.cursor_art[&0], vector_art);
+
+        project.style.cursor.skin = CursorSkin::Vector;
+        renderer.prepare(&project.style, &rec, Some(&path));
+        assert_eq!(renderer.cursor_skin, Some(CursorSkin::Vector));
+        assert_eq!(renderer.textures[&TexId::Cursor(0)].size, vector_size);
+        assert_eq!(renderer.cursor_art[&0], vector_art);
+        drop(renderer);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

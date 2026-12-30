@@ -3,7 +3,7 @@ use super::{theme, widgets};
 use crate::mistral_key::{STORE, Store};
 use anyhow::{Result, bail};
 use egui::{
-    Align, Color32, Id, Key, Layout, Margin, Modifiers, RichText, Stroke, Ui, vec2,
+    Align, Color32, Id, Key, Layout, Margin, Modifiers, Stroke, Ui, vec2,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -64,11 +64,7 @@ fn primary_action(ui: &mut Ui, text: &str, size: egui::Vec2, enabled: bool) -> e
             ui.visuals_mut().disabled_alpha = 1.0;
             ui.add_enabled(
                 false,
-                egui::Button::new(
-                    RichText::new(text)
-                        .color(p.secondary)
-                        .font(theme::semibold(theme::BODY)),
-                )
+                egui::Button::new(theme::text(theme::TypeRole::PrimaryButton, text, p.secondary))
                 .fill(p.control)
                 .stroke(Stroke::new(1., p.control_border))
                 .corner_radius(egui::CornerRadius::same(7))
@@ -234,12 +230,14 @@ impl Dialog {
         } else {
             "When you remove fillers, Glide sends narration to Mistral for transcription and cut suggestions. Mistral bills your account."
         };
-        ui.add(egui::Label::new(
-            RichText::new(description).line_height(Some(theme::BODY_LINE_H)),
-        ));
+        ui.add(egui::Label::new(theme::text(
+            theme::TypeRole::Body,
+            description,
+            theme::pal(ui).text,
+        )));
         if self.environment_override {
             widgets::gap(ui, theme::GROUP_GAP);
-            ui.label(RichText::new("Using MISTRAL_API_KEY").font(theme::semibold(theme::BODY)));
+            ui.label(theme::text(theme::TypeRole::Heading, "Using MISTRAL_API_KEY", theme::pal(ui).text));
             widgets::caption(
                 ui,
                 "The environment variable takes priority. Changes here only affect Keychain.",
@@ -260,9 +258,15 @@ impl Dialog {
         }
         if let Some(error) = &self.error {
             widgets::gap(ui, theme::ROW_GAP);
-            ui.add(egui::Label::new(
-                RichText::new(error).line_height(Some(theme::BODY_LINE_H)).color(red),
-            ));
+            egui::ScrollArea::vertical()
+                .id_salt("keychain-error")
+                .max_height(96.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    let mut job = theme::layout_job(theme::TypeRole::Body, error.as_str(), red, ui.available_width());
+                    job.wrap.break_anywhere = true;
+                    ui.add(egui::Label::new(job));
+                });
         }
         widgets::panel_divider(ui);
         let mut changed = false;
@@ -270,7 +274,7 @@ impl Dialog {
             if !editing
                 && !removing
                 && ui
-                    .add_sized(size, egui::Button::new(RichText::new("Remove…").color(red)))
+                    .add_sized(size, egui::Button::new(theme::text(theme::TypeRole::Button, "Remove…", red)))
                     .clicked()
             {
                 self.reset(Mode::Remove);
@@ -280,7 +284,7 @@ impl Dialog {
                     if ui
                         .add_sized(
                             size,
-                            egui::Button::new(RichText::new("Remove key").color(Color32::WHITE))
+                            egui::Button::new(theme::text(theme::TypeRole::PrimaryButton, "Remove key", Color32::WHITE))
                                 .fill(Color32::from_rgb(185, 36, 32)),
                         )
                         .clicked()

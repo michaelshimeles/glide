@@ -113,6 +113,7 @@ finish() {
 }
 app="$work/$app_name"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Fonts" "$app/Contents/Frameworks"
+[ ! -d licenses ] || cp -R licenses "$app/Contents/Resources/"
 cp "$plist" "$app/Contents/Info.plist"
 cp assets/fonts/*.ttf assets/fonts/OFL.txt "$app/Contents/Resources/Fonts/"
 lipo -create -output "$app/Contents/MacOS/Glide" \

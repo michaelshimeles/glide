@@ -596,9 +596,12 @@ impl Recorder {
                 z.scale = proj.style.default_zoom;
             }
         }
+        // A legacy default preset keeps its canvas appearance, while the capture
+        // dialog's independent camera settings take effect in the new project.
+        proj.style.make_camera_shadow_independent();
         // The camera bubble as set up before recording.
         if let Some(cs) = self.opts.camera_style {
-            proj.style.camera = crate::project::model::CameraStyle { zoom_scale: proj.style.camera.zoom_scale, hide: false, ..cs };
+            proj.style.camera = crate::project::model::CameraStyle { hide: false, ..cs };
         }
         pkg.save_project(&proj)?;
         Ok(())

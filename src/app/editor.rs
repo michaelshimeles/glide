@@ -26,8 +26,8 @@ pub enum Selection {
     Slice(u64),
     Zoom(u64),
     Layout(u64),
-    VoiceOver(u64),
     Mask(u64),
+    VoiceOver(u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -128,7 +128,7 @@ pub struct Editor {
     last_commit: Option<Instant>,
     dirty_at: Option<Instant>,
     pub export: ExportState,
-    /// Timeline pixels per second.
+    /// Timeline pixels per second. Zero fits the recording to the viewport.
     pub px_per_sec: f32,
     pub status: Option<String>,
     pub close_requested: bool,
@@ -174,11 +174,6 @@ impl Editor {
         let mask_watch = super::maskwatch::MaskWatch::new(package.rec(&rec.meta.screen.file));
         let tab = if !project.timeline.speech_tracks.is_empty() { Tab::Transcript }
             else if project.timeline.speech.is_empty() { Tab::Background } else { Tab::Audio };
-        let px_per_sec = if matches!(tab,Tab::Audio | Tab::Transcript) {
-            (960_000.0 / preview.scene.duration().max(1.0) as f32).clamp(20.0, 80.0)
-        } else {
-            80.0
-        };
         let mut audio = AudioPreview::new();
         audio.rebuild_now(&project, &rec, path);
         let peaks = Arc::new(Mutex::new(None));
@@ -204,7 +199,7 @@ impl Editor {
             last_commit: None,
             dirty_at: None,
             export: ExportState::default(),
-            px_per_sec,
+            px_per_sec: 0.,
             status: None,
             close_requested: false,
             transcribing: None,
@@ -285,8 +280,8 @@ impl Editor {
             Selection::Slice(id) => tl.slices.iter().any(|s| s.id == id),
             Selection::Zoom(id) => tl.zooms.iter().any(|z| z.id == id),
             Selection::Layout(id) => tl.layouts.iter().any(|l| l.id == id),
-            Selection::VoiceOver(id) => tl.voiceovers.iter().any(|v| v.id == id),
             Selection::Mask(id) => tl.masks.iter().any(|m| m.id == id),
+            Selection::VoiceOver(id) => tl.voiceovers.iter().any(|v| v.id == id),
         };
         if !exists {
             self.selection = Selection::None;
@@ -412,8 +407,8 @@ impl Editor {
             }
             Selection::Zoom(id) => p.timeline.zooms.retain(|z| z.id != id),
             Selection::Layout(id) => p.timeline.layouts.retain(|l| l.id != id),
-            Selection::VoiceOver(id) => p.timeline.voiceovers.retain(|v| v.id != id),
             Selection::Mask(id) => p.timeline.masks.retain(|m| m.id != id),
+            Selection::VoiceOver(id) => p.timeline.voiceovers.retain(|v| v.id != id),
             Selection::None => {}
         });
         self.selection = Selection::None;
@@ -906,21 +901,21 @@ impl Editor {
         self.toolbar(ui, chrome);
 
         // Inspector.
-        let compact = match self.selection {
-            Selection::None => self.tab != Tab::Transcript,
-            Selection::Zoom(_) | Selection::Layout(_) | Selection::VoiceOver(_) => true,
-            _ => false,
-        };
-        let margin = if compact { egui::Margin { top: theme::PANEL_INSET, ..super::panel::MARGIN } } else { egui::Margin::same(theme::PANEL_INSET) };
         egui::Panel::right("inspector")
             .exact_size(theme::PANEL_W)
             .resizable(false)
-            .frame(egui::Frame::new().fill(p.inspector).inner_margin(margin))
+            .frame(egui::Frame::new().fill(p.inspector).inner_margin(egui::Margin {
+                right: theme::PANEL_INSET - widgets::SCROLL_GUTTER,
+                ..egui::Margin::same(theme::PANEL_INSET)
+            }))
             .show(ui, |ui| {
                 widgets::set_slider_background(ui, p.inspector);
                 widgets::inspector_scroll_style(ui);
                 if self.selection == Selection::None && self.tab == Tab::Teleprompter {
-                    egui::ScrollArea::vertical().id_salt("editor-script").show(ui, |ui| chrome.script_panel(ui));
+                    egui::ScrollArea::vertical().id_salt("editor-script").show(ui, |ui| {
+                        widgets::inspector_content(ui);
+                        chrome.script_panel(ui);
+                    });
                 } else {
                     inspector::ui(ui, self);
                 }
@@ -931,13 +926,21 @@ impl Editor {
         }
 
         // Timeline.
+        const SEPARATOR_GAP: f32 = 12.0;
+        const TOOL_INSET: i8 = SEPARATOR_GAP as i8;
         egui::Panel::bottom("timeline")
-            .exact_size(if self.rec.meta.camera.is_some() { 292.0 } else { 244.0 } + timeline::extra_height(self))
-            .frame(egui::Frame::new().fill(p.sidebar).inner_margin(egui::Margin { top: theme::GROUP_GAP as i8, ..egui::Margin::symmetric(12, 8) }))
+            .exact_size(if self.rec.meta.camera.is_some() { 290.0 } else { 246.0 } + timeline::PIN_H + timeline::extra_height(self))
+            .frame(egui::Frame::new().fill(p.inspector).inner_margin(egui::Margin {
+                top: TOOL_INSET, bottom: theme::DETAIL_GAP as i8,
+                left: theme::GROUP_GAP as i8, right: theme::GROUP_GAP as i8,
+            }))
             .show(ui, |ui| {
-                widgets::set_slider_background(ui, p.sidebar);
+                widgets::set_slider_background(ui, p.inspector);
                 super::transport::edits(ui, self);
-                widgets::gap(ui, theme::ROW_GAP);
+                widgets::gap(ui, SEPARATOR_GAP);
+                let r = ui.available_rect_before_wrap();
+                ui.painter().hline(r.expand(theme::GROUP_GAP).x_range(), r.top(), egui::Stroke::new(1., p.separator));
+                widgets::gap(ui, SEPARATOR_GAP);
                 timeline::ui(ui, self);
             });
 

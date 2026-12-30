@@ -106,3 +106,38 @@ fn export_carries_the_recorded_sound() {
     assert!((level.tone_db + 23.0).abs() < 1.5, "{level:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn pitch_changes_mic_but_not_system_audio() {
+    let (dir, path) = package("pitch", Some(880.0));
+    let pkg = glide::project::Package::new(&path);
+    let (mut project, mut recording) = pkg.load().unwrap();
+    let frames = (recording.meta.duration_ms / 1000.0 * glide::capture::mixer::RATE) as usize;
+    let mic: Vec<[f32; 2]> = (0..frames)
+        .map(|i| {
+            let sample = 0.1 * (std::f64::consts::TAU * 220.0 * i as f64 / glide::capture::mixer::RATE).sin() as f32;
+            [sample, sample]
+        })
+        .collect();
+    glide::app::player::write_wav(&pkg.rec("mic.wav"), &mic).unwrap();
+    recording.meta.mic = Some(glide::project::recording::AudioTrack { file: "mic.wav".into(), track: 0 });
+    project.style.audio.enhance_mic = false;
+    let map = glide::engine::timemap::TimeMap::new(&project.timeline.slices, recording.meta.duration_ms);
+
+    project.style.audio.voice_pitch = 0.0;
+    let neutral = glide::export::audio::mix_unmastered(&project, &recording, Some(&path), &map).unwrap();
+    project.style.audio.voice_pitch = 3.0;
+    let shifted = glide::export::audio::mix_unmastered(&project, &recording, Some(&path), &map).unwrap();
+    assert_eq!(neutral.len(), shifted.len());
+    assert!(glide::audiocheck::analyze(&neutral, 220.0).tone_seconds > 1.5);
+    let target = 220.0 * 2.0f64.powf(3.0 / 12.0);
+    assert!(glide::audiocheck::analyze(&shifted, target).tone_seconds > 1.5, "target {target} Hz");
+
+    project.style.audio.mute_mic = true;
+    project.style.audio.voice_pitch = 0.0;
+    let system_neutral = glide::export::audio::mix_unmastered(&project, &recording, Some(&path), &map).unwrap();
+    project.style.audio.voice_pitch = 3.0;
+    let system_shifted = glide::export::audio::mix_unmastered(&project, &recording, Some(&path), &map).unwrap();
+    assert_eq!(system_neutral, system_shifted, "system audio must bypass voice pitch");
+    let _ = std::fs::remove_dir_all(&dir);
+}

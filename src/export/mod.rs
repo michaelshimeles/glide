@@ -6,6 +6,7 @@
 
 pub mod audio;
 pub mod isolate;
+pub mod sonic;
 pub mod gif;
 
 use std::collections::VecDeque;
@@ -259,12 +260,15 @@ pub fn run(job: &Job, progress: ProgressFn, cancel: &AtomicBool) -> Result<Stats
         let target = mb as f64 * 1e6;
         if stats.bytes as f64 > target {
             let planned = s.bitrate(stats.width, stats.height, stats.video_seconds) as f64;
-            let audio = ExportSettings::AUDIO_BPS * stats.video_seconds / 8.0;
+            let audio = s.audio_bps() * stats.video_seconds / 8.0;
             let video_now = (stats.bytes as f64 - audio).max(1.0);
             let video_goal = (target * 0.95 - audio).max(target * 0.2);
             let corrected = (planned * video_goal / video_now).max(250_000.0) as u64;
             let mut again = run_pass(job, Some(corrected), progress, cancel)?;
             again.seconds += stats.seconds;
+            if again.bytes as f64 > target {
+                bail!("The saved file is {:.2} MB, above the {mb} MB target. Increase the target or lower the audio bitrate.", again.bytes as f64 / 1e6);
+            }
             return Ok(again);
         }
     }
@@ -321,6 +325,8 @@ fn run_pass(job: &Job, bitrate: Option<u64>, progress: ProgressFn, cancel: &Atom
                     // Fit to size needs a bitrate; otherwise encode for quality.
                     quality: (bitrate.is_none() && !(s.target_mb.is_some() && s.fits_size())).then(|| s.quality.encoder_quality()),
                     audio: soundtrack.is_some(),
+                    keyframe_interval_secs: s.keyframe_interval_secs,
+                    audio_bitrate: s.encoder_audio_bitrate(),
                 },
             )?;
             if let Some(m) = soundtrack {

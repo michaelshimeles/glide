@@ -31,6 +31,15 @@ pub struct WriterSpec {
     /// Constant quality 0..1 (VideoToolbox spends what each frame needs).
     pub quality: Option<f64>,
     pub audio: bool,
+    /// Seconds between keyframes for H.264/HEVC.
+    pub keyframe_interval_secs: u32,
+    /// AAC stereo bitrate in bits per second.
+    pub audio_bitrate: u32,
+}
+
+fn keyframe_frames(fps: u32, seconds: u32) -> i64 {
+    let frames = u64::from(fps) * u64::from(seconds.clamp(1, 60));
+    frames.clamp(1, i64::MAX as u64) as i64
 }
 
 pub struct MovieWriter {
@@ -58,9 +67,9 @@ fn video_settings(s: &WriterSpec, quality: Option<f64>) -> Retained<Dict> {
         let mut compression = vec![
             rate,
             (AVVideoExpectedSourceFrameRateKey.unwrap(), num_i(s.fps as i64)),
-            // A keyframe every 2 s, in frames: some HEVC encoders (Intel
-            // Macs) reject the duration key.
-            (AVVideoMaxKeyFrameIntervalKey.unwrap(), num_i(s.fps as i64 * 2)),
+            // Some HEVC encoders (Intel Macs) reject the duration key, so
+            // convert the requested interval to frames here.
+            (AVVideoMaxKeyFrameIntervalKey.unwrap(), num_i(keyframe_frames(s.fps, s.keyframe_interval_secs))),
             (AVVideoAllowFrameReorderingKey.unwrap(), num_b(true)),
         ];
         let codec = match s.codec {
@@ -155,7 +164,7 @@ impl MovieWriter {
                         (&*ns("AVFormatIDKey"), num_i(fourcc(b"aac ") as i64)),
                         (&*ns("AVSampleRateKey"), num_f(mixer::RATE)),
                         (&*ns("AVNumberOfChannelsKey"), num_i(2)),
-                        (&*ns("AVEncoderBitRateKey"), num_i(192_000)),
+                        (&*ns("AVEncoderBitRateKey"), num_i(i64::from(s.audio_bitrate.max(1)))),
                     ])),
                 );
                 a.setExpectsMediaDataInRealTime(false);
@@ -349,5 +358,18 @@ pub fn fill_bgra(pb: &CVPixelBuffer, bgra: &[u8], width: u32, height: u32, src_s
             std::ptr::copy_nonoverlapping(bgra.as_ptr().add(y * src_stride), dst.add(y * stride), row);
         }
         CVPixelBufferUnlockBaseAddress(pb, CVPixelBufferLockFlags(0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keyframe_interval_is_converted_to_frames() {
+        assert_eq!(keyframe_frames(60, 2), 120);
+        assert_eq!(keyframe_frames(30, 4), 120);
+        assert_eq!(keyframe_frames(60, 0), 60);
+        assert_eq!(keyframe_frames(0, 2), 1);
     }
 }

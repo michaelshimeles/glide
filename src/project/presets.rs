@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 
 use super::model::{Background, Style};
-use super::{read_json, write_json};
+use super::{read_style_json, write_json};
 
 pub fn dir() -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
@@ -82,7 +82,7 @@ pub fn save(name: &str, style: &Style, package_dir: Option<&Path>) -> Result<Pre
 }
 
 pub fn load(p: &Preset) -> Result<Style> {
-    read_json(&p.path)
+    read_style_json(&p.path)
 }
 
 pub fn delete(p: &Preset) -> Result<()> {
@@ -123,7 +123,7 @@ pub fn set_default(name: Option<&str>) -> Result<()> {
 pub fn default_style() -> Option<Style> {
     let d = dir();
     let name = default_name_in(&d)?;
-    read_json(&d.join(format!("{name}.json"))).ok()
+    read_style_json(&d.join(format!("{name}.json"))).ok()
 }
 
 /// Apply a preset to a project's style, keeping what belongs to the

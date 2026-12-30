@@ -10,10 +10,6 @@ const ROW: f32 = 30.;
 const GAP: f32 = 8.;
 pub const WIDTH: f32 = theme::PANEL_W - 41.;
 
-// egui reserves one point for the left separator. The scrollbar sits inside
-// the right inset so the content rail stays put when the panel scrolls.
-pub const MARGIN: egui::Margin = egui::Margin { left: theme::PANEL_INSET, right: 4, top: 0, bottom: 6 };
-
 pub fn begin(ui: &mut Ui) {
     ui.spacing_mut().item_spacing = vec2(GAP, GAP);
     ui.set_max_width(ui.available_width().min(WIDTH));
@@ -472,6 +468,19 @@ pub fn coordinates(ui: &mut Ui, x: &mut f64, y: &mut f64, anchors_only: bool) ->
     pad(ui, rect);
     let mut changed = false;
     let dots = rect.shrink(18.);
+    let drag = ui.interact(rect, ui.id().with("position-drag"), Sense::drag());
+    if drag.dragged()
+        && let Some(pt) = drag.interact_pointer_pos()
+    {
+        let unit = (pt - dots.min) / dots.size();
+        let normalize = |n: f32| {
+            let v = f64::from(n.clamp(0., 1.));
+            if anchors_only { (v * 2.).round() / 2. } else { v }
+        };
+        *x = normalize(unit.x);
+        *y = normalize(unit.y);
+        changed = true;
+    }
     let anchors = std::array::from_fn::<_, 9, _>(|i| {
         let (a, b) = ((i % 3) as f64 / 2., (i / 3) as f64 / 2.);
         let c = dots.lerp_inside(vec2(a as f32, b as f32));
@@ -499,6 +508,11 @@ pub fn coordinates(ui: &mut Ui, x: &mut f64, y: &mut f64, anchors_only: bool) ->
         }
         ui.painter().circle_filled(c, 2.5, if selected { theme::ON_YELLOW } else { pal(ui).secondary });
         focus(ui, &response);
+    }
+    if !anchors_only && (![0., 0.5, 1.].contains(x) || ![0., 0.5, 1.].contains(y)) {
+        let center = dots.lerp_inside(vec2(*x as f32, *y as f32));
+        ui.painter().circle_filled(center, 9., theme::accent());
+        ui.painter().circle_filled(center, 2.5, theme::ON_YELLOW);
     }
     let [left, right] = pair(ui);
     let step = if anchors_only { 50. } else { 1. };
@@ -544,14 +558,16 @@ pub fn camera_look(ui: &mut Ui, c: &mut crate::project::model::CameraStyle) {
             if widgets::menu_item(ui, name, c.aspect == aspect && c.shape == S::Rounded).clicked() {
                 c.shape = S::Rounded;
                 c.aspect = aspect;
-                c.custom_scale = crate::engine::geom::v2(1., 1.);
+                c.width = 1.;
+                c.height = 1.;
                 ui.close();
             }
         }
         for (shape, name) in [(S::Square, "Square"), (S::Pill, "Pill")] {
             if widgets::menu_item(ui, name, c.shape == shape).clicked() {
                 c.shape = shape;
-                c.custom_scale = crate::engine::geom::v2(1., 1.);
+                c.width = 1.;
+                c.height = 1.;
                 ui.close();
             }
         }
@@ -566,15 +582,21 @@ pub fn camera_look(ui: &mut Ui, c: &mut crate::project::model::CameraStyle) {
         let row = block(ui, ROW);
         let pitch = (row.width() + 8.) / 3.;
         let field = |i: f32| Rect::from_min_size(row.min + vec2(i * pitch, 0.), vec2(pitch - 8., ROW));
-        let mut scale = if c.shape == S::Square { crate::engine::geom::v2(1., 1.) } else { c.custom_scale };
-        let width_changed = percent(ui, field(0.), "W", &mut scale.x, 10. ..=200., 1.);
-        let height_changed = percent(ui, field(1.), "H", &mut scale.y, 10. ..=200., 1.);
+        let mut scale =
+            if c.shape == S::Square { crate::engine::geom::v2(1., 1.) } else { crate::engine::geom::v2(c.width, c.height) };
+        let min = if c.legacy_dimensions { 10. } else { 25. };
+        let width_changed = percent(ui, field(0.), "W", &mut scale.x, min..=200., 1.);
+        let height_changed = percent(ui, field(1.), "H", &mut scale.y, min..=200., 1.);
         if width_changed || height_changed {
             if c.shape == S::Square {
-                c.shape = S::Rounded;
                 c.aspect = A::Square;
             }
-            c.custom_scale = scale;
+            if c.shape == S::Pill {
+                c.roundness = 0.5;
+            }
+            c.shape = S::Rounded;
+            c.width = scale.x;
+            c.height = scale.y;
         }
         let mut radius = if c.shape == S::Pill { 1. } else { c.roundness * 2. };
         if percent(ui, field(2.), "R", &mut radius, 0. ..=100., 1.) {
@@ -641,65 +663,12 @@ pub fn color_field(ui: &mut Ui, rect: Rect, name: &str, color: &mut crate::proje
         if egui::color_picker::color_picker_hsva_2d(ui, &mut hsva, egui::color_picker::Alpha::OnlyBlend) {
             color.0 = hsva.to_srgba_unmultiplied();
         }
-        widgets::color_hex(ui, color);
+        widgets::color_hex(ui, color, ui.available_width());
     });
 }
 
 pub fn shadow(ui: &mut Ui, s: &mut crate::project::model::Shadow) {
-    let rect = block(ui, 172.).shrink2(vec2(1., 0.));
-    pad(ui, rect);
-    let response = ui.interact(rect, ui.id().with("light"), Sense::click_and_drag());
-    let c = rect.center();
-    if let Some(pt) = response.interact_pointer_pos() {
-        let delta = pt - c;
-        s.angle = (delta.angle().to_degrees() as f64).rem_euclid(360.).round();
-        s.distance = ((delta.length() as f64 - 16.) / 0.6).clamp(0., 100.).round();
-    }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Shadow direction and distance"));
-    response.on_hover_text("Drag to adjust the camera and canvas shadow together.");
-    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect.shrink(1.)));
-    let dir = egui::Vec2::angled(s.angle.to_radians() as f32);
-    let lamp = c - dir * 60.;
-    let offset = dir * (s.distance as f32 * 0.60);
-    let handle = c + offset + dir * 16.;
-    let end = lamp + dir * 220.;
-    let side = dir.rot90() * 174.;
-    painter.add(egui::Shape::convex_polygon(
-        vec![lamp, end + side, end - side],
-        Color32::from_rgba_unmultiplied(255, 218, 51, 18),
-        Stroke::new(0.7, Color32::from_rgba_unmultiplied(255, 218, 51, 110)),
-    ));
-    for i in 0..9 {
-        if i != 4 {
-            painter.circle_filled(
-                rect.shrink(18.).lerp_inside(vec2((i % 3) as f32 / 2., (i / 3) as f32 / 2.)),
-                2.5,
-                pal(ui).secondary,
-            );
-        }
-    }
-    let subject = Rect::from_center_size(c, vec2(29., 29.));
-    for i in 1..=6 {
-        let t = i as f32 / 6.;
-        let shadow = egui::epaint::Shadow {
-            blur: (s.blur as f32 * 0.6 * t) as u8,
-            color: Color32::from_black_alpha((s.intensity * 38.) as u8),
-            ..egui::epaint::Shadow::NONE
-        };
-        painter.add(shadow.as_shape(subject.translate(offset * t).expand(t * 3.), 7));
-    }
-    painter.rect(subject, 7, pal(ui).control, Stroke::new(1., pal(ui).secondary), StrokeKind::Inside);
-    painter.rect_filled(Rect::from_center_size(lamp, vec2(9., 15.)), 2, pal(ui).text);
-    painter.line_segment([lamp + dir * 7. - dir.rot90() * 6., lamp + dir * 7. + dir.rot90() * 6.], Stroke::new(2., pal(ui).text));
-    painter.circle_filled(lamp, 1.5, pal(ui).field);
-    painter.circle_filled(handle, 9., theme::accent());
-    painter.circle_filled(handle, 2.5, theme::ON_YELLOW);
-    let [a, b] = pair(ui);
-    percent(ui, a, "Intensity", &mut s.intensity, 0. ..=100., 1.);
-    number(ui, b, "Angle", &mut s.angle, 0. ..=360., 1., "°");
-    let [a, b] = pair(ui);
-    number(ui, a, "Distance", &mut s.distance, 0. ..=100., 1., "px");
-    number(ui, b, "Blur", &mut s.blur, 0. ..=100., 1., "px");
+    super::shadow::controls(ui, s);
 }
 
 #[cfg(test)]
@@ -790,7 +759,7 @@ mod tests {
             render(vec![Event::Text(raw.into())]);
             render(vec![Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
         }
-        assert_eq!(camera.custom_scale, crate::engine::geom::v2(1.4, 0.91));
+        assert_eq!((camera.width, camera.height), (1.4, 0.91));
         assert_eq!(camera.roundness, 0.4);
     }
 

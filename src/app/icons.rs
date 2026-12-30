@@ -1,8 +1,7 @@
 //! Chunk 16px Thick Interface Icons, embedded as 64×64 alpha masks.
 //!
-//! Every icon in the interface comes from the same pack (SVG Repo, public
-//! domain) so rail, toolbar, transport, chevrons and floating AppKit bars
-//! share one shape language. `site/src/lib/ui/icons.ts` mirrors the same set.
+//! The base set comes from SVG Repo (public domain). The Shadow flashlight
+//! is a custom icon drawn on the same 16 px grid.
 
 use egui::{Color32, ColorImage, Id, Mesh, Pos2, Rect, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2};
 
@@ -33,6 +32,7 @@ pub enum Icon {
     Cursor,
     Desktop,
     EyeSlash,
+    Flashlight,
     Hand,
     Image,
     Keyboard,
@@ -85,6 +85,7 @@ impl Icon {
             Self::Cursor => "cursor",
             Self::Desktop => "desktop",
             Self::EyeSlash => "eye-slash",
+            Self::Flashlight => "flashlight",
             Self::Hand => "hand",
             Self::Image => "image",
             Self::Keyboard => "keyboard",
@@ -145,6 +146,7 @@ impl Icon {
             Cursor => "cursor",
             Desktop => "desktop",
             EyeSlash => "eye-slash",
+            Flashlight => "flashlight",
             Hand => "hand",
             Image => "image",
             Keyboard => "keyboard",
@@ -276,7 +278,7 @@ mod tests {
             Icon::ArrowDownLeft, Icon::ArrowDownRight, Icon::ArrowRotateLeft, Icon::ArrowRotateRight,
             Icon::ArrowsRotateClockwise, Icon::ArrowULeftUp, Icon::ArrowURightUp, Icon::ArrowUpLeft, Icon::ArrowUpRight, Icon::Checkmark,
             Icon::Circle, Icon::CirclePause, Icon::CircleStop, Icon::ClosedCaptioning, Icon::Cog,
-            Icon::Layers, Icon::Cursor, Icon::Desktop, Icon::EyeSlash, Icon::Hand, Icon::Image,
+            Icon::Layers, Icon::Cursor, Icon::Desktop, Icon::EyeSlash, Icon::Flashlight, Icon::Hand, Icon::Image,
             Icon::Keyboard, Icon::Moon, Icon::Pause, Icon::Play, Icon::Scissors, Icon::Screencast,
             Icon::SkipBackward, Icon::SquarePlus, Icon::Stop, Icon::Stopwatch, Icon::Sun, Icon::Text,
             Icon::TriangleExclamation, Icon::Trash, Icon::Video, Icon::VideoCamera, Icon::VolumeHigh,

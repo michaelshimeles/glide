@@ -19,6 +19,7 @@ STAGE="dist/.Glide Clean Speech.app.new"
 # its executable until it quits.
 rm -rf "$STAGE"
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources/Fonts"
+[ ! -d licenses ] || cp -R licenses "$STAGE/Contents/Resources/"
 cp support/Info.plist "$STAGE/Contents/Info.plist"
 cp "$BIN" "$STAGE/Contents/MacOS/Glide"
 cp assets/fonts/*.ttf assets/fonts/OFL.txt "$STAGE/Contents/Resources/Fonts/"

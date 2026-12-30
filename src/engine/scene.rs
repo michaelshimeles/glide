@@ -14,7 +14,7 @@ use super::sizes::Sizes;
 use super::spring::SpringConfig;
 use super::timemap::TimeMap;
 use super::zoom;
-use crate::project::model::{ClickEffect, Color, LayoutKind, MaskKind, Project, Shadow};
+use crate::project::model::{CameraShape, ClickEffect, Color, LayoutKind, MaskKind, Project, Shadow};
 use crate::project::recording::{Recording, Word};
 
 /// Directional or radial blur for a moving layer.
@@ -86,7 +86,7 @@ pub struct CameraLayer {
     /// Border width in output pixels and its colour.
     pub border: f64,
     pub border_color: [f32; 4],
-    pub shadow: bool,
+    pub shadow: Option<Shadow>,
     pub alpha: f64,
     pub blur: f64,
     pub mirror: bool,
@@ -272,6 +272,10 @@ impl Scene {
         }
     }
 
+    pub fn cursor_image_at(&self, source_ms: f64) -> u32 {
+        Events::last_at(&self.events.all, source_ms).map_or(0, |event| event.cursor)
+    }
+
     fn screen_values(&mut self, f: i64) -> Vec<f64> {
         let (map, sizes, tl, events) = (&self.map, &self.sizes, &self.project.timeline, &self.events);
         let spring = self.project.style.screen_spring;
@@ -407,7 +411,7 @@ impl Scene {
                 }
                 _ => Vec2::ZERO,
             };
-            let image = Events::last_at(&self.events.all, src).map_or(0, |e| e.cursor);
+            let image = self.cursor_image_at(src);
             // A cursor outside the cropped screen isn't shown.
             let visible = screen_rect.inset(-2.0).contains(pos);
             cursor = Some(CursorLayer {
@@ -472,16 +476,28 @@ impl Scene {
                 Target::new(if shown { vec![1.0, 0.0] } else { vec![0.0, 10.0] }, SpringConfig::FADE)
             });
             let r = Rect::new(b[0], b[1], b[2], b[3]).scale_about_origin(k);
-            let aspect = camera::aspect(&cs, video);
-            let uv = centre_crop(video.aspect(), aspect);
+            let target_aspect = camera::aspect(&cs, video);
+            // Neutral and non-rounded bubbles keep the legacy target crop.
+            // Once rounded dimensions are customised, crop to the actual
+            // animated rectangle so the image does not stretch during springs.
+            let uv_aspect = if (cs.legacy_dimensions || cs.shape == CameraShape::Rounded)
+                && (cs.width != 1.0 || cs.height != 1.0)
+                && r.w > 0.0
+                && r.h > 0.0
+            {
+                r.size().aspect()
+            } else {
+                target_aspect
+            };
+            let uv = centre_crop(video.aspect(), uv_aspect);
             if vis[0] > 0.002 {
                 cam = Some(CameraLayer {
                     rect: r,
                     radius: cs.radius(r.w, r.h),
                     squircle: cs.squircle_exponent(),
-                    border: cs.border_px(size.y),
+                    border: cs.border_px(size.y, r.w.min(r.h)),
                     border_color: cs.border_color.to_f32(),
-                    shadow: cs.shadow,
+                    shadow: cs.shadow.then_some(if style.legacy_shadows { style.shadow } else { cs.shadow_settings }),
                     alpha: vis[0].clamp(0.0, 1.0),
                     blur: vis[1].max(0.0) * k,
                     mirror: cs.mirror,
@@ -501,7 +517,7 @@ impl Scene {
                     squircle: 0.0,
                     border: 0.0,
                     border_color: [0.0; 4],
-                    shadow: false,
+                    shadow: None,
                     alpha: full[0].clamp(0.0, 1.0),
                     blur: full[1].max(0.0) * k,
                     mirror: cs.mirror,
@@ -718,6 +734,37 @@ mod tests {
     }
 
     #[test]
+    fn camera_shadow_is_independent_and_survives_disabling() {
+        let mut rec = recording();
+        rec.meta.camera = Some(rec.meta.screen.clone());
+        let mut p = Project::default();
+        p.style.shadow.intensity = 0.0;
+        let settings = Shadow { angle: 225.0, distance: 70.0, intensity: 0.45, blur: 60.0 };
+        p.style.camera.shadow_settings = settings;
+        p.style.camera.shadow = false;
+        let mut saved: Project = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        let frame = Scene::new(saved.clone(), &rec, 60.0).frame(500.0, 1080.0);
+        assert_eq!(frame.camera.unwrap().shadow, None);
+        saved.style.camera.shadow = true;
+        let frame = Scene::new(saved, &rec, 60.0).frame(500.0, 1080.0);
+        assert_eq!(frame.camera.unwrap().shadow, Some(settings));
+        assert_eq!(frame.window.shadow.intensity, 0.0);
+    }
+
+    #[test]
+    fn rounded_camera_uv_tracks_custom_bubble_aspect() {
+        let mut rec = recording();
+        rec.meta.camera = Some(rec.meta.screen.clone());
+        let mut project = Project::default();
+        project.style.camera.width = 1.5;
+        project.style.camera.height = 0.75;
+        let frame = Scene::new(project, &rec, 60.0).frame(500.0, 1080.0);
+        let camera = frame.camera.unwrap();
+        let expected = centre_crop(rec.meta.screen.width as f64 / rec.meta.screen.height as f64, camera.rect.size().aspect());
+        assert_eq!(camera.uv, expected);
+    }
+
+    #[test]
     fn frame_is_deterministic_and_zooms() {
         let rec = recording();
         let mut p = Project::default();
@@ -754,6 +801,21 @@ mod tests {
         let at = scene.screen_to_output(scene.sizes.crop.at(target), window).div(scene.sizes.output);
         let got = scene.zoom_target_at_preview(0., at);
         assert!((got.x - target.x).abs() < 1e-8 && (got.y - target.y).abs() < 1e-8);
+    }
+
+    #[test]
+    fn cursor_image_tracks_the_playhead_in_both_directions() {
+        let mut rec = recording();
+        for event in &mut rec.mouse {
+            if event.t >= 500.0 {
+                event.cursor = 7;
+            }
+        }
+        let mut scene = Scene::new(Project::default(), &rec, 60.0);
+        for (ms, expected) in [(0.0, 0), (1000.0, 7), (100.0, 0)] {
+            assert_eq!(scene.cursor_image_at(ms), expected);
+            assert_eq!(scene.frame(ms, 1080.0).cursor.unwrap().image, expected);
+        }
     }
 
     #[test]

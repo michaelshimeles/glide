@@ -283,6 +283,7 @@ pub fn mix(project: &Project, rec: &Recording, dir: Option<&Path>, map: &TimeMap
 /// playback applies those live). None when nothing is audible.
 pub fn mix_unmastered(project: &Project, rec: &Recording, dir: Option<&Path>, map: &TimeMap) -> Option<Vec<Stereo>> {
     let style = &project.style.audio;
+    let voice_modulation = style.voice_pitch.abs() >= 1e-6 || style.voice_warmth > 1e-6;
     let len = (map.duration() / 1000.0 * RATE).ceil() as usize;
     let mut out = vec![[0.0f32; 2]; len];
     let mut any = false;
@@ -306,7 +307,19 @@ pub fn mix_unmastered(project: &Project, rec: &Recording, dir: Option<&Path>, ma
             {
                 mic = cleaned(dir, &t.file, t.track, mic);
             }
-            retime(&mic, map, slices, |i| slices.get(i).map_or(1.0, |s| s.mic_volume as f32), &mut out);
+            if !voice_modulation {
+                retime(&mic, map, slices, |i| slices.get(i).map_or(1.0, |s| s.mic_volume as f32), &mut out);
+            } else {
+                // Clean and retime first, then modulate only this voice path.
+                // System audio stays in `out` and never sees the filter.
+                let mut processed = vec![[0.0f32; 2]; len];
+                retime(&mic, map, slices, |i| slices.get(i).map_or(1.0, |s| s.mic_volume as f32), &mut processed);
+                super::sonic::apply_voice_modulation(&mut processed, style.voice_pitch, style.voice_warmth);
+                for (out, sample) in out.iter_mut().zip(processed) {
+                    out[0] += sample[0];
+                    out[1] += sample[1];
+                }
+            }
             any = true;
         }
         for vo in &project.timeline.voiceovers {
@@ -335,6 +348,11 @@ pub fn mix_unmastered(project: &Project, rec: &Recording, dir: Option<&Path>, ma
             spans.push((at.min(len), (at + buf.len()).min(len)));
             any = true;
         }
+    }
+    if !spans.is_empty() && voice_modulation {
+        // Voice-overs are cleaned and retimed above; music and clicks are
+        // added later and therefore bypass this modulation too.
+        super::sonic::apply_voice_modulation(&mut voice, style.voice_pitch, style.voice_warmth);
     }
     if style.duck_under_voiceover && !spans.is_empty() {
         let env = duck_envelope(len, &spans, style.duck_level as f32);

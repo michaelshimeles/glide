@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
-use egui::{Align, Color32, CornerRadius, Layout, RichText, Sense, Ui, vec2};
+use egui::{Align, Color32, CornerRadius, Layout, Sense, Ui, vec2};
 
 use super::editor::{Editor, res_label};
 use super::theme::{self, pal};
@@ -42,8 +42,13 @@ pub fn show(ctx: &egui::Context, ed: &mut Editor) {
                 (_, Some(Err(_))) => "Export failed",
                 _ => "Export",
             };
-            ui.label(RichText::new(title).font(theme::semibold(theme::TITLE)).color(pal(ui).text));
-            content(ui, ed);
+            ui.label(theme::text(theme::TypeRole::Title, title, pal(ui).text));
+            let max_content_h = (ctx.content_rect().height() - 220.0).clamp(120.0, 480.0);
+            egui::ScrollArea::vertical()
+                .id_salt("export-content")
+                .max_height(max_content_h)
+                .auto_shrink([false, true])
+                .show(ui, |ui| content(ui, ed));
             footer(ui, ed);
         });
     if ed.export.running.is_none() && !modal.any_popup_open && modal.should_close() {
@@ -70,6 +75,12 @@ enum Field {
     FrameRate,
     Quality,
     TargetSize,
+    KeyframeInterval,
+    AudioBitrate,
+}
+
+fn shows_encoder_controls(s: &ExportSettings) -> bool {
+    s.format == ExportFormat::Mp4 && matches!(s.codec, Codec::H264 | Codec::Hevc)
 }
 
 fn settings(ui: &mut Ui, ed: &mut Editor) {
@@ -93,6 +104,9 @@ fn settings(ui: &mut Ui, ed: &mut Editor) {
             if widgets::toggle_row(ui, "Fit to file size", &mut fit) {
                 s.target_mb = fit.then_some(10);
             }
+        }
+        if shows_encoder_controls(&s) {
+            field_pair(ui, &mut s, Field::KeyframeInterval, Field::AudioBitrate);
         }
     } else {
         field_pair(ui, &mut s, Field::Quality, Field::Loop);
@@ -128,13 +142,10 @@ fn field(ui: &mut Ui, s: &mut ExportSettings, kind: Field, width: f32) {
             Field::FrameRate => "Frame rate",
             Field::Quality => "Quality",
             Field::TargetSize => "Target size",
+            Field::KeyframeInterval => "Keyframe interval",
+            Field::AudioBitrate => "Audio bitrate",
         };
-        ui.label(
-            RichText::new(label)
-                .size(theme::CAPTION)
-                .line_height(Some(theme::CAPTION_LINE_H))
-                .color(p.secondary),
-        );
+        ui.label(theme::text(theme::TypeRole::Caption, label, p.secondary));
         match kind {
             Field::Loop => {
                 widgets::toggle_row(ui, "Loop GIF", &mut s.gif_loop);
@@ -187,6 +198,24 @@ fn field(ui: &mut Ui, s: &mut ExportSettings, kind: Field, width: f32) {
                     ui.add_sized([width, theme::CONTROL_H], egui::DragValue::new(mb).range(1..=4000).suffix(" MB"));
                 }
             }
+            Field::KeyframeInterval => {
+                let width = ui.available_width();
+                ui.add_sized(
+                    [width, theme::CONTROL_H],
+                    egui::DragValue::new(&mut s.keyframe_interval_secs).range(1..=60).suffix(" s"),
+                );
+            }
+            Field::AudioBitrate => {
+                let mut kbps = s.encoder_audio_bitrate() / 1000;
+                let width = ui.available_width();
+                let response = ui.add_sized(
+                    [width, theme::CONTROL_H],
+                    egui::DragValue::new(&mut kbps).range(ExportSettings::AAC_KBPS).suffix(" kbps"),
+                );
+                if response.changed() {
+                    s.audio_bitrate = kbps * 1000;
+                }
+            }
         }
     });
 }
@@ -204,7 +233,7 @@ fn file_details(ui: &mut Ui, path: &std::path::Path, size: &str, details: &str) 
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        ui.add(egui::Label::new(RichText::new(name).font(theme::semibold(theme::BODY)).color(p.text)).truncate())
+        ui.add(egui::Label::new(theme::text(theme::TypeRole::Heading, name, p.text)).truncate())
             .on_hover_text(path.to_string_lossy());
         widgets::caption(ui, &format!("{size}  ·  {details}"));
     });
@@ -223,6 +252,9 @@ fn summary(ui: &mut Ui, ed: &Editor, s: &ExportSettings) {
         details.push_str(&format!("  ·  {count} speech cut{}", if count == 1 { "" } else { "s" }));
     }
     file_details(ui, &path, &size, &details);
+    if s.fits_size() && s.target_mb.is_some_and(|target| mb > target as f64) {
+        note(ui, "The estimated size exceeds your target. Raise the target or lower the audio bitrate.");
+    }
     if (w, h) != (rw, rh) {
         note(ui, &format!("This Mac’s encoder reduces {rw} × {rh} to {w} × {h}."));
     }
@@ -230,20 +262,22 @@ fn summary(ui: &mut Ui, ed: &Editor, s: &ExportSettings) {
 
 fn note(ui: &mut Ui, text: &str) {
     let p = pal(ui);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
-        let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-        Icon::TriangleExclamation.paint(ui, rect.center(), 16.0, p.accent_text);
-        ui.add(
-            egui::Label::new(
-                RichText::new(text)
-                    .size(theme::CAPTION)
-                    .line_height(Some(theme::CAPTION_LINE_H))
-                    .color(p.text),
-            )
-            .wrap(),
-        );
-    });
+    let width = ui.available_width();
+    let text_width = (width - 16.0 - theme::ROW_GAP).max(1.0);
+    let mut job = theme::layout_job(theme::TypeRole::Caption, text, p.text, text_width);
+    job.wrap.break_anywhere = true;
+    let text_h = ui.fonts_mut(|fonts| fonts.layout_job(job.clone())).size().y;
+    ui.allocate_ui_with_layout(
+        vec2(width, text_h.max(16.0)),
+        Layout::left_to_right(Align::Min),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
+            let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+            Icon::TriangleExclamation.paint(ui, rect.center(), 16.0, p.accent_text);
+            // Horizontal layouts default to Extend, which discards the job's wrap width.
+            ui.add(egui::Label::new(job).wrap());
+        },
+    );
 }
 
 fn progress(ui: &mut Ui, ed: &Editor) {
@@ -367,6 +401,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn encoder_controls_are_only_shown_for_h264_and_hevc_mp4() {
+        let mut settings = ExportSettings::default();
+        assert!(shows_encoder_controls(&settings));
+        settings.codec = Codec::Hevc;
+        assert!(shows_encoder_controls(&settings));
+        settings.codec = Codec::Prores;
+        assert!(!shows_encoder_controls(&settings));
+        settings = ExportSettings::gif_default();
+        assert!(!shows_encoder_controls(&settings));
+    }
+
+    #[test]
     fn field_pairs_keep_their_ratio_and_alignment() {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
@@ -475,6 +521,79 @@ mod tests {
             assert_eq!(ed.export.open, state == "progress", "{state}");
             assert!(ed.export.result.is_none());
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn long_notes_wrap_anywhere_and_keep_the_warning_on_the_first_line() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let error = "encoder-failure-".repeat(40);
+        let output = crate::app::test_frame(&ctx, egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(240.0, 500.0))),
+            ..Default::default()
+        }, |ui| note(ui, &error));
+        let text = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == error => Some(text),
+            _ => None,
+        }).expect("long export error");
+        assert!(text.galley.job.wrap.break_anywhere);
+        assert!(text.galley.rows.len() > 1);
+        assert_eq!(text.galley.job.sections[0].format.line_height, Some(theme::TypeRole::Caption.line_height()));
+        assert!(text.galley.size().x <= 240.0 - 16.0 - theme::ROW_GAP + 0.01);
+        let icon_id = ctx.data(|data| data.get_temp::<egui::TextureHandle>(
+            egui::Id::new(("chunk-icon", Icon::TriangleExclamation.slug())),
+        )).expect("warning texture").id();
+        let icon = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Mesh(mesh) if mesh.texture_id == icon_id => Some(mesh.calc_bounds()),
+            _ => None,
+        }).expect("warning icon");
+        assert!((icon.center().y - text.pos.y - 8.0).abs() < 0.01, "warning was not top-aligned");
+    }
+
+    #[test]
+    fn long_export_errors_scroll_without_moving_the_footer() {
+        let dir = std::env::temp_dir().join(format!("glide-export-long-error-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("Long error.glide");
+        crate::synth::write_package(&path, 1.0, 1280, 800).unwrap();
+        let mut ed = Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap();
+        let error = "export-error-".repeat(600);
+        ed.export.open = true;
+        ed.export.result = Some(Err(error.clone()));
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let frame = |ed: &mut Editor, events| {
+            crate::app::test_frame(&ctx, egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1320.0, 320.0))),
+                events,
+                ..Default::default()
+            }, |ui| show(ui.ctx(), ed))
+        };
+        let position = |output: &egui::FullOutput, label: &str| {
+            output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => Some(text.pos),
+                _ => None,
+            }).unwrap_or_else(|| panic!("missing {label}"))
+        };
+        frame(&mut ed, vec![]);
+        let before = frame(&mut ed, vec![]);
+        let error_before = position(&before, &error);
+        let close_before = position(&before, "Close");
+        assert!(close_before.y >= 0.0 && close_before.y <= 320.0, "footer was pushed off screen");
+        frame(&mut ed, vec![
+            egui::Event::PointerMoved(error_before + vec2(12.0, 12.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, -120.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+        let after = frame(&mut ed, vec![]);
+        assert!(position(&after, &error).y < error_before.y - 1.0, "error content did not scroll");
+        assert!((position(&after, "Close").y - close_before.y).abs() < 0.01, "footer moved with the error content");
+        drop(ed);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

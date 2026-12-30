@@ -24,7 +24,7 @@ pub struct Shot<'a> {
     /// Editor for this project, or the home view when None.
     pub project: Option<&'a Path>,
     pub tab: Option<Tab>,
-    /// Select the first "zoom", "mask" or "slice".
+    /// Select the first "zoom", "mask", "slice" or "voiceover".
     pub select: Option<String>,
     pub export_sheet: bool,
     /// Preview export settings, progress, success or failure without running a job.
@@ -48,6 +48,8 @@ pub struct Shot<'a> {
     pub transport_state: Option<String>,
     /// Render the interactive crop box-model prototype.
     pub crop_box: Option<String>,
+    /// Render the interactive shadow control.
+    pub shadow_control: Option<String>,
     /// Start view: show a live preview, of the main display ("display") or
     /// of Glide's synthetic demo screen ("synthetic").
     pub live: Option<String>,
@@ -68,7 +70,8 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
         (640.0, 192.0)
     } else if shot.crop_box.is_some() {
         (320.0, 320.0)
-
+    } else if shot.shadow_control.is_some() {
+        (320.0, 500.0)
     } else {
         shot.size
     };
@@ -86,6 +89,7 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
             Some("zoom") => tl.zooms.first().map_or(Selection::None, |z| Selection::Zoom(z.id)),
             Some("mask") => tl.masks.first().map_or(Selection::None, |m| Selection::Mask(m.id)),
             Some("slice") => tl.slices.first().map_or(Selection::None, |s| Selection::Slice(s.id)),
+            Some("voiceover") => tl.voiceovers.first().map_or(Selection::None, |v| Selection::VoiceOver(v.id)),
             _ => Selection::None,
         };
         ed.export.open = shot.export_sheet || shot.export_state.is_some();
@@ -239,7 +243,27 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
                     egui::Popup::open_id(ui.ctx(), egui::Id::new(if shot.window { "resize-menu" } else { "presets-menu" }));
                 }
             }
-            if let Some(state) = shot.crop_box.as_deref() {
+            if let Some(state) = shot.shadow_control.as_deref() {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::new().fill(theme::pal(ui).inspector).inner_margin(egui::Margin::same(20)))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = theme::ROW_GAP;
+                        super::widgets::set_slider_background(ui, theme::pal(ui).inspector);
+                        let mut shadow = match state {
+                            "zero" => crate::project::model::Shadow { distance: 0.0, ..Default::default() },
+                            "custom" => crate::project::model::Shadow {
+                                intensity: 0.45,
+                                angle: 225.0,
+                                distance: 70.0,
+                                blur: 60.0,
+                            },
+                            _ => crate::project::model::Shadow::default(),
+                        };
+                        super::widgets::divided_section(ui, "Shadow", |ui| {
+                            super::shadow::controls(ui, &mut shadow);
+                        });
+                    });
+            } else if let Some(state) = shot.crop_box.as_deref() {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::new().fill(theme::pal(ui).inspector).inner_margin(egui::Margin::same(20)))
                     .show(ui, |ui| {
@@ -266,7 +290,7 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
                         super::transport::set_preview(ui, state);
                         super::transport::clock(ui, "0:00.0", "0:48.7", None);
                         super::widgets::gap(ui, theme::GROUP_GAP);
-                        super::transport::tools(ui, compact_add, state == "playing", state == "selected", &mut 20.0);
+                        super::transport::tools(ui, compact_add, state == "playing", state == "selected", &mut 20.0, 20.0..=400.0);
                     });
             } else {
                 if shot.recents {
@@ -405,13 +429,19 @@ fn inspector_crops() -> Result<()> {
                 style.camera.border = 3.;
                 style.camera.border_color.0[3] = 189;
                 style.camera.roundness = 0.455;
-                style.camera.custom_scale = crate::engine::geom::v2(1.4, 0.91);
+                style.camera.width = 1.4;
+                style.camera.height = 0.91;
+                style.camera.shadow_settings.angle = 102.;
                 style.shadow.angle = 102.;
                 style.shortcuts.show = true;
                 style.shortcuts.size = 2.;
                 settings.teleprompter.opacity = 0.7;
                 settings.teleprompter.set_placement(crate::engine::prompter::Placement::BottomRight);
-                let margin = egui::Margin { left: 21, right: 20, top: if name == "home" { 40 } else { 60 }, bottom: 0 };
+                let right = match name {
+                    "home" | "camera" | "keystrokes" | "teleprompter" => 20,
+                    _ => 20 - super::widgets::SCROLL_GUTTER,
+                };
+                let margin = egui::Margin { left: 21, right, top: if name == "home" { 40 } else { 60 }, bottom: 0 };
                 egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                     match name {
                         "home" => { home::record_settings(ui, &mut settings, &mut Devices::default(), None); }

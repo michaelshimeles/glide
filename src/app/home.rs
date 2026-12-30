@@ -45,6 +45,7 @@ pub struct Settings {
     pub camera_id: Option<String>,
     /// The camera bubble's look and place, shown live in the preview and
     /// given to each new recording.
+    #[serde(deserialize_with = "crate::project::model::CameraStyle::deserialize_saved")]
     pub camera_style: crate::project::model::CameraStyle,
     pub keys: bool,
     pub countdown: bool,
@@ -617,7 +618,7 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
             .corner_radius(CornerRadius::same(8))
             .inner_margin(egui::Margin::same(12))
             .show(ui, |ui| {
-                ui.label(RichText::new(note).size(theme::CAPTION).line_height(Some(theme::CAPTION_LINE_H)));
+                ui.label(theme::text(theme::TypeRole::Caption, note, pal(ui).text));
                 if panel_button(ui, "Request access").clicked() {
                     action = Action::RequestPermissions;
                 }
@@ -637,14 +638,12 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
             let mut windows = vec![(None, "Choose a window".to_string())];
             windows.extend(dev.windows.iter().map(|d| (Some(d.id), d.label.clone())));
             combo(ui, "window", &mut s.window, &windows);
-            gap(ui, theme::ROW_GAP);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
-                let size = vec2((ui.available_width() - theme::ROW_GAP) / 2.0, theme::CONTROL_H);
-                if ui.add_sized(size, egui::Button::new("Select window…")).on_hover_text("Click a window on screen").clicked() {
+            widgets::control_pair(ui, |cols| {
+                let size = vec2(cols[0].available_width(), theme::CONTROL_H);
+                if cols[0].add_sized(size, egui::Button::new("Select window…")).on_hover_text("Click a window on screen").clicked() {
                     action = Action::SelectWindow;
                 }
-                if ui.add_sized(size, egui::Button::new("Refresh list")).clicked() {
+                if cols[1].add_sized(size, egui::Button::new("Refresh list")).clicked() {
                     *dev = Devices::load();
                 }
             });
@@ -664,7 +663,6 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
                 let devices: Vec<_> = dev.ios.iter().map(|d| (Some(d.id.clone()), d.name.clone())).collect();
                 combo(ui, "ios", &mut s.ios_device, &devices);
             }
-            gap(ui, theme::ROW_GAP);
             if panel_button(ui, "Refresh devices").clicked() {
                 *dev = Devices::load();
             }
@@ -681,13 +679,11 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
                             .on_hover_text("Drag to adjust or click to type. Hold Shift while dragging for finer control.");
                     });
                 }
-                gap(ui, theme::ROW_GAP);
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
                     ui.spacing_mut().button_padding.x = 2.0;
-                    let width = (ui.available_width() - 2.0 * theme::DETAIL_GAP) / 3.0;
+                    let width = (ui.available_width() - 2.0 * theme::ROW_GAP) / 3.0;
                     for (name, w, h) in [("1280×720", 1280.0, 720.0), ("1920×1080", 1920.0, 1080.0), ("1080×1080", 1080.0, 1080.0)] {
-                        if ui.add_sized([width, theme::CONTROL_H], egui::Button::new(RichText::new(name).size(theme::CAPTION))).clicked() {
+                        if ui.add_sized([width, theme::CONTROL_H], egui::Button::new(theme::text(theme::TypeRole::CompactButton, name, pal(ui).text))).clicked() {
                             s.area[2] = w;
                             s.area[3] = h;
                         }
@@ -712,7 +708,7 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
             if !ui.input(|i| i.pointer.any_down()) && ui.data_mut(|d| d.remove_temp::<bool>(pending)).unwrap_or(false) {
                 action = Action::SaveSettings;
             }
-            caption(ui, "Drag the camera in the preview to move it. It snaps to corners.");
+            widgets::description(ui, "Drag the camera in the preview to move it. It snaps to corners.");
         });
     }
     toggle_row(ui, "Microphone", &mut s.mic);
@@ -721,7 +717,7 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
         mics.extend(dev.mics.iter().map(|m| (Some(m.id.clone()), m.name.clone())));
         combo(ui, "mic", &mut s.mic_id, &mics);
         if crate::capture::camera::builtin_mic_off(s.mic_id.as_deref()) {
-            caption(ui, "The lid is closed, so the built-in microphone only records silence. Choose another microphone.");
+            widgets::description(ui, "The lid is closed, so the built-in microphone only records silence. Choose another microphone.");
         }
     }
     toggle_row(ui, "System audio", &mut s.system_audio);
@@ -825,7 +821,7 @@ fn recording_options(ui: &mut Ui, s: &mut Settings, mut action: Action) -> Actio
         changed |= shortcut_row(ui, "Start / stop", &mut s.hotkeys.record);
         changed |= shortcut_row(ui, "Pause / resume", &mut s.hotkeys.pause);
         changed |= shortcut_row(ui, "Cancel recording", &mut s.hotkeys.cancel);
-        caption(ui, "Click a shortcut, then press the new keys (⌫ clears, ⎋ keeps it).");
+        widgets::description(ui, "Click a shortcut, then press the new keys (⌫ clears, ⎋ keeps it).");
         if changed {
             action = Action::HotkeysChanged;
         }
@@ -878,11 +874,25 @@ pub fn recents(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, curr
     let mut action = Action::None;
     widgets::menu_contents(ui, RECENTS_W);
     let width = ui.available_width();
-    let (row, _) = ui.allocate_exact_size(vec2(width, theme::CAPTION_LINE_H), Sense::hover());
-    ui.painter().text(row.left_center(), egui::Align2::LEFT_CENTER, "Recent recordings", theme::semibold(theme::BODY), p.text);
+    let header_h = theme::TypeRole::Heading.line_height().max(theme::TypeRole::Metadata.line_height());
+    let (row, _) = ui.allocate_exact_size(vec2(width, header_h), Sense::hover());
+    let heading = ui.painter().layout_job(theme::singleline_job(
+        theme::TypeRole::Heading,
+        "Recent recordings",
+        p.text,
+    ));
+    ui.painter().galley(row.left_center() - vec2(0.0, heading.size().y / 2.0), heading, p.text);
     if !projects.is_empty() {
-        ui.painter().text(row.right_center(), egui::Align2::RIGHT_CENTER, format!("{} total", projects.len()),
-            egui::FontId::proportional(theme::CAPTION), p.secondary);
+        let metadata = ui.painter().layout_job(theme::singleline_job(
+            theme::TypeRole::Metadata,
+            format!("{} total", projects.len()),
+            p.secondary,
+        ));
+        ui.painter().galley(
+            row.right_center() - vec2(metadata.size().x, metadata.size().y / 2.0),
+            metadata,
+            p.secondary,
+        );
     }
     gap(ui, theme::GROUP_GAP);
     if projects.is_empty() {
@@ -921,7 +931,7 @@ fn recordings_empty(ui: &mut Ui) {
         ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, p.control_border), egui::StrokeKind::Inside);
         widgets::Icon::Play.paint(ui, rect.center(), 16.0, p.secondary);
         gap(ui, theme::ROW_GAP);
-        ui.label(RichText::new("No recordings yet").font(theme::semibold(theme::BODY)).color(p.text));
+        ui.label(theme::text(theme::TypeRole::Heading, "No recordings yet", p.text));
         gap(ui, theme::DETAIL_GAP);
         caption(ui, "Record your screen and it will show up here.");
     });
@@ -954,21 +964,22 @@ fn recent_list(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, curr
         if open {
             widgets::Icon::Checkmark.paint(ui, check, 16.0, p.accent_text);
         }
-        let mut name_job = egui::text::LayoutJob::simple_singleline(e.name.clone(), theme::semibold(theme::BODY), p.text);
+        let mut name_job = theme::singleline_job(theme::TypeRole::Heading, e.name.clone(), p.text);
         name_job.wrap.max_width = text_w;
         name_job.wrap.max_rows = 1;
         name_job.wrap.break_anywhere = true;
         let name = ui.painter().layout_job(name_job);
         let elided = name.elided;
         let name_h = name.size().y;
-        let meta = ui.painter().layout_no_wrap(
+        let meta = ui.painter().layout_job(theme::singleline_job(
+            theme::TypeRole::Metadata,
             format!("{}  ·  {}", widgets::fmt_time(e.duration_ms), ago(e.modified)),
-            egui::FontId::proportional(theme::SECONDARY),
             p.secondary,
-        );
-        let top = rect.center().y - (name_h + theme::DETAIL_GAP + theme::CAPTION_LINE_H) / 2.0;
+        ));
+        let metadata_h = theme::TypeRole::Metadata.line_height();
+        let top = rect.center().y - (name_h + theme::DETAIL_GAP + metadata_h) / 2.0;
         ui.painter().galley(egui::pos2(x, top), name, p.text);
-        let meta_y = top + name_h + theme::DETAIL_GAP + (theme::CAPTION_LINE_H - meta.size().y) / 2.0;
+        let meta_y = top + name_h + theme::DETAIL_GAP + (metadata_h - meta.size().y) / 2.0;
         ui.painter().galley(egui::pos2(x, meta_y), meta, p.secondary);
         let resp = if elided { resp.on_hover_text(&e.name) } else { resp };
         if resp.clicked() {
@@ -1024,7 +1035,7 @@ impl Chrome<'_> {
             self.set(Action::Back);
         }
         let reserve = 2.0 * theme::ROW_GAP + theme::DETAIL_GAP + 12.0;
-        let mut job = egui::text::LayoutJob::simple_singleline(title.to_owned(), theme::semibold(theme::BODY), pal(ui).text);
+        let mut job = theme::singleline_job(theme::TypeRole::Heading, title.to_owned(), pal(ui).text);
         job.wrap.max_width = (right - ui.cursor().left() - reserve).clamp(1.0, 360.0);
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
@@ -1059,7 +1070,7 @@ impl Chrome<'_> {
 
     pub(super) fn record_width(&self, ui: &Ui) -> f32 {
         let label = format!("Record {}", source_name(self.settings.source));
-        ui.painter().layout_no_wrap(label, egui::FontId::proportional(theme::BODY), pal(ui).text).size().x
+        ui.painter().layout_no_wrap(label, theme::TypeRole::Button.font(), pal(ui).text).size().x
             + 40.0 + theme::CONTROL_H
     }
 
@@ -1099,7 +1110,7 @@ impl Chrome<'_> {
             egui::pos2(main_rect.left() + 28.0, main_rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
-            egui::FontId::proportional(theme::BODY),
+            theme::TypeRole::Button.font(),
             p.text,
         );
         widgets::Icon::AngleDown.paint(ui, menu_rect.center(), 12.0, if menu.hovered() { p.text } else { p.secondary });
@@ -1176,10 +1187,10 @@ fn audio_control(ui: &mut Ui, rect: egui::Rect, label: &str, on: &mut bool, leve
     }
     let fg = if *on { p.text } else { p.secondary };
     painter.text(rect.left_center() + vec2(10., 0.), egui::Align2::LEFT_CENTER, label,
-        egui::FontId::proportional(theme::BODY), fg);
+        theme::TypeRole::Body.font(), fg);
     let center = rect.right_center() - vec2(32., 0.);
     if !*on {
-        painter.text(center, egui::Align2::CENTER_CENTER, "Off", egui::FontId::proportional(theme::CAPTION), p.secondary);
+        painter.text(center, egui::Align2::CENTER_CENTER, "Off", theme::TypeRole::Caption.font(), p.secondary);
     } else {
         let db = 20. * level.unwrap_or_default().max(1e-6).log10();
         for i in 0..11 {
@@ -1240,11 +1251,11 @@ fn capture_strip(ui: &mut Ui, s: &mut Settings, dev: &Devices, live: &LiveView) 
         SourceKind::Display => "Record display",
         SourceKind::Device => "Record device",
     };
-    let button = egui::Button::new(RichText::new(format!("     {title}")).font(theme::semibold(theme::BODY)).color(p.window))
+    let button = egui::Button::new(theme::text(theme::TypeRole::PrimaryButton, format!("     {title}"), p.window))
         .fill(p.text).corner_radius(8).stroke(Stroke::NONE);
     let response = ui.put(record, button);
     let center = response.rect.center();
-    let width = painter.layout_no_wrap(title.to_owned(), theme::semibold(theme::BODY), p.window).size().x;
+    let width = painter.layout_no_wrap(title.to_owned(), theme::TypeRole::PrimaryButton.font(), p.window).size().x;
     painter.circle_filled(center - vec2(width / 2. + 4., 0.), 4.5, RED);
     if response.has_focus() {
         painter.rect_stroke(record.expand(2.), 10, Stroke::new(1.5, p.accent_line), egui::StrokeKind::Outside);
@@ -1266,7 +1277,7 @@ fn capture_strip(ui: &mut Ui, s: &mut Settings, dev: &Devices, live: &LiveView) 
 fn bubble_rect(style: &crate::project::model::CameraStyle, frame: egui::Rect, cam: egui::Vec2) -> egui::Rect {
     use crate::engine::{camera, geom::v2};
     let out = v2(frame.width() as f64, frame.height() as f64);
-    let r = camera::bubble_at(style, &[], out, v2(cam.x as f64, cam.y as f64), 0., false);
+    let r = camera::bubble_rect_for_style(out, style, v2(cam.x as f64, cam.y as f64), style.size, style.position);
     egui::Rect::from_min_size(frame.min + vec2(r.x as f32, r.y as f32), vec2(r.w as f32, r.h as f32))
 }
 
@@ -1297,6 +1308,17 @@ fn outline_mesh(pts: &[egui::Pos2], c: egui::Pos2, tex: egui::TextureId, color: 
     m
 }
 
+fn preview_shadow(settings: crate::project::model::Shadow, output_height: f64) -> egui::epaint::Shadow {
+    let (sin, cos) = settings.angle.to_radians().sin_cos();
+    let scale = output_height / 1080.0;
+    egui::epaint::Shadow {
+        offset: [(cos * settings.distance * scale).round() as i8, (sin * settings.distance * scale).round() as i8],
+        blur: (settings.blur * scale).round() as u8,
+        spread: 0,
+        color: Color32::from_black_alpha((settings.intensity * 0.6 * 255.0).round() as u8),
+    }
+}
+
 /// The live camera over the preview `frame` in its bubble (shape, border,
 /// shadow, mirror), draggable: it moves while dragged and snaps to a corner
 /// when released near one.
@@ -1306,15 +1328,21 @@ fn camera_bubble(ui: &mut Ui, style: &mut crate::project::model::CameraStyle, fr
     let mut action = Action::None;
     let bubble = bubble_rect(style, frame, cam);
     let resp = ui.interact(bubble, ui.id().with("camera-drag"), Sense::drag());
+    let m = frame.width().min(frame.height()) * camera::SAFE_MARGIN as f32;
+    let room = frame.size() - vec2(2.0 * m, 2.0 * m) - bubble.size();
     if resp.dragged() {
-        // Position is the bubble's place in the room the safe frame leaves.
-        let m = frame.width().min(frame.height()) * camera::SAFE_MARGIN as f32;
-        let room = (frame.size() - vec2(2.0 * m, 2.0 * m) - bubble.size()).max(vec2(1.0, 1.0));
-        let min = bubble.min + resp.drag_delta() - frame.min - vec2(m, m);
-        style.position = v2((min.x / room.x).clamp(0.0, 1.0) as f64, (min.y / room.y).clamp(0.0, 1.0) as f64);
+        let delta = resp.drag_delta();
+        if room.x >= 1.0 {
+            style.position.x = (style.position.x + f64::from(delta.x / room.x)).clamp(0.0, 1.0);
+        }
+        if room.y >= 1.0 {
+            style.position.y = (style.position.y + f64::from(delta.y / room.y)).clamp(0.0, 1.0);
+        }
     }
-    let snap = |p: f64| if p < SNAP { Some(0.0) } else if p > 1.0 - SNAP { Some(1.0) } else { None };
-    let corner = snap(style.position.x).zip(snap(style.position.y)).map(|(x, y)| v2(x, y));
+    let snap = |p: f64, space: f32| {
+        if space < 1.0 { Some(p) } else if p < SNAP { Some(0.0) } else if p > 1.0 - SNAP { Some(1.0) } else { None }
+    };
+    let corner = snap(style.position.x, room.x).zip(snap(style.position.y, room.y)).map(|(x, y)| v2(x, y));
     if resp.drag_stopped() {
         if let Some(c) = corner {
             style.position = c;
@@ -1322,16 +1350,15 @@ fn camera_bubble(ui: &mut Ui, style: &mut crate::project::model::CameraStyle, fr
         action = Action::SaveSettings;
     }
     let bubble = bubble_rect(style, frame, cam);
-    let k = frame.height() / 1080.0;
     let radius = style.radius(bubble.width() as f64, bubble.height() as f64) as f32;
     let n = style.squircle_exponent() as f32;
     let painter = ui.painter_at(frame);
-    if style.shadow {
+    let settings = style.shadow_settings;
+    if style.shadow && settings.intensity > 0.0 {
         let r = if n > 0.0 { bubble.width().min(bubble.height()) * 0.3 } else { radius };
-        let shadow = egui::epaint::Shadow { offset: [0, (8.0 * k).round() as i8], blur: (32.0 * k).clamp(4.0, 60.0) as u8, spread: 0, color: Color32::from_black_alpha(115) };
-        painter.add(shadow.as_shape(bubble, CornerRadius::same(r.min(255.0) as u8)));
+        painter.add(preview_shadow(settings, frame.height() as f64).as_shape(bubble, CornerRadius::same(r.min(255.0) as u8)));
     }
-    let bw = (style.border.max(0.0) as f32 * k).round().min(bubble.width().min(bubble.height()) / 2.0);
+    let bw = style.border_px(frame.height() as f64, bubble.width().min(bubble.height()) as f64) as f32;
     if bw > 0.0 {
         let [r, g, b, a] = style.border_color.0;
         let pts = widgets::bubble_outline(bubble, radius, n);
@@ -1393,11 +1420,15 @@ pub fn start_view(
     egui::Panel::right("start-sidebar")
         .exact_size(SIDEBAR_W)
         .resizable(false)
-        .frame(egui::Frame::new().fill(if *show_script { p.inspector } else { p.sidebar }).inner_margin(panel::MARGIN))
+        .frame(egui::Frame::new().fill(p.sidebar).inner_margin(egui::Margin {
+            left: theme::PANEL_INSET, right: theme::PANEL_INSET - widgets::SCROLL_GUTTER,
+            top: 0, bottom: theme::ROW_GAP as i8,
+        }))
         .show(ui, |ui| {
             widgets::set_slider_background(ui, p.sidebar);
+            widgets::inspector_scroll_style(ui);
             egui::ScrollArea::vertical().id_salt(("setup", *show_script)).auto_shrink(false).show(ui, |ui| {
-                ui.set_max_width(panel::WIDTH);
+                widgets::inspector_content(ui);
                 if *show_script {
                     ui.add_space(f32::from(theme::PANEL_INSET));
                     chrome.script_panel(ui);
@@ -1437,8 +1468,14 @@ pub fn start_view(
                     let rect = egui::Rect::from_min_size(egui::pos2(snap(min.x), snap(min.y)), size * fit);
                     egui::Image::new((tex, size)).corner_radius(6).paint_at(ui, rect);
                     if let Some(note) = &live.covered {
-                        let font = egui::FontId::proportional(theme::BODY);
-                        let galley = ui.painter().layout(note.clone(), font, p.secondary, rect.width() - 48.0);
+                        let mut job = theme::layout_job(
+                            theme::TypeRole::Body,
+                            note.clone(),
+                            p.secondary,
+                            (rect.width() - 48.0).max(1.0),
+                        );
+                        job.wrap.break_anywhere = true;
+                        let galley = ui.painter().layout_job(job);
                         let card = egui::Rect::from_center_size(rect.center(), galley.size() + vec2(32.0, 20.0));
                         ui.painter().rect_filled(card, CornerRadius::same(8), Color32::from_black_alpha(150));
                         ui.painter().galley(card.min + vec2(16.0, 10.0), galley, p.secondary);
@@ -1447,7 +1484,15 @@ pub fn start_view(
                 }
                 None => {
                     let note = live.note.as_deref().unwrap_or("Starting preview…");
-                    ui.painter().text(area.center(), egui::Align2::CENTER_CENTER, note, egui::FontId::proportional(theme::BODY), p.secondary);
+                    let mut job = theme::layout_job(
+                        theme::TypeRole::Body,
+                        note,
+                        p.secondary,
+                        (area.width() - 48.0).max(1.0),
+                    );
+                    job.wrap.break_anywhere = true;
+                    let galley = ui.painter().layout_job(job);
+                    ui.painter().galley(area.center() - galley.size() / 2.0, galley, p.secondary);
                     area
                 }
             };
@@ -1475,6 +1520,71 @@ fn ago(t: SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_drag_preserves_position_on_an_axis_without_room() {
+        use crate::{engine::geom::v2, project::model::CameraStyle};
+        let frame = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(960., 540.));
+        for (width, height, delta) in [(2., 1., vec2(0., 20.)), (1., 2., vec2(20., 0.))] {
+            let ctx = egui::Context::default();
+            let mut style = CameraStyle { size: 0.65, width, height, position: v2(0.65, 0.55), ..Default::default() };
+            let start = bubble_rect(&style, frame, frame.size()).center();
+            let end = start + delta;
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos, pressed, button: egui::PointerButton::Primary, modifiers: Default::default(),
+            };
+            for events in [vec![], vec![egui::Event::PointerMoved(start)], vec![button(start, true)],
+                vec![egui::Event::PointerMoved(end)], vec![button(end, false)]] {
+                let _ = crate::app::test_frame(&ctx, egui::RawInput { screen_rect: Some(frame), events, ..Default::default() }, |ui| {
+                    camera_bubble(ui, &mut style, frame, egui::TextureId::User(1), frame.size());
+                });
+            }
+            assert!((bubble_rect(&style, frame, frame.size()).center() - end).length() < 0.01);
+            if width == 2. { assert_eq!(style.position.x, 0.65); } else { assert_eq!(style.position.y, 0.55); }
+        }
+    }
+
+    #[test]
+    fn thick_camera_border_leaves_finite_texture_coordinates() {
+        let frame = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(960., 540.));
+        let mut style = crate::project::model::CameraStyle { size: 0.1, height: 0.25, border: 20., ..Default::default() };
+        let tex = egui::TextureId::User(1);
+        let output = crate::app::test_frame(&egui::Context::default(), egui::RawInput {
+            screen_rect: Some(frame), ..Default::default()
+        }, |ui| {
+            camera_bubble(ui, &mut style, frame, tex, frame.size());
+        });
+        let mesh = output.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Mesh(m) if m.texture_id == tex => Some(m),
+            _ => None,
+        }).expect("camera mesh");
+        assert!(mesh.vertices.iter().all(|v| v.uv.is_finite()));
+    }
+
+    #[test]
+    fn camera_preview_shadow_uses_design_pixels() {
+        let shadow = preview_shadow(crate::project::model::Shadow {
+            intensity: 0.75,
+            angle: 0.0,
+            distance: 25.0,
+            blur: 20.0,
+        }, 540.0);
+        assert_eq!(shadow.offset, [13, 0]);
+        assert_eq!(shadow.blur, 10);
+        assert_eq!(shadow.color.a(), 115);
+    }
+
+    #[test]
+    fn camera_preview_uses_rounded_dimension_multipliers() {
+        let frame = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(960.0, 540.0));
+        let cam = vec2(1920.0, 1080.0);
+        let plain = crate::project::model::CameraStyle { position: crate::engine::geom::v2(0.0, 0.0), ..Default::default() };
+        let base = bubble_rect(&plain, frame, cam);
+        let scaled = crate::project::model::CameraStyle { width: 1.5, height: 0.75, ..plain };
+        let r = bubble_rect(&scaled, frame, cam);
+        assert!((r.width() - base.width() * 1.5).abs() < 0.01);
+        assert!((r.height() - base.height() * 0.75).abs() < 0.01);
+    }
 
     #[test]
     fn rehearsal_can_open_and_close_without_enabling_recording_overlay() {
@@ -1543,13 +1653,20 @@ mod tests {
         let mut settings = Settings { mic: false, system_audio: false, countdown: false, ..Default::default() };
         let render = |s: &mut Settings, events| {
             let mut action = Action::None;
-            let _ = crate::app::test_frame(&ctx, egui::RawInput {
+            let output = crate::app::test_frame(&ctx, egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 80.))),
                 events, ..Default::default()
             }, |ui| {
                 action = capture_strip(ui, s, &Devices::default(), &LiveView::default());
                 assert!(ui.min_rect().width() <= width);
             });
+            if s.source == SourceKind::Display {
+                let record = output.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text().trim() == "Record display" => Some(text),
+                    _ => None,
+                }).expect("bottom record label");
+                assert_eq!(record.galley.job.sections[0].format.font_id.family, theme::TypeRole::PrimaryButton.font().family);
+            }
             action
         };
         let click = |s: &mut Settings, x| {
@@ -1613,7 +1730,12 @@ mod tests {
         let _ = crate::app::test_frame(&ctx, egui::RawInput::default(), |ui| {
             main_w = chrome.record_width(ui) - theme::CONTROL_H;
         });
-        render(&ctx, &mut chrome, vec![]);
+        let (output, _) = render(&ctx, &mut chrome, vec![]);
+        let record = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "Record Display" => Some(text),
+            _ => None,
+        }).expect("toolbar record label");
+        assert_eq!(record.galley.job.sections[0].format.font_id.family, theme::TypeRole::Button.font().family);
         assert!(matches!(click(&ctx, &mut chrome, egui::pos2(main_w / 2.0, 15.0)), Action::Record));
         click(&ctx, &mut chrome, egui::pos2(main_w + 15.0, 15.0));
 
@@ -1818,7 +1940,7 @@ mod tests {
         let entries: Vec<_> = (0..6).map(|i| ProjectEntry {
             path: PathBuf::from(format!("test-{i}.glide")),
             name: format!("Recording 2026-12-28 at 19.15.5{i}"),
-            modified: SystemTime::now(),
+            modified: SystemTime::now() - std::time::Duration::from_secs(120),
             duration_ms: 6000.0,
         }).collect();
         let mut thumbs = Thumbs::default();
@@ -1834,10 +1956,26 @@ mod tests {
                     action = recents(ui, &entries, &mut thumbs, Some(&entries[0].path), Path::new("."));
                 });
             });
-            (text_shapes(&out), action)
+            (out, action)
         };
-        let (texts, _) = render(vec![]);
+        let (output, _) = render(vec![]);
+        let texts = text_shapes(&output);
         let find = |label: &str| texts.iter().find(|t| t.0 == label).unwrap();
+        let metadata_label = format!("{}  ·  {}", widgets::fmt_time(entries[0].duration_ms), ago(entries[0].modified));
+        for (label, role) in [
+            ("Recent recordings", theme::TypeRole::Heading),
+            ("6 total", theme::TypeRole::Metadata),
+            (entries[0].name.as_str(), theme::TypeRole::Heading),
+            (metadata_label.as_str(), theme::TypeRole::Metadata),
+        ] {
+            let text = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => Some(text),
+                _ => None,
+            }).unwrap_or_else(|| panic!("missing {label}"));
+            let format = &text.galley.job.sections[0].format;
+            assert_eq!(format.font_id.family, role.font().family, "{label} weight");
+            assert_eq!(format.line_height, Some(role.line_height()), "{label} leading");
+        }
         let first = find(&entries[0].name);
         for (i, entry) in entries.iter().enumerate() {
             let name = find(&entry.name);
@@ -1969,6 +2107,16 @@ mod tests {
                 continue;
             }
             assert_eq!(has("Desktop"), matches!(source, SourceKind::Display | SourceKind::Area));
+            if source == SourceKind::Display {
+                let y = |name| labels.iter().find(|(label, _)| label == name).unwrap().1.y;
+                for (above, below) in [
+                    ("Camera", "Microphone"), ("Microphone", "System audio"),
+                    ("Frame rate", "Countdown"), ("Countdown", "Record keystrokes"),
+                    ("Hide desktop icons", "Hide Dock"),
+                ] {
+                    assert_eq!(y(below) - y(above), theme::CONTROL_H + theme::ROW_GAP, "{above} → {below}");
+                }
+            }
             assert_eq!(has("Select window…"), source == SourceKind::Window);
             assert_eq!(has("Refresh devices"), source == SourceKind::Device);
             assert_eq!(has("Select area…"), source == SourceKind::Area);
