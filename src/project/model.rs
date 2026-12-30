@@ -286,6 +286,8 @@ pub struct CameraStyle {
     /// Position inside the safe frame, (0,0) top-left to (1,1) bottom-right.
     pub position: Vec2,
     pub aspect: CameraAspect,
+    /// Independent multipliers on the fitted custom bubble. Older projects use 100% on both axes.
+    pub custom_scale: Vec2,
     /// Bubble scale while the screen is zoomed in.
     pub zoom_scale: f64,
 }
@@ -330,6 +332,7 @@ impl Default for CameraStyle {
             roundness: 0.25,
             position: v2(1.0, 1.0),
             aspect: CameraAspect::Original,
+            custom_scale: v2(1., 1.),
             zoom_scale: 0.7,
         }
     }

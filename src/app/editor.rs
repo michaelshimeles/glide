@@ -26,6 +26,7 @@ pub enum Selection {
     Slice(u64),
     Zoom(u64),
     Layout(u64),
+    VoiceOver(u64),
     Mask(u64),
 }
 
@@ -284,6 +285,7 @@ impl Editor {
             Selection::Slice(id) => tl.slices.iter().any(|s| s.id == id),
             Selection::Zoom(id) => tl.zooms.iter().any(|z| z.id == id),
             Selection::Layout(id) => tl.layouts.iter().any(|l| l.id == id),
+            Selection::VoiceOver(id) => tl.voiceovers.iter().any(|v| v.id == id),
             Selection::Mask(id) => tl.masks.iter().any(|m| m.id == id),
         };
         if !exists {
@@ -410,6 +412,7 @@ impl Editor {
             }
             Selection::Zoom(id) => p.timeline.zooms.retain(|z| z.id != id),
             Selection::Layout(id) => p.timeline.layouts.retain(|l| l.id != id),
+            Selection::VoiceOver(id) => p.timeline.voiceovers.retain(|v| v.id != id),
             Selection::Mask(id) => p.timeline.masks.retain(|m| m.id != id),
             Selection::None => {}
         });
@@ -903,10 +906,16 @@ impl Editor {
         self.toolbar(ui, chrome);
 
         // Inspector.
+        let compact = match self.selection {
+            Selection::None => self.tab != Tab::Transcript,
+            Selection::Zoom(_) | Selection::Layout(_) | Selection::VoiceOver(_) => true,
+            _ => false,
+        };
+        let margin = if compact { egui::Margin { top: theme::PANEL_INSET, ..super::panel::MARGIN } } else { egui::Margin::same(theme::PANEL_INSET) };
         egui::Panel::right("inspector")
             .exact_size(theme::PANEL_W)
             .resizable(false)
-            .frame(egui::Frame::new().fill(p.inspector).inner_margin(egui::Margin::same(theme::PANEL_INSET)))
+            .frame(egui::Frame::new().fill(p.inspector).inner_margin(margin))
             .show(ui, |ui| {
                 widgets::set_slider_background(ui, p.inspector);
                 widgets::inspector_scroll_style(ui);
@@ -1011,16 +1020,10 @@ impl Editor {
     }
 
     fn pick_zoom_target(&mut self, id: u64, at: egui::Vec2) {
-        // Map the click from output space back to the unzoomed screen.
-        let sizes = self.preview.scene.sizes;
-        let out = egui::vec2(sizes.output.x as f32, sizes.output.y as f32);
-        let px = egui::vec2(at.x * out.x, at.y * out.y);
-        let body = sizes.default_body();
-        let x = ((px.x as f64 - sizes.pad - body.x) / body.w).clamp(0.0, 1.0);
-        let y = ((px.y as f64 - sizes.pad - body.y) / body.h).clamp(0.0, 1.0);
+        let target = self.preview.scene.zoom_target_at_preview(self.playhead, crate::engine::geom::v2(at.x as f64, at.y as f64));
         self.edit(|p| {
             if let Some(z) = p.timeline.zooms.iter_mut().find(|z| z.id == id) {
-                z.mode = crate::project::model::ZoomMode::Manual { target: crate::engine::geom::v2(x, y) };
+                z.mode = crate::project::model::ZoomMode::Manual { target };
             }
         });
     }

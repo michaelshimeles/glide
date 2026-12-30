@@ -16,7 +16,7 @@ pub fn kind_at(layouts: &[LayoutRange], t: f64) -> LayoutKind {
 }
 
 /// Aspect ratio (w/h) of the bubble.
-pub fn aspect(style: &CameraStyle, video: Vec2) -> f64 {
+fn base_aspect(style: &CameraStyle, video: Vec2) -> f64 {
     if style.shape.is_square() {
         return 1.0;
     }
@@ -34,11 +34,25 @@ pub fn aspect(style: &CameraStyle, video: Vec2) -> f64 {
     }
 }
 
+fn custom_scale(style: &CameraStyle) -> Vec2 {
+    if style.shape.is_square() { v2(1., 1.) } else { style.custom_scale.clamp(0.1, 2.0) }
+}
+
+pub fn aspect(style: &CameraStyle, video: Vec2) -> f64 {
+    let scale = custom_scale(style);
+    base_aspect(style, video) * scale.x / scale.y
+}
+
 /// Bubble rect in design pixels for a given size fraction and position.
 pub fn bubble_rect(output: Vec2, aspect: f64, size: f64, position: Vec2) -> Rect {
+    scaled_rect(output, aspect, size, position, v2(1., 1.))
+}
+
+fn scaled_rect(output: Vec2, aspect: f64, size: f64, position: Vec2, scale: Vec2) -> Rect {
     let m = output.min_elem() * SAFE_MARGIN;
     let frame = Rect::new(m, m, output.x - 2.0 * m, output.y - 2.0 * m);
-    let fit = frame.size().shrink_to_aspect(aspect) * size.clamp(0.02, 1.0);
+    let fit = frame.size().shrink_to_aspect(aspect).mul(scale) * size.clamp(0.02, 1.0);
+    let fit = fit * (frame.w / fit.x).min(frame.h / fit.y).min(1.);
     let room = frame.size() - fit;
     let p = position.clamp(0.0, 1.0);
     Rect::new(frame.x + p.x * room.x, frame.y + p.y * room.y, fit.x, fit.y)
@@ -50,7 +64,7 @@ pub fn bubble_at(style: &CameraStyle, layouts: &[LayoutRange], output: Vec2, vid
     let size = l.and_then(|l| l.camera_size).unwrap_or(style.size);
     let size = if zoomed { size * style.zoom_scale } else { size };
     let position = l.and_then(|l| l.camera_position).unwrap_or(style.position);
-    bubble_rect(output, aspect(style, video), size, position)
+    scaled_rect(output, base_aspect(style, video), size, position, custom_scale(style))
 }
 
 /// Named corner positions for the inspector.
@@ -69,6 +83,24 @@ mod tests {
         assert!((r.max().x - (1920.0 - m)).abs() < 1e-9);
         assert!((r.max().y - (1080.0 - m)).abs() < 1e-9);
         assert!((r.w - (1080.0 - 2.0 * m) * 0.35).abs() < 1e-9);
+    }
+
+    #[test]
+    fn custom_dimensions_are_independent_and_survive_round_trip() {
+        let mut style: CameraStyle = serde_json::from_str("{}").unwrap();
+        let video = v2(1280., 720.);
+        let rect = |style: &CameraStyle| bubble_at(style, &[], v2(1920., 1080.), video, 0., false);
+        let initial = rect(&style);
+        style.custom_scale = v2(1.4, 0.91);
+        let saved: CameraStyle = serde_json::from_str(&serde_json::to_string(&style).unwrap()).unwrap();
+        let r = rect(&saved);
+        assert!((r.w / initial.w - 1.4).abs() < 1e-9);
+        assert!((r.h / initial.h - 0.91).abs() < 1e-9);
+        assert!((r.w / r.h - aspect(&saved, video)).abs() < 1e-9);
+        style.shape = crate::project::model::CameraShape::Circle;
+        assert_eq!(rect(&style).w, rect(&style).h);
+        style.shape = crate::project::model::CameraShape::Square;
+        assert_eq!(rect(&style).w, rect(&style).h);
     }
 
     #[test]

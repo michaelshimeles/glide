@@ -300,6 +300,13 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
         last = Some(out);
     }
     let out = last.unwrap();
+    save_frame(&gpu, &mut renderer, &ctx, out, (w, h), shot.dark, out_file)
+}
+
+fn save_frame(gpu: &Gpu, renderer: &mut egui_wgpu::Renderer, ctx: &egui::Context, out: egui::FullOutput,
+              (w, h): (f32, f32), dark: bool, out_file: &Path) -> Result<()> {
+    let ppp = out.pixels_per_point;
+    let format = wgpu::TextureFormat::Rgba8Unorm;
     let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
     let (pw, ph) = ((w * ppp) as u32, (h * ppp) as u32);
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -318,7 +325,7 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
     let extra = renderer.update_buffers(&gpu.device, &gpu.queue, &mut enc, &prims, &sd);
     gpu.queue.submit(extra);
     {
-        let bg = theme::palette(shot.dark).window;
+        let bg = theme::palette(dark).window;
         let [r, g, b, _] = bg.to_normalized_gamma_f32();
         let mut pass = enc
             .begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -340,8 +347,103 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
             .forget_lifetime();
         renderer.render(&mut pass, &prims, &sd);
     }
-    let rgba = read_texture(&gpu, &target, pw, ph, enc);
+    let rgba = read_texture(gpu, &target, pw, ph, enc);
     image::save_buffer(out_file, &rgba, pw, ph, image::ExtendedColorType::Rgba8)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "writes the inspector comparison images using Metal"]
+fn inspector_crops() -> Result<()> {
+    use crate::project::model::{Background, Color, CursorSkin, LayoutKind, LayoutRange, VoiceOver, Zoom};
+    let gpu = Gpu::headless()?;
+    std::fs::create_dir_all(".artifacts")?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Inspectors.glide");
+    crate::synth::write_package(&path, 2., 640, 400)?;
+    let mut ed = Editor::open(&path, gpu.clone())?;
+    ed.rec.meta.screen.width = 3840;
+    ed.rec.meta.screen.height = 2100;
+    let style = &mut ed.project.style;
+    style.background = Background::Color { color: Color([52, 120, 246, 189]) };
+    style.inset.padding = 6.;
+    style.inset.alpha = 0.74;
+    style.inset.color = Color::WHITE;
+    style.shadow.angle = 102.;
+    style.cursor.skin = CursorSkin::Touch;
+    style.cursor.size = 2.;
+    style.motion_blur.amount = 0.5;
+    style.screen_spring = crate::engine::spring::SpringConfig::SCREEN_SMOOTH;
+    let tl = &mut ed.project.timeline;
+    tl.layouts = vec![LayoutRange { id: 11, start: 600., end: 1800., kind: LayoutKind::CameraOnly, ..Default::default() }];
+    tl.zooms = vec![Zoom { id: 12, start: 600., end: 1800., ..Default::default() }];
+    tl.voiceovers = vec![VoiceOver { id: 13, start: 600., duration: 1200., ..Default::default() }];
+    for (name, height) in [
+        ("home", 840.), ("camera", 989.), ("keystrokes", 840.), ("teleprompter", 929.),
+        ("canvas", 1001.), ("camera-layout", 840.), ("cursor", 816.), ("zoom", 840.),
+        ("motion", 840.), ("audio", 840.), ("voice-over", 840.),
+    ] {
+        for (width, scale) in [(320., 2.), (320., 1.), (280., 2.)] {
+            let ctx = egui::Context::default();
+            theme::apply(&ctx);
+            let mut renderer = egui_wgpu::Renderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, Default::default());
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
+                system_theme: Some(egui::Theme::Dark),
+                ..Default::default()
+            };
+            input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point = Some(scale);
+            let mut out = ctx.run_ui(input, |ui| {
+                let p = theme::pal(ui);
+                let rect = ui.max_rect().with_min_y(theme::TOOLBAR_H);
+                ui.painter().rect_filled(rect, 0, if name == "home" { p.sidebar } else { p.inspector });
+                ui.painter().rect_filled(rect.with_max_x(1.), 0, p.separator);
+                ui.painter().rect_filled(rect.with_min_y(39.).with_max_y(40.), 0, p.separator);
+                let mut settings = Settings { fps: 60, ..Default::default() };
+                let mut project = crate::project::model::Project::default();
+                let style = &mut project.style;
+                style.camera.border = 3.;
+                style.camera.border_color.0[3] = 189;
+                style.camera.roundness = 0.455;
+                style.camera.custom_scale = crate::engine::geom::v2(1.4, 0.91);
+                style.shadow.angle = 102.;
+                style.shortcuts.show = true;
+                style.shortcuts.size = 2.;
+                settings.teleprompter.opacity = 0.7;
+                settings.teleprompter.set_placement(crate::engine::prompter::Placement::BottomRight);
+                let margin = egui::Margin { left: 21, right: 20, top: if name == "home" { 40 } else { 60 }, bottom: 0 };
+                egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
+                    match name {
+                        "home" => { home::record_settings(ui, &mut settings, &mut Devices::default(), None); }
+                        "camera" => super::inspector::camera(ui, &mut project, true),
+                        "keystrokes" => super::inspector::shortcuts(ui, &mut project, 2),
+                        "teleprompter" => { home::script_settings(ui, &mut settings.teleprompter); }
+                        _ => {
+                            (ed.tab, ed.selection) = match name {
+                                "canvas" => (Tab::Background, Selection::None),
+                                "camera-layout" => (Tab::Camera, Selection::Layout(11)),
+                                "cursor" => (Tab::Cursor, Selection::None),
+                                "zoom" => (Tab::Animation, Selection::Zoom(12)),
+                                "motion" => (Tab::Animation, Selection::None),
+                                "audio" => (Tab::Audio, Selection::None),
+                                "voice-over" => (Tab::Audio, Selection::VoiceOver(13)),
+                                _ => unreachable!(),
+                            };
+                            let before = ed.project.clone();
+                            super::inspector::ui(ui, &mut ed);
+                            assert_eq!(ed.project, before, "Opening {name} changed the project");
+                        }
+                    }
+                });
+            });
+            for (id, deltas) in &out.textures_delta.set {
+                for d in deltas { renderer.update_texture(&gpu.device, &gpu.queue, *id, d); }
+            }
+            out.textures_delta.clear();
+            let path = format!(".artifacts/{name}-{width}@{scale}x.png");
+            save_frame(&gpu, &mut renderer, &ctx, out, (width, height), true, Path::new(&path))?;
+        }
+    }
     Ok(())
 }
 

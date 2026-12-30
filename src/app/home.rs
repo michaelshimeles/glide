@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use egui::{Align, Color32, CornerRadius, Layout, RichText, Sense, Stroke, Ui, vec2};
+use egui::{Color32, CornerRadius, RichText, Sense, Stroke, Ui, vec2};
 use serde::{Deserialize, Serialize};
 
 use super::hotkey::Combo;
 use super::theme::{self, pal};
-use super::widgets::{self, caption, choice, gap, heading_text, toggle_row};
+use super::widgets::{self, caption, gap};
+use super::panel::{self, heading as heading_text, toggle_row};
 use crate::project::{self, Package};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -571,31 +572,10 @@ pub fn window_size_row(ui: &mut Ui, s: &mut Settings, w: &WindowEntry) -> Option
 
 /// Combo box filling the sidebar's width.
 fn combo<T: Clone + PartialEq>(ui: &mut Ui, id: &'static str, value: &mut T, options: &[(T, String)]) {
-    let current = options.iter().find(|(v, _)| v == value).map(|(_, l)| l.as_str()).unwrap_or("Unavailable");
-    ui.scope(|ui| {
-        ui.spacing_mut().interact_size.y = theme::CONTROL_H;
-        // Long names (window titles) end in "…" rather than widen the
-        // sidebar past the window, which pushed the controls out of view.
-        let width = ui.available_width();
-        let r = widgets::combo_box(ui, id, width, current).truncate().show_ui(ui, |ui| {
-            ui.set_max_width(width.max(360.0));
-            for (v, label) in options {
-                if widgets::menu_item(ui, label, v == value).on_hover_text(label).clicked() {
-                    *value = v.clone();
-                }
-            }
-        });
-        r.response.on_hover_text(current);
-    });
+    ui.push_id(id, |ui| panel::dropdown(ui, "", value, options));
 }
 
 const OPTION_W: f32 = 128.0;
-
-fn option_row<T: PartialEq + Copy>(ui: &mut Ui, label: &str, value: &mut T, options: &[(T, &str)]) {
-    widgets::control_row(ui, label, theme::CONTROL_H, |ui| {
-        ui.allocate_ui(vec2(OPTION_W, theme::CONTROL_H), |ui| choice(ui, value, options));
-    });
-}
 
 fn panel_button(ui: &mut Ui, label: &str) -> egui::Response {
     ui.add_sized([ui.available_width(), theme::CONTROL_H], egui::Button::new(label))
@@ -629,7 +609,7 @@ fn normalize_source(s: &mut Settings) -> Action {
 /// Recording setup for the sidebar.
 pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permission_note: Option<&str>) -> Action {
     let mut action = normalize_source(s);
-    ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
+    panel::begin(ui);
     ui.add_space(f32::from(theme::PANEL_INSET));
     if let Some(note) = permission_note {
         egui::Frame::new()
@@ -646,8 +626,7 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
     }
 
     heading_text(ui, "Capture");
-    choice(ui, &mut s.source, &source_options());
-    gap(ui, theme::ROW_GAP);
+    panel::segments(ui, "", &mut s.source, &source_options());
     match s.source {
         SourceKind::Display => {
             let mut displays = vec![(0, "Main display".to_string())];
@@ -718,15 +697,19 @@ pub fn record_settings(ui: &mut Ui, s: &mut Settings, dev: &mut Devices, permiss
         }
     }
 
-    widgets::panel_divider(ui);
-    heading_text(ui, "Camera and audio");
+    panel::divider(ui);
+    heading_text(ui, "Sources");
     toggle_row(ui, "Camera", &mut s.camera);
     if s.camera {
         let mut cams = vec![(None, "System default".to_string())];
         cams.extend(dev.cameras.iter().map(|m| (Some(m.id.clone()), m.name.clone())));
         combo(ui, "cam", &mut s.camera_id, &cams);
         widgets::disclosure("Camera appearance").show(ui, |ui| {
-            if widgets::camera_look(ui, &mut s.camera_style) && !ui.ctx().input(|i| i.pointer.any_down()) {
+            let pending = ui.id().with("pending-camera-save");
+            if widgets::camera_look(ui, &mut s.camera_style) {
+                ui.data_mut(|d| d.insert_temp(pending, true));
+            }
+            if !ui.input(|i| i.pointer.any_down()) && ui.data_mut(|d| d.remove_temp::<bool>(pending)).unwrap_or(false) {
                 action = Action::SaveSettings;
             }
             caption(ui, "Drag the camera in the preview to move it. It snaps to corners.");
@@ -750,126 +733,94 @@ pub(super) fn preview_id() -> egui::Id {
     egui::Id::new("teleprompter-preview")
 }
 
-fn script_settings(ui: &mut Ui, tp: &mut TeleprompterSettings) -> Action {
-    use crate::engine::prompter::{Placement, Script, format_duration};
-    ui.spacing_mut().item_spacing.y = theme::DETAIL_GAP;
-    let mut changed = false;
-    let p = pal(ui);
-    ui.horizontal(|ui| {
-        ui.heading(RichText::new("Teleprompter").font(theme::semibold(theme::BODY)));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            changed |= widgets::switch(ui, "Show teleprompter when recording", &mut tp.enabled).changed();
-        });
-    });
-    caption(ui, "Show the script when recording starts. It stays out of the video.");
-    gap(ui, theme::SECTION_GAP);
-    heading_text(ui, "Script");
-    let border = ui.painter().add(egui::Shape::Noop);
-    let field = egui::Frame::new().inner_margin(12).show(ui, |ui| {
-        const ROWS: usize = 15;
-        let height = ROWS as f32 * ui.text_style_height(&egui::TextStyle::Body).max(16.);
-        egui::ScrollArea::vertical().id_salt("script-text").max_height(height).auto_shrink([false, false]).show(ui, |ui| {
-            let edit = egui::TextEdit::multiline(&mut tp.script)
-                .frame(egui::Frame::NONE).desired_width(f32::INFINITY).desired_rows(ROWS)
-                .hint_text("Type or paste your script…")
-                .font(egui::FontId::proportional(theme::BODY));
-            let response = ui.add(edit);
-            changed |= response.changed();
-            response.has_focus()
-        }).inner
-    });
-    let stroke = if field.inner { Stroke::new(1.5, p.accent_line) } else { Stroke::new(1., p.control_border) };
-    ui.painter().set(border, egui::Shape::rect_filled(field.response.rect, 8, p.field));
-    ui.painter().rect_stroke(field.response.rect, 8, stroke, egui::StrokeKind::Inside);
-    let script = Script::parse(&tp.script);
-    ui.horizontal(|ui| {
-        ui.set_min_height(24.);
-        let count = script.len();
-        let mut summary = format!("{count} {}", if count == 1 { "word" } else { "words" });
-        if count > 0 && tp.auto_scroll {
-            let time = format_duration(script.estimated_duration_secs(tp.wpm as f64).max(1.));
-            summary.push_str(&format!(" · About {time}"));
-        }
-        caption(ui, &summary);
-        if !tp.script.is_empty() {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let clear = widgets::flat_button(ui, "Clear…", None, false);
-                widgets::menu_popup_sized(ui, &clear, widgets::MENU_W).id(egui::Id::new("clear-script-menu")).show(|ui| {
-                    widgets::menu_contents(ui, widgets::MENU_W);
-                    if widgets::menu_item(ui, "Clear entire script", false).clicked() {
-                        tp.script.clear();
-                        changed = true;
-                        ui.close();
-                    }
-                });
-            });
-        }
-    });
-    gap(ui, theme::ROW_GAP);
-    let preview = ui.data(|d| d.get_temp::<bool>(preview_id()).unwrap_or(false));
-    let label = if preview { "Close preview" } else { "Preview teleprompter" };
-    let clicked = panel_button(ui, label).clicked();
-    gap(ui, theme::DETAIL_GAP);
-    caption(ui, if tp.auto_scroll {
-        "Preview uses the microphone to scroll. Nothing is recorded."
-    } else {
-        "Rehearse with the arrows. Nothing is recorded."
-    });
-    widgets::panel_divider(ui);
-    heading_text(ui, "Scrolling");
-    changed |= choice(ui, &mut tp.auto_scroll, &[(true, "Voice activated"), (false, "Manual")]);
-    gap(ui, theme::ROW_GAP);
-    if tp.auto_scroll {
-        caption(ui, "The microphone detects speech. Scrolling pauses when you stop speaking.");
-        gap(ui, theme::ROW_GAP);
-        let mut pace = f64::from(tp.wpm);
-        if widgets::stepped_slider(ui, "Speed", &mut pace, 80.0..=260.0, " wpm", 5.) {
-            tp.wpm = pace as f32;
-            changed = true;
-        }
-    } else {
-        caption(ui, "Use the arrows in the teleprompter to move three words at a time.");
-    }
-    widgets::panel_divider(ui);
-    heading_text(ui, "Appearance");
-    let selected = Placement::GRID.iter().position(|&p| p == tp.placement_enum());
-    if let Some(i) = widgets::position_grid(ui, "Position", selected) {
-        tp.set_placement(Placement::GRID[i]);
-        changed = true;
-    }
-    gap(ui, theme::ROW_GAP);
+pub(super) fn script_settings(ui: &mut Ui, tp: &mut TeleprompterSettings) -> Action {
+    use crate::engine::prompter::Placement;
+    panel::begin(ui);
+    let mut changed = panel::switch(ui, "Teleprompter", &mut tp.enabled, true).changed();
+    let mut preview = ui.data(|d| d.get_temp::<bool>(preview_id()).unwrap_or(false));
+    let clicked = panel::switch(ui, "Show teleprompter preview", &mut preview, false)
+        .on_hover_text("Rehearse without recording. Voice activation uses the microphone.").changed();
     let mut floating = tp.placement_enum() == Placement::Floating;
     if toggle_row(ui, "Floating window", &mut floating) {
         tp.set_placement(if floating { Placement::Floating } else { Placement::Notch });
         changed = true;
     }
-    gap(ui, theme::ROW_GAP);
-    let mut size = f64::from(tp.font_size);
-    if widgets::stepped_slider(ui, "Text size", &mut size, 14.0..=34.0, " pt", 1.) {
-        tp.font_size = size as f32;
+    let mut size = f64::from(tp.font_size) / 20.;
+    if panel::slider(ui, "Text size", &mut size, 0.7..=1.7, 0.05, "×") {
+        tp.font_size = (size * 20.).round() as f32;
         changed = true;
     }
-    gap(ui, theme::ROW_GAP);
     let mut opacity = (f64::from(tp.opacity) * 100.).round();
-    if widgets::stepped_slider(ui, "Opacity", &mut opacity, 25.0..=95.0, "%", 1.) {
+    if panel::slider(ui, "Opacity", &mut opacity, 25.0..=95.0, 1., "%") {
         tp.opacity = (opacity / 100.) as f32;
         changed = true;
     }
+    panel::divider(ui);
+    heading_text(ui, "Script");
+    if !tp.script.is_empty() {
+        let rect = ui.min_rect();
+        let clear = ui.interact(egui::Rect::from_min_size(rect.right_bottom()-vec2(52.,15.), vec2(52.,15.)),
+            ui.id().with("clear-script"), Sense::click());
+        ui.painter().text(clear.rect.right_center(), egui::Align2::RIGHT_CENTER, "Clear…", egui::FontId::proportional(13.), pal(ui).secondary);
+        clear.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Clear script"));
+        widgets::menu_popup_sized(ui, &clear, widgets::MENU_W).id(egui::Id::new("clear-script-menu")).show(|ui| {
+            widgets::menu_contents(ui, widgets::MENU_W);
+            if widgets::menu_item(ui, "Clear entire script", false).clicked() {
+                tp.script.clear();
+                changed = true;
+                ui.close();
+            }
+        });
+    }
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 294.), Sense::hover());
+    panel::pad(ui, rect);
+    let mut editor = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(12.)));
+    let focused = egui::ScrollArea::vertical().id_salt("script-text").auto_shrink(false).show(&mut editor, |ui| {
+        let edit = egui::TextEdit::multiline(&mut tp.script)
+            .frame(egui::Frame::NONE).desired_width(f32::INFINITY).desired_rows(17)
+            .hint_text(RichText::new("Type or paste your script…").color(pal(ui).secondary))
+            .font(egui::FontId::proportional(13.));
+        let response = ui.add(edit);
+        changed |= response.changed();
+        response.has_focus()
+    }).inner;
+    if focused {
+        ui.painter().rect_stroke(rect, 8, Stroke::new(1.5, pal(ui).accent_line), egui::StrokeKind::Inside);
+    }
+    panel::divider(ui);
+    let anchor = Placement::GRID.iter().position(|&p| p == tp.placement_enum()).unwrap_or(1);
+    let (mut x, mut y) = ((anchor % 3) as f64 / 2., (anchor / 3) as f64 / 2.);
+    if panel::position(ui, &mut x, &mut y, true) {
+        tp.set_placement(Placement::GRID[(y * 2.) as usize * 3 + (x * 2.) as usize]);
+        changed = true;
+    }
+    panel::divider(ui);
+    ui.add_space(1.5);
+    heading_text(ui, "Scrolling");
+    ui.add_space(1.5);
+    changed |= panel::dropdown(ui, "Trigger", &mut tp.auto_scroll, &[(true, "Voice activated"), (false, "Manual")]);
+    let mut pace = f64::from(tp.wpm);
+    if panel::slider(ui, "Speed", &mut pace, 80.0..=260.0, 5., "w/m") {
+        tp.wpm = pace as f32;
+        changed = true;
+    }
     if clicked {
-        if preview { Action::ClosePreview } else { Action::PreviewPrompter }
+        if preview { Action::PreviewPrompter } else { Action::ClosePreview }
     } else if changed { Action::SaveSettings } else { Action::None }
 }
 
 fn recording_options(ui: &mut Ui, s: &mut Settings, mut action: Action) -> Action {
-    widgets::panel_divider(ui);
+    panel::divider(ui);
     heading_text(ui, "Recording");
+    panel::segments(ui, "Frame rate", &mut s.fps, &[(30, "30 fps"), (60, "60 fps")]);
+    panel::segments(ui, "Countdown", &mut s.countdown, &[(false, "Off"), (true, "3 sec")]);
     toggle_row(ui, "Record keystrokes", &mut s.keys);
-    gap(ui, theme::ROW_GAP);
-    option_row(ui, "Countdown", &mut s.countdown, &[(false, "Off"), (true, "3 sec")]);
-    gap(ui, theme::ROW_GAP);
-    option_row(ui, "Frame rate", &mut s.fps, &[(30, "30 fps"), (60, "60 fps")]);
-    gap(ui, theme::ROW_GAP);
-    widgets::disclosure("Keyboard shortcuts").show(ui, |ui| {
+    let id = ui.id().with("shortcut-settings");
+    let mut expanded = ui.data(|d| d.get_temp(id).unwrap_or(false));
+    if panel::switch(ui, "Keyboard shortcuts", &mut expanded, false).on_hover_text("Show shortcut settings").changed() {
+        ui.data_mut(|d| d.insert_temp(id, expanded));
+    }
+    if expanded {
         let mut changed = false;
         changed |= shortcut_row(ui, "Start / stop", &mut s.hotkeys.record);
         changed |= shortcut_row(ui, "Pause / resume", &mut s.hotkeys.pause);
@@ -878,9 +829,9 @@ fn recording_options(ui: &mut Ui, s: &mut Settings, mut action: Action) -> Actio
         if changed {
             action = Action::HotkeysChanged;
         }
-    });
+    }
     if matches!(s.source, SourceKind::Display | SourceKind::Area) {
-        widgets::panel_divider(ui);
+        panel::divider(ui);
         heading_text(ui, "Desktop");
         toggle_row(ui, "Hide desktop icons", &mut s.hide_desktop_icons);
         toggle_row(ui, "Hide Dock", &mut s.hide_dock);
@@ -1315,8 +1266,7 @@ fn capture_strip(ui: &mut Ui, s: &mut Settings, dev: &Devices, live: &LiveView) 
 fn bubble_rect(style: &crate::project::model::CameraStyle, frame: egui::Rect, cam: egui::Vec2) -> egui::Rect {
     use crate::engine::{camera, geom::v2};
     let out = v2(frame.width() as f64, frame.height() as f64);
-    let aspect = camera::aspect(style, v2(cam.x as f64, cam.y as f64));
-    let r = camera::bubble_rect(out, aspect, style.size, style.position);
+    let r = camera::bubble_at(style, &[], out, v2(cam.x as f64, cam.y as f64), 0., false);
     egui::Rect::from_min_size(frame.min + vec2(r.x as f32, r.y as f32), vec2(r.w as f32, r.h as f32))
 }
 
@@ -1383,9 +1333,9 @@ fn camera_bubble(ui: &mut Ui, style: &mut crate::project::model::CameraStyle, fr
     }
     let bw = (style.border.max(0.0) as f32 * k).round().min(bubble.width().min(bubble.height()) / 2.0);
     if bw > 0.0 {
-        let [r, g, b, _] = style.border_color.0;
+        let [r, g, b, a] = style.border_color.0;
         let pts = widgets::bubble_outline(bubble, radius, n);
-        painter.add(outline_mesh(&pts, bubble.center(), egui::TextureId::default(), Color32::from_rgb(r, g, b), |_| egui::epaint::WHITE_UV));
+        painter.add(outline_mesh(&pts, bubble.center(), egui::TextureId::default(), Color32::from_rgba_unmultiplied(r, g, b, a), |_| egui::epaint::WHITE_UV));
     }
     let inner = bubble.shrink(bw);
     // Centre crop of the camera to the bubble's aspect, mirrored if asked.
@@ -1443,12 +1393,11 @@ pub fn start_view(
     egui::Panel::right("start-sidebar")
         .exact_size(SIDEBAR_W)
         .resizable(false)
-        .frame(egui::Frame::new().fill(p.sidebar).inner_margin(egui::Margin { left: theme::PANEL_INSET, right: 4, top: 0, bottom: 6 }))
+        .frame(egui::Frame::new().fill(if *show_script { p.inspector } else { p.sidebar }).inner_margin(panel::MARGIN))
         .show(ui, |ui| {
             widgets::set_slider_background(ui, p.sidebar);
             egui::ScrollArea::vertical().id_salt(("setup", *show_script)).auto_shrink(false).show(ui, |ui| {
-                let width = SIDEBAR_W - 2.0 * f32::from(theme::PANEL_INSET);
-                ui.set_max_width(width);
+                ui.set_max_width(panel::WIDTH);
                 if *show_script {
                     ui.add_space(f32::from(theme::PANEL_INSET));
                     chrome.script_panel(ui);
@@ -1541,7 +1490,8 @@ mod tests {
             }, |ui| action = script_settings(ui, &mut tp));
             (text_shapes(&out), action)
         };
-        for (open, title) in [(false, "Preview teleprompter"), (true, "Close preview")] {
+        for open in [false, true] {
+            let title = "Show teleprompter preview";
             ctx.data_mut(|d| d.insert_temp(preview_id(), open));
             let (texts, _) = render(vec![]);
             let label = texts.iter().find(|t| t.0 == title).unwrap();
@@ -1575,9 +1525,9 @@ mod tests {
                     });
                 });
                 let has = |label: &str| output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label));
-                assert_eq!(has("Speed"), auto_scroll);
+                assert!(has("Speed"));
                 if offset > 0. {
-                    assert!(has("Position") && has("Floating window") && has("Opacity"));
+                    assert!(has("Position") && has("Opacity"));
                 }
             }
             assert_eq!(tp, before);

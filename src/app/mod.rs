@@ -29,6 +29,7 @@ pub mod updater;
 pub mod voiceover;
 pub mod recbar;
 pub mod widgets;
+mod panel;
 pub mod winpick;
 
 /// Headless tests inspect shapes and events without a renderer.

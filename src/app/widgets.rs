@@ -1215,7 +1215,7 @@ pub fn color_row(ui: &mut Ui, label: &str, c: &mut crate::project::model::Color)
     });
 }
 
-fn color_hex(ui: &mut Ui, c: &mut crate::project::model::Color) {
+pub(super) fn color_hex(ui: &mut Ui, c: &mut crate::project::model::Color) {
     let id = ui.auto_id_with("color-hex");
     let mut hex = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| c.hex());
     let response = ui.add_sized([96.0, theme::CONTROL_H], singleline_text_edit(&mut hex));
@@ -1385,14 +1385,6 @@ pub fn bubble_outline(rect: egui::Rect, radius: f32, n: f32) -> Vec<egui::Pos2> 
     pts
 }
 
-/// A small icon of a camera shape (with the current roundness).
-fn shape_icon(ui: &Ui, rect: egui::Rect, c: &crate::project::model::CameraStyle, color: Color32) {
-    let (w, h) = if c.shape.is_square() { (16.0, 16.0) } else { (22.0, 13.0) };
-    let r = egui::Rect::from_center_size(rect.center(), vec2(w, h));
-    let pts = bubble_outline(r, c.radius(w as f64, h as f64) as f32, c.squircle_exponent() as f32);
-    ui.painter().add(egui::Shape::closed_line(pts, Stroke::new(1.5, color)));
-}
-
 /// Show a normalized value as a percentage without rounding untouched values.
 pub fn percent(ui: &mut Ui, label: &str, value: &mut f64, limits: std::ops::RangeInclusive<f64>) -> bool {
     let mut pct = *value * 100.;
@@ -1450,61 +1442,9 @@ pub fn position_picker(ui: &mut Ui, label: &str, x: &mut f64, y: &mut f64, room:
 }
 
 pub fn camera_look(ui: &mut Ui, c: &mut crate::project::model::CameraStyle) -> bool {
-    use crate::project::model::{CameraAspect, CameraShape, CameraStyle};
     let before = *c;
-    let p = pal(ui);
-    ui.spacing_mut().item_spacing.y = theme::ROW_GAP;
-    heading_text(ui, "Shape");
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
-        let bw = ((ui.available_width() - 16.0) / 5.0).max(30.0);
-        for shape in CameraShape::ALL {
-            let sel = c.shape == shape;
-            let (rect, resp) = ui.allocate_exact_size(vec2(bw, 30.0), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, shape.label()));
-            let fill = if sel { theme::accent() } else if resp.hovered() { p.hover } else { p.control };
-            ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
-            shape_icon(ui, rect, &CameraStyle { shape, ..*c }, if sel { theme::ON_YELLOW } else { p.text });
-            if resp.has_focus() {
-                ui.painter().rect_stroke(rect, 6, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
-            }
-            if resp.on_hover_text(shape.label()).clicked() {
-                c.shape = shape;
-            }
-        }
-    });
-    if !c.shape.is_square() {
-        row(ui, "Aspect ratio", |ui| {
-            combo_box(ui, "camera-aspect", theme::PROPERTY_W, match c.aspect {
-                CameraAspect::Original => "Original", CameraAspect::Vertical => "9:16",
-                CameraAspect::Horizontal => "16:9", CameraAspect::Square => "1:1",
-            }).show_ui(ui, |ui| {
-                for (value, name) in [(CameraAspect::Original, "Original"), (CameraAspect::Horizontal, "16:9"), (CameraAspect::Vertical, "9:16"), (CameraAspect::Square, "1:1")] {
-                    selectable_value(ui, &mut c.aspect, value, name);
-                }
-            });
-        });
-    }
-    if c.shape.uses_roundness() {
-        let mut radius = c.roundness * 2.;
-        if percent(ui, "Roundness", &mut radius, 0.0..=1.0) {
-            c.roundness = radius / 2.;
-        }
-    }
-    divided_section(ui, "Size and position", |ui| {
-        percent(ui, "Size", &mut c.size, 0.1..=0.8);
-        percent(ui, "During zoom", &mut c.zoom_scale, 0.3..=1.0);
-        position_picker(ui, "Position", &mut c.position.x, &mut c.position.y, (1., 1.));
-        percent(ui, "Horizontal", &mut c.position.x, 0.0..=1.0);
-        percent(ui, "Vertical", &mut c.position.y, 0.0..=1.0);
-    });
-    divided_section(ui, "Effects", |ui| {
-        stepped_slider(ui, "Border width", &mut c.border, 0.0..=20.0, " px", 1.);
-        if c.border > 0. {
-            color_row(ui, "Border color", &mut c.border_color);
-        }
-        toggle_row(ui, "Shadow", &mut c.shadow);
-        toggle_row(ui, "Mirror camera", &mut c.mirror);
-    });
+    super::panel::begin(ui);
+    super::panel::camera_look(ui, c);
+    super::panel::switch(ui, "Shadow", &mut c.shadow, true);
     *c != before
 }

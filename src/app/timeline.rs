@@ -280,8 +280,13 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             let b = (a + vo.playback_ms()).min(map.duration());
             if b > a {
                 let r = Rect::from_min_max(pos2(x_of(a) + 2.0, clip_row.bottom() - 7.0), pos2(x_of(b) - 2.0, clip_row.bottom() - 3.0));
-                painter.rect_filled(r.expand(1.), 3, theme::ON_YELLOW);
+                let selected = ed.selection == Selection::VoiceOver(vo.id);
+                painter.rect_filled(r.expand(if selected { 2. } else { 1. }), 3, if selected { Color32::WHITE } else { theme::ON_YELLOW });
                 painter.rect_filled(r, CornerRadius::same(2), theme::YELLOW);
+                if pointer.is_some_and(|pos| r.expand(3.).contains(pos)) {
+                    hover_cursor = Some(egui::CursorIcon::PointingHand);
+                    hit = Some((Selection::VoiceOver(vo.id), None));
+                }
             }
         }
 
@@ -687,6 +692,10 @@ mod tests {
         let first_layout = ed.selection;
         ed.add_camera_layout();
         let second_layout = ed.selection;
+        let voice_id = ed.project.timeline.new_id();
+        ed.project.timeline.voiceovers.push(crate::project::model::VoiceOver {
+            id: voice_id, start: 0., duration: 1900., ..Default::default()
+        });
         let ctx = egui::Context::default();
         theme::apply(&ctx);
         let frame = |ed: &mut Editor, events| crate::app::test_frame(&ctx, RawInput {
@@ -710,10 +719,12 @@ mod tests {
         }
         ed.seek(0.);
         for (row, lane, expected, label) in [
+            (0, 0, Selection::VoiceOver(voice_id), "Delete voice-over"),
             (2, 0, first_mask, "Delete mask"), (2, 1, second_mask, "Delete mask"),
             (3, 0, first_layout, "Delete camera layout"), (3, 1, second_layout, "Delete camera layout"),
         ] {
-            let y = RULER_H + 2. + row as f32 * (TRACK_H + GAP) + (lane as f32 + 0.5) * TRACK_H / 2.;
+            let offset = if row == 0 { TRACK_H - 5. } else { (lane as f32 + 0.5) * TRACK_H / 2. };
+            let y = RULER_H + 2. + row as f32 * (TRACK_H + GAP) + offset;
             let pos = pos2(90., y);
             ed.selection = Selection::None;
             click(&mut ed, pos, PointerButton::Primary);

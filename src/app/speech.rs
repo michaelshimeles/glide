@@ -307,10 +307,11 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
             let detail = if busy { "Analysing speech…".to_owned() } else { summary(tl) };
             detail_row(ui, None, egui::Label::new(title), &detail, |ui, _| button(ui));
         } else {
-            // Give the longer disclosure about uploading audio the full panel width.
-            ui.horizontal(|ui| {
-                ui.label(title);
-                ui.with_layout(egui::Layout::right_to_left(Align::Center), button);
+            super::panel::title(ui, "Remove fillers");
+            ui.add_enabled_ui(enabled && (available || saved), |ui| {
+                if super::panel::action(ui, label).on_hover_text(tip).clicked() {
+                    action = Some(command);
+                }
             });
             if saved {
                 caption(ui, "Saved cuts can be reapplied offline.");

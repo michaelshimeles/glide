@@ -194,6 +194,18 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// Inspector coordinates are relative to the cropped screen, as in manual zooms.
+    pub fn zoom_target(&self, zoom: &crate::project::model::Zoom, source_ms: f64) -> Vec2 {
+        use crate::project::model::ZoomMode;
+        let crop = self.sizes.crop;
+        let point = match zoom.mode {
+            ZoomMode::Manual { target } => return target,
+            ZoomMode::Auto => zoom::auto_focus(zoom, &self.events, &self.sizes, source_ms),
+            ZoomMode::FollowMouse => Self::cursor_model(&self.events, &self.project, &self.map, self.duration).target(source_ms),
+        };
+        (point.unwrap_or_else(|| crop.center()) - crop.min()).div(crop.size()).clamp(0., 1.)
+    }
+
     pub fn new(project: Project, rec: &Recording, fps: f64) -> Self {
         let (w, h) = rec.screen_size();
         let sizes = Sizes::new(&project.style, v2(w, h));
@@ -250,16 +262,20 @@ impl Scene {
         (playback_ms * self.fps / 1000.0).round() as i64
     }
 
+    fn cursor_model<'a>(events: &'a Events, project: &'a Project, map: &TimeMap, duration: f64) -> CursorModel<'a> {
+        CursorModel {
+            events,
+            style: &project.style.cursor,
+            slices: &project.timeline.slices,
+            source_start: map.source_start(),
+            source_end: map.source_end().min(duration),
+        }
+    }
+
     fn screen_values(&mut self, f: i64) -> Vec<f64> {
         let (map, sizes, tl, events) = (&self.map, &self.sizes, &self.project.timeline, &self.events);
         let spring = self.project.style.screen_spring;
-        let cm = CursorModel {
-            events,
-            style: &self.project.style.cursor,
-            slices: &tl.slices,
-            source_start: map.source_start(),
-            source_end: map.source_end().min(self.duration),
-        };
+        let cm = Self::cursor_model(events, &self.project, map, self.duration);
         self.anim.screen.values_at(f, |pb| {
             let src = map.to_source(pb);
             let focus = zoom::focus_at(tl, events, sizes, src, cm.target(src));
@@ -270,13 +286,7 @@ impl Scene {
 
     fn cursor_values(&mut self, f: i64) -> Vec<f64> {
         let map = &self.map;
-        let cm = CursorModel {
-            events: &self.events,
-            style: &self.project.style.cursor,
-            slices: &self.project.timeline.slices,
-            source_start: map.source_start(),
-            source_end: map.source_end().min(self.duration),
-        };
+        let cm = Self::cursor_model(&self.events, &self.project, map, self.duration);
         self.anim.cursor.values_at(f, |pb| {
             let src = map.to_source(pb);
             let p = cm.target(src).unwrap_or_default();
@@ -291,6 +301,12 @@ impl Scene {
         let pad = Vec2::splat(self.sizes.pad);
         let min = pad + body.min() + v2(v[1], v[2]);
         (Rect::from_min_size(min, body.size() * v[0]).scale_about_origin(k), v[0])
+    }
+
+    pub fn zoom_target_at_preview(&mut self, playback_ms: f64, at: Vec2) -> Vec2 {
+        let window = self.window_rect(self.frame_index(playback_ms), 1.).0;
+        let point = self.output_to_screen(at.mul(self.sizes.output), window);
+        (point - self.sizes.crop.min()).div(self.sizes.crop.size()).clamp(0., 1.)
     }
 
     /// Map an output-pixel point back to screen-video pixels given the window rect.
@@ -723,6 +739,21 @@ mod tests {
         let mut s = Scene::new(p, &rec, 60.0);
         let f = s.frame(2600.0, 1080.0);
         assert!(f.window.blur.zoom > 0.0 || f.window.blur.velocity.length() > 0.0);
+    }
+
+    #[test]
+    fn zoom_focus_tracks_loop_and_inset_preview_clicks() {
+        let mut project = Project::default();
+        project.style.inset.padding = 40.;
+        project.style.cursor.loop_ms = Some(1000.);
+        let mut scene = Scene::new(project, &recording(), 60.);
+        let zoom = crate::project::model::Zoom { mode: crate::project::model::ZoomMode::FollowMouse, ..Default::default() };
+        assert_eq!(scene.zoom_target(&zoom, 9500.), scene.zoom_target(&zoom, 0.));
+        let target = v2(0.13, 0.82);
+        let window = scene.frame(0., scene.sizes.output.y).window.rect;
+        let at = scene.screen_to_output(scene.sizes.crop.at(target), window).div(scene.sizes.output);
+        let got = scene.zoom_target_at_preview(0., at);
+        assert!((got.x - target.x).abs() < 1e-8 && (got.y - target.y).abs() < 1e-8);
     }
 
     #[test]
