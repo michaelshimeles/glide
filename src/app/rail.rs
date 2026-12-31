@@ -52,13 +52,13 @@ fn icon(tab: Option<Tab>) -> Icon {
     match tab {
         None => Icon::Screencast,
         Some(Tab::Background) => Icon::Palette,
-        Some(Tab::Cursor) => Icon::CursorClick,
-        Some(Tab::Camera) => Icon::VideoCamera,
-        Some(Tab::Animation) => Icon::GaugeHigh,
-        Some(Tab::Audio) => Icon::Waveform,
+        Some(Tab::Cursor) => Icon::Cursor,
+        Some(Tab::Camera) => Icon::Camera,
+        Some(Tab::Animation) => Icon::Bolt,
+        Some(Tab::Audio) => Icon::VolumeHigh,
         Some(Tab::Transcript) => Icon::ClosedCaptioning,
         Some(Tab::Shortcuts) => Icon::Keyboard,
-        Some(Tab::Teleprompter) => Icon::AlignTextLeft,
+        Some(Tab::Teleprompter) => Icon::CardStack,
     }
 }
 
@@ -133,6 +133,28 @@ mod tests {
             }).unwrap();
             assert_eq!(rail.top(), 800. - rail.right());
         }
+    }
+
+    #[test]
+    fn editor_rail_paints_the_svg_repo_navigation_glyphs() {
+        let ctx = egui::Context::default();
+        super::super::theme::apply(&ctx);
+        let out = crate::app::test_frame(&ctx, egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(800., 600.))),
+            ..Default::default()
+        }, |ui| { editor(ui, None); });
+        let painted: std::collections::BTreeSet<_> = out.shapes.iter().filter_map(|s| match &s.shape {
+            egui::Shape::Mesh(m) if m.texture_id != egui::TextureId::default() => Some(m.texture_id),
+            _ => None,
+        }).collect();
+        let expected: std::collections::BTreeSet<_> = [
+            "palette", "camera", "volume-high", "card-stack",
+            "closed-captioning", "cursor", "bolt", "keyboard",
+        ].iter().map(|slug| {
+            ctx.data(|d| d.get_temp::<egui::TextureHandle>(egui::Id::new(("chunk-icon", *slug))))
+                .unwrap_or_else(|| panic!("rail did not load the {slug} mask")).id()
+        }).collect();
+        assert_eq!(painted, expected);
     }
 
     #[test]

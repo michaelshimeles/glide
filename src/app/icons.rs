@@ -9,6 +9,9 @@ use egui::{Color32, ColorImage, Id, Mesh, Pos2, Rect, TextureHandle, TextureOpti
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
     Ban,
+    Bolt,
+    Camera,
+    CardStack,
     CursorClick,
     Palette,
     GaugeHigh,
@@ -74,6 +77,9 @@ impl Icon {
         match self {
             Self::Activity => "activity",
             Self::Ban => "ban",
+            Self::Bolt => "bolt",
+            Self::Camera => "camera",
+            Self::CardStack => "card-stack",
             Self::CursorClick => "cursor-click",
             Self::Palette => "palette",
             Self::GaugeHigh => "gauge-high",
@@ -146,6 +152,9 @@ impl Icon {
         icons!(
             Activity => "activity",
             Ban => "ban",
+            Bolt => "bolt",
+            Camera => "camera",
+            CardStack => "card-stack",
             CursorClick => "cursor-click",
             Palette => "palette",
             GaugeHigh => "gauge-high",
@@ -277,10 +286,28 @@ mod tests {
         assert_eq!(hash, 0x032bbd0628073ba8);
     }
 
+    fn fnv1a_rgba(icon: Icon) -> u64 {
+        let img = image::load_from_memory(icon.png()).unwrap().to_rgba8();
+        img.as_raw().iter().fold(0xcbf29ce484222325_u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+        })
+    }
+
+    #[test]
+    fn navigation_rail_masks_match_their_svg_repo_sources() {
+        // FNV-1a over the RGBA pixels of the white 64px resvg renders of the
+        // SVG Repo assets chosen for the navigation rail:
+        assert_eq!(fnv1a_rgba(Icon::VolumeHigh), 0xf5f4858da9cae65b, "https://www.svgrepo.com/show/535722/volume-high.svg");
+        assert_eq!(fnv1a_rgba(Icon::Camera), 0xc2c6396999875fe5, "https://www.svgrepo.com/show/535246/camera.svg");
+        assert_eq!(fnv1a_rgba(Icon::Cursor), 0xdaa555030d6384dc, "https://www.svgrepo.com/show/535338/cursor.svg");
+        assert_eq!(fnv1a_rgba(Icon::Bolt), 0xe12c8629dc452205, "https://www.svgrepo.com/show/535218/bolt.svg");
+        assert_eq!(fnv1a_rgba(Icon::CardStack), 0x5028ca88c790d6a5, "https://www.svgrepo.com/show/535248/card-stack.svg");
+    }
+
     #[test]
     fn every_icon_decodes_to_a_64_pixel_mask() {
         for icon in [
-            Icon::Ban, Icon::CursorClick, Icon::Palette, Icon::GaugeHigh,
+            Icon::Ban, Icon::Bolt, Icon::Camera, Icon::CardStack, Icon::CursorClick, Icon::Palette, Icon::GaugeHigh,
             Icon::Activity, Icon::AlignTextLeft, Icon::AngleDown, Icon::AngleLeft, Icon::AngleRight,
             Icon::ArrowDownLeft, Icon::ArrowDownRight, Icon::ArrowRotateLeft, Icon::ArrowRotateRight,
             Icon::ArrowsRepeat, Icon::ArrowsRotateClockwise, Icon::ArrowULeftUp, Icon::ArrowURightUp, Icon::ArrowUpLeft, Icon::ArrowUpRight, Icon::Checkmark,
