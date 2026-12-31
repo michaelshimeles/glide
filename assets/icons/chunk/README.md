@@ -8,6 +8,7 @@ Each PNG here is a 64×64 white alpha mask rasterized from the 16×16 SVG for ti
 
 The navigation rail additionally uses these SVG Repo assets (public domain):
 
+- `align-text-justify.png` — https://www.svgrepo.com/show/535128/align-text-justify.svg
 - `camera.png` — https://www.svgrepo.com/show/535246/camera.svg
 - `bolt.png` — https://www.svgrepo.com/show/535218/bolt.svg
 - `card-stack.png` — https://www.svgrepo.com/show/535248/card-stack.svg

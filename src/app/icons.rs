@@ -17,6 +17,7 @@ pub enum Icon {
     GaugeHigh,
     Activity,
     AlignTextLeft,
+    AlignTextJustify,
     AngleDown,
     AngleLeft,
     AngleRight,
@@ -84,6 +85,7 @@ impl Icon {
             Self::Palette => "palette",
             Self::GaugeHigh => "gauge-high",
             Self::AlignTextLeft => "align-text-left",
+            Self::AlignTextJustify => "align-text-justify",
             Self::AngleDown => "angle-down",
             Self::AngleLeft => "angle-left",
             Self::AngleRight => "angle-right",
@@ -159,6 +161,7 @@ impl Icon {
             Palette => "palette",
             GaugeHigh => "gauge-high",
             AlignTextLeft => "align-text-left",
+            AlignTextJustify => "align-text-justify",
             AngleDown => "angle-down",
             AngleLeft => "angle-left",
             AngleRight => "angle-right",
@@ -297,6 +300,7 @@ mod tests {
     fn navigation_rail_masks_match_their_svg_repo_sources() {
         // FNV-1a over the RGBA pixels of the white 64px resvg renders of the
         // SVG Repo assets chosen for the navigation rail:
+        assert_eq!(fnv1a_rgba(Icon::AlignTextJustify), 0x9be96fe30f390d25, "https://www.svgrepo.com/show/535128/align-text-justify.svg");
         assert_eq!(fnv1a_rgba(Icon::VolumeHigh), 0xf5f4858da9cae65b, "https://www.svgrepo.com/show/535722/volume-high.svg");
         assert_eq!(fnv1a_rgba(Icon::Camera), 0xc2c6396999875fe5, "https://www.svgrepo.com/show/535246/camera.svg");
         assert_eq!(fnv1a_rgba(Icon::Cursor), 0xdaa555030d6384dc, "https://www.svgrepo.com/show/535338/cursor.svg");
@@ -308,7 +312,7 @@ mod tests {
     fn every_icon_decodes_to_a_64_pixel_mask() {
         for icon in [
             Icon::Ban, Icon::Bolt, Icon::Camera, Icon::CardStack, Icon::CursorClick, Icon::Palette, Icon::GaugeHigh,
-            Icon::Activity, Icon::AlignTextLeft, Icon::AngleDown, Icon::AngleLeft, Icon::AngleRight,
+            Icon::Activity, Icon::AlignTextLeft, Icon::AlignTextJustify, Icon::AngleDown, Icon::AngleLeft, Icon::AngleRight,
             Icon::ArrowDownLeft, Icon::ArrowDownRight, Icon::ArrowRotateLeft, Icon::ArrowRotateRight,
             Icon::ArrowsRepeat, Icon::ArrowsRotateClockwise, Icon::ArrowULeftUp, Icon::ArrowURightUp, Icon::ArrowUpLeft, Icon::ArrowUpRight, Icon::Checkmark,
             Icon::Circle, Icon::CirclePause, Icon::CircleStop, Icon::ClosedCaptioning, Icon::Cog, Icon::Crop,

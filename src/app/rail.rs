@@ -56,7 +56,7 @@ fn icon(tab: Option<Tab>) -> Icon {
         Some(Tab::Camera) => Icon::Camera,
         Some(Tab::Animation) => Icon::Bolt,
         Some(Tab::Audio) => Icon::VolumeHigh,
-        Some(Tab::Transcript) => Icon::ClosedCaptioning,
+        Some(Tab::Transcript) => Icon::AlignTextJustify,
         Some(Tab::Shortcuts) => Icon::Keyboard,
         Some(Tab::Teleprompter) => Icon::CardStack,
     }
@@ -149,7 +149,7 @@ mod tests {
         }).collect();
         let expected: std::collections::BTreeSet<_> = [
             "palette", "camera", "volume-high", "card-stack",
-            "closed-captioning", "cursor", "bolt", "keyboard",
+            "align-text-justify", "cursor", "bolt", "keyboard",
         ].iter().map(|slug| {
             ctx.data(|d| d.get_temp::<egui::TextureHandle>(egui::Id::new(("chunk-icon", *slug))))
                 .unwrap_or_else(|| panic!("rail did not load the {slug} mask")).id()
