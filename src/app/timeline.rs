@@ -841,9 +841,11 @@ mod tests {
             }
         }
         ed.seek(0.);
-        let hover = pos2(GUTTER + 65., RULER_H + 10.);
+        let hover = pos2(GUTTER + 100., RULER_TOP_INSET + LABEL_H / 2.);
         let output = frame(&mut ed, vec![Event::PointerMoved(hover)]);
         assert_eq!(ed.playhead, 0.);
+        assert!(output.shapes.iter().any(|s| matches!(&s.shape,
+            egui::Shape::Text(t) if t.galley.text() == "0:01" && Rect::from_min_size(t.pos, t.galley.size()).contains(hover))));
         for x in [GUTTER, hover.x] {
             assert!(output.shapes.iter().any(|s| matches!(&s.shape,
                 egui::Shape::LineSegment { points, stroke } if stroke.width == 1.

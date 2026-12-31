@@ -8,14 +8,14 @@ use crate::project::model::Shadow;
 
 const STAGE: f32 = 288.0;
 const DIRECTIONS: [(&str, f64, f32, f32); 8] = [
-    ("Top left", 225.0, -116.0, -116.0),
-    ("Top", 270.0, 0.0, -116.0),
-    ("Top right", 315.0, 116.0, -116.0),
-    ("Left", 180.0, -116.0, 0.0),
-    ("Right", 0.0, 116.0, 0.0),
-    ("Bottom left", 135.0, -116.0, 116.0),
-    ("Bottom", 90.0, 0.0, 116.0),
-    ("Bottom right", 45.0, 116.0, 116.0),
+    ("Top left", 225.0, 0., 0.),
+    ("Top", 270.0, 0.5, 0.),
+    ("Top right", 315.0, 1., 0.),
+    ("Left", 180.0, 0., 0.5),
+    ("Right", 0.0, 1., 0.5),
+    ("Bottom left", 135.0, 0., 1.),
+    ("Bottom", 90.0, 0.5, 1.),
+    ("Bottom right", 45.0, 1., 1.),
 ];
 
 #[derive(Clone, Copy)]
@@ -95,7 +95,7 @@ pub(super) fn controls(ui: &mut Ui, shadow: &mut Shadow) {
 }
 
 fn snap_point(rect: Rect, x: f32, y: f32) -> Pos2 {
-    rect.center() + rect.shrink(18.).size() * (vec2(x, y) / 232.)
+    rect.shrink(18.).lerp_inside(vec2(x, y))
 }
 
 fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
@@ -573,7 +573,7 @@ mod tests {
                 && circle.radius == 11.0
                 && circle.stroke.width == 1.5
                 && circle.stroke.color == p.text)));
-        let dot_center = snap_point(rect, 116.0, 0.0);
+        let dot_center = snap_point(rect, 1., 0.5);
         let over_dot = render(&ctx, &mut shadow, vec![Event::PointerMoved(dot_center)]);
         assert!(over_dot.shapes.iter().any(|shape| matches!(&shape.shape, Shape::Circle(circle)
             if (circle.center - dot_center).length() < 0.01
@@ -640,8 +640,11 @@ mod tests {
     #[test]
     fn default_torch_hides_only_the_nearby_snap_dot() {
         let geometry = geometry(&Shadow::default());
-        assert!((vec2(0.0, -116.0) - geometry.torch).length() < 34.0);
-        assert!((vec2(-116.0, -116.0) - geometry.torch).length() >= 34.0);
+        let rect = Rect::from_min_size(Pos2::ZERO, vec2(277., 172.));
+        for (name, _, x, y) in DIRECTIONS {
+            let offset = pointer_offset(rect, snap_point(rect, x, y));
+            assert_eq!((offset - geometry.torch).length() < 34., name == "Top");
+        }
     }
 
     #[test]
@@ -703,7 +706,7 @@ mod tests {
         theme::apply(&ctx);
         let mut shadow = Shadow::default();
         let (_, rect) = render_stage(&ctx, &mut shadow, vec![]);
-        let top_left = snap_point(rect, -116.0, -116.0);
+        let top_left = snap_point(rect, 0., 0.);
         for pos in [top_left] {
             render(
                 &ctx,
