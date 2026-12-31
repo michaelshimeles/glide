@@ -323,11 +323,14 @@ fn paint_beam(painter: &egui::Painter, rect: Rect, shadow: &Shadow, geometry: Ge
     let perpendicular = vec2(-geometry.uy, geometry.ux);
     let blur = shadow.blur.clamp(0.0, 100.0) as f32;
     let intensity = shadow.intensity.clamp(0.0, 1.5) as f32;
-    let width = 196.0 + blur * 0.8;
+    // Keep the far edge beyond the stage at every rotation, including its stroke.
+    let reach = (rect.size().length() * 0.5 + 2.) * STAGE / rect.height();
+    let spread = (225. + blur * 0.8) / 286.;
+    let width = 11. + (reach + 86.) * spread;
     let points = [
         (-86.0, -11.0),
-        (200.0, -width - 40.0),
-        (200.0, width + 40.0),
+        (reach, -width),
+        (reach, width),
         (-86.0, 11.0),
     ]
     .map(|(distance, offset)| map_point(rect, u * distance + perpendicular * offset));
@@ -554,6 +557,25 @@ mod tests {
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
             Shape::Text(text) if text.galley.text().contains("100")
         )));
+    }
+
+    #[test]
+    fn beam_reaches_past_every_corner_as_the_light_rotates() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        for angle in (0..360).step_by(5).chain([344]) {
+            let mut shadow = Shadow { angle: angle as f64, ..Default::default() };
+            let (out, rect) = render_stage(&ctx, &mut shadow, vec![]);
+            let beam = out.shapes.iter().find_map(|s| match &s.shape {
+                Shape::Mesh(m) if m.vertices.len() == 4 && m.vertices[0].color.r() > 0 => Some(m),
+                _ => None,
+            }).unwrap();
+            let direction = Vec2::angled((angle as f32).to_radians());
+            let end = beam.vertices[1].pos;
+            for corner in [rect.left_top(), rect.right_top(), rect.left_bottom(), rect.right_bottom()] {
+                assert!((end - corner).dot(direction) > 1., "beam ends inside the stage at {angle}°");
+            }
+        }
     }
 
     #[test]
