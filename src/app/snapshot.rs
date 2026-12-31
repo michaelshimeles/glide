@@ -197,6 +197,11 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
             ..Default::default()
         };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
+        if shot.menu.as_deref() == Some("hover-transcript") {
+            let x = w - theme::PANEL_W - super::rail::WIDTH / 2.;
+            let y = theme::TOOLBAR_H + 30. + 4. * 38.;
+            input.events.push(egui::Event::PointerMoved(egui::pos2(x, y)));
+        }
         if let Some(pos) = shot.menu.as_deref().and_then(menu_click_pos) {
             let button = |pressed| egui::Event::PointerButton {
                 pos,

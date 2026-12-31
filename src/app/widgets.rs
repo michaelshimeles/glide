@@ -49,7 +49,8 @@ pub fn inspector_scroll_style(ui: &mut Ui) {
 pub fn left_tooltip(ui: &Ui, response: &Response, gap: f32, label: &str) {
     let frame = egui::Frame::popup(ui.style())
         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-        .inner_margin(egui::Margin::symmetric(12, 8))
+        .inner_margin(theme::TOOLTIP_INSET)
+        .corner_radius(7)
         .shadow(egui::epaint::Shadow::NONE);
     egui::Popup::from_response(response)
         .kind(egui::PopupKind::Tooltip)
@@ -59,7 +60,7 @@ pub fn left_tooltip(ui: &Ui, response: &Response, gap: f32, label: &str) {
         .interactable(false)
         .show(|ui| {
             ui.set_max_width(240.);
-            ui.label(theme::text(theme::TypeRole::Body, label, pal(ui).text));
+            ui.label(label);
         });
 }
 

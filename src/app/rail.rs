@@ -93,6 +93,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn transcript_tooltip_has_compact_balanced_padding() {
+        let ctx = egui::Context::default();
+        super::super::theme::apply(&ctx);
+        let render = |events| crate::app::test_frame(&ctx, egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(800., 600.))),
+            events,
+            ..Default::default()
+        }, |ui| { editor(ui, None); });
+        render(vec![]);
+        render(vec![egui::Event::PointerMoved(egui::pos2(774., 182.))]);
+        let out = render(vec![]);
+        let text = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Transcript" => Some(egui::Rect::from_min_size(t.pos, t.galley.size())),
+            _ => None,
+        }).unwrap();
+        let frame = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Rect(r) if r.rect.contains_rect(text) && r.rect.height() < 50. => Some(r.rect),
+            _ => None,
+        }).unwrap();
+        assert!((frame.center() - text.center()).length() <= 1.);
+        assert!((frame.width() - text.width() - 16.).abs() <= 1., "{frame:?} {text:?}");
+        assert!((frame.height() - text.height() - 10.).abs() <= 1., "{frame:?} {text:?}");
+    }
+
+    #[test]
     fn hover_shows_panel_name_on_the_left_without_a_delay() {
         let ctx = egui::Context::default();
         super::super::theme::apply(&ctx);

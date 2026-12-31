@@ -101,6 +101,8 @@ pub const SECONDARY: f32 = CAPTION;
 /// Layout distances use logical points. Control sizes follow macOS metrics.
 pub const GRID: f32 = 4.0;
 pub const PANEL_INSET: i8 = (5. * GRID) as i8;
+/// The popup border contributes one more point on each side.
+pub const TOOLTIP_INSET: egui::Margin = egui::Margin::symmetric(7, 4);
 pub const PANEL_W: f32 = 320.0;
 pub const CONTROL_H: f32 = 30.0;
 pub const PROPERTY_W: f32 = 172.0;
@@ -278,7 +280,8 @@ fn style_for(s: &mut egui::Style, dark: bool) {
     s.spacing.interact_size = vec2(24.0, CONTROL_H);
     s.spacing.icon_width = 16.0;
     s.spacing.icon_spacing = DETAIL_GAP;
-    s.spacing.menu_margin = egui::Margin::same(DETAIL_GAP as i8);
+    // egui's hover labels use the default popup frame. Menus set their own inset.
+    s.spacing.menu_margin = TOOLTIP_INSET;
     s.spacing.window_margin = egui::Margin::same(PANEL_INSET);
     s.spacing.scroll = egui::style::ScrollStyle {
         bar_width: 7.0,
