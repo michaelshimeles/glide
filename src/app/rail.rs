@@ -14,7 +14,7 @@ fn panel(ui: &mut Ui, id: &'static str, contents: impl FnOnce(&mut Ui)) {
         .exact_size(WIDTH)
         .resizable(false)
         .show_separator_line(false)
-        .frame(egui::Frame::new().fill(if id == "capture-rail" { p.window } else { canvas(ui) }).inner_margin(egui::Margin::symmetric(4, 8)))
+        .frame(egui::Frame::new().fill(if id == "capture-rail" { p.window } else { canvas(ui) }).inner_margin(4))
         .show(ui, |ui| {
             let height = ui.available_height();
             egui::Frame::new().fill(p.inspector).corner_radius(22).inner_margin(3).stroke(Stroke::new(1., p.separator)).show(ui, |ui| {
@@ -102,7 +102,7 @@ mod tests {
             ..Default::default()
         }, |ui| { editor(ui, None); });
         render(vec![]);
-        render(vec![egui::Event::PointerMoved(egui::pos2(774., 182.))]);
+        render(vec![egui::Event::PointerMoved(egui::pos2(774., 178.))]);
         let out = render(vec![]);
         let text = out.shapes.iter().find_map(|s| match &s.shape {
             egui::Shape::Text(t) if t.galley.text() == "Transcript" => Some(egui::Rect::from_min_size(t.pos, t.galley.size())),
@@ -115,6 +115,24 @@ mod tests {
         assert!((frame.center() - text.center()).length() <= 1.);
         assert!((frame.width() - text.width() - 16.).abs() <= 1., "{frame:?} {text:?}");
         assert!((frame.height() - text.height() - 10.).abs() <= 1., "{frame:?} {text:?}");
+    }
+
+    #[test]
+    fn rail_has_equal_top_and_right_insets() {
+        for capture in [true, false] {
+            let ctx = egui::Context::default();
+            let out = crate::app::test_frame(&ctx, egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(800., 600.))),
+                ..Default::default()
+            }, |ui| {
+                if capture { setup(ui, &mut false); } else { editor(ui, None); }
+            });
+            let rail = out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.corner_radius == egui::CornerRadius::same(22) => Some(r.rect),
+                _ => None,
+            }).unwrap();
+            assert_eq!(rail.top(), 800. - rail.right());
+        }
     }
 
     #[test]
