@@ -1,6 +1,6 @@
 //! Small UI building blocks in the macOS/paper-rs style.
 
-use egui::{Color32, CornerRadius, Response, RichText, Sense, Stroke, Ui, vec2};
+use egui::{Color32, CornerRadius, Response, RichText, Sense, Stroke, Ui, pos2, vec2};
 
 use super::theme::{self, pal};
 pub use super::icons::Icon;
@@ -429,15 +429,94 @@ fn text_button(
     response
 }
 
-fn label_width(ui: &Ui, label: &str) -> f32 {
+fn label_width_for_role(ui: &Ui, label: &str, role: theme::TypeRole) -> f32 {
     ui.painter()
-        .layout_no_wrap(label.to_owned(), theme::TypeRole::Button.font(), pal(ui).text)
+        .layout_no_wrap(label.to_owned(), role.font(), pal(ui).text)
         .size()
         .x
 }
 
+fn label_width(ui: &Ui, label: &str) -> f32 {
+    label_width_for_role(ui, label, theme::TypeRole::Button)
+}
+
 pub(super) fn button_width(ui: &Ui, label: &str, has_icon: bool) -> f32 {
     label_width(ui, label) + 16.0 + if has_icon { 20.0 } else { 0.0 }
+}
+
+const TOOL_PAD: f32 = 8.0;
+const TOOL_ICON_SIZE: f32 = 16.0;
+const TOOL_LABEL_X: f32 = 32.0;
+const TOOL_CHEVRON_SIZE: f32 = 12.0;
+const TOOL_MENU_CHROME: f32 = 36.0;
+const TOOL_MENU_MIN_WIDTH: f32 = 2.0 * TOOL_PAD + TOOL_CHEVRON_SIZE;
+
+/// Width of the toolbar button used by the timeline and the editor title bar.
+pub(super) fn tool_button_width(ui: &Ui, label: &str) -> f32 {
+    label_width(ui, label) + TOOL_LABEL_X + TOOL_PAD
+}
+
+/// Paint the shared icon-and-label content inside an existing button rect.
+pub(super) fn paint_tool_button(ui: &Ui, rect: egui::Rect, icon: Icon, label: &str, icon_tint: Option<Color32>, color: Color32) {
+    icon.paint(ui, pos2(rect.left() + TOOL_ICON_SIZE, rect.center().y), TOOL_ICON_SIZE, icon_tint.unwrap_or(color));
+    ui.painter().text(
+        pos2(rect.left() + TOOL_LABEL_X, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        theme::TypeRole::Button.font(),
+        color,
+    );
+}
+
+/// The shared toolbar action: 30 pt high, 16 pt icon at 16 pt, label at 32 pt,
+/// and 8 pt padding on the outside. `icon_tint` is used for the record dot.
+pub(super) fn tool_button(ui: &mut Ui, icon: Icon, label: &str, icon_tint: Option<Color32>) -> Response {
+    let width = tool_button_width(ui, label);
+    symbol_button(ui, label, true, vec2(width, theme::CONTROL_H), true, |ui, center, color| {
+        let rect = egui::Rect::from_center_size(center, vec2(width, theme::CONTROL_H));
+        paint_tool_button(ui, rect, icon, label, icon_tint, color);
+    })
+}
+
+/// A trailing-chevron toolbar button. Returns the response and whether the
+/// label was elided to fit `max_width`. The label yields before the chevron,
+/// and neither paint nor allocation exceeds the supplied width.
+pub(super) fn tool_menu_button(ui: &mut Ui, label: &str, max_width: f32, selected: bool) -> (Response, bool) {
+    let natural_width = label_width(ui, label) + TOOL_MENU_CHROME;
+    let width = natural_width.min(max_width.max(0.0));
+    let mut elided = !label.is_empty() && natural_width > width;
+    let response = symbol_button_state(ui, label, true, vec2(width, theme::CONTROL_H), true, Some(selected), |ui, center, color| {
+        let rect = egui::Rect::from_center_size(center, vec2(width, theme::CONTROL_H));
+        let label_room = width - TOOL_MENU_CHROME;
+        if label_room > 0.0 {
+            let mut job = theme::singleline_job(theme::TypeRole::Button, label.to_owned(), color);
+            job.wrap.max_width = label_room;
+            job.wrap.max_rows = 1;
+            job.wrap.break_anywhere = true;
+            let galley = ui.painter().layout_job(job);
+            elided |= galley.elided;
+            // egui can emit an ellipsis wider than a tiny wrapping budget.
+            // Hide the label rather than let it collide with the chevron.
+            if galley.size().x <= label_room + 0.01 {
+                ui.painter().galley(pos2(rect.left() + TOOL_PAD, center.y - galley.size().y / 2.0), galley, color);
+            }
+        }
+        let chevron_size = TOOL_CHEVRON_SIZE.min(width);
+        let chevron_pad = if width >= TOOL_MENU_MIN_WIDTH {
+            TOOL_PAD
+        } else {
+            ((width - chevron_size) / 2.0).max(0.0)
+        };
+        if chevron_size > 0.0 {
+            Icon::AngleDown.paint(
+                ui,
+                pos2(rect.right() - chevron_pad - chevron_size / 2.0, center.y),
+                chevron_size,
+                color,
+            );
+        }
+    });
+    (response, elided)
 }
 
 /// A borderless button with an optional trailing Chunk icon.
@@ -822,6 +901,177 @@ mod tests {
                 assert!(response.interact_rect.height() >= theme::CONTROL_H);
             },
         )
+    }
+
+    #[test]
+    fn toolbar_buttons_share_the_timeline_metrics() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut tool_rect = None;
+        let mut menu_rect = None;
+        let mut primary_rect = None;
+        let mut menu_elided = true;
+        let output = crate::app::test_frame(&ctx, egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 100.0))),
+            ..Default::default()
+        }, |ui| {
+            tool_rect = Some(tool_button(ui, Icon::Scissors, "Split", None).rect);
+            let (response, elided) = tool_menu_button(ui, "Legacy clamp", 400.0, false);
+            menu_rect = Some(response.rect);
+            menu_elided = elided;
+            primary_rect = Some(primary_tool_button(ui, "Export").rect);
+        });
+        let text = |label: &str| output.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => Some(t),
+            _ => None,
+        }).unwrap();
+        let icon = |icon: Icon| {
+            let id = egui::Id::new(("chunk-icon", icon.slug()));
+            let texture = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap();
+            output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Mesh(m) if m.texture_id == texture.id() => Some(m.calc_bounds()),
+                _ => None,
+            }).unwrap()
+        };
+
+        let tool = tool_rect.unwrap();
+        let split = text("Split");
+        assert_eq!(tool.size(), vec2(split.galley.size().x + 40.0, theme::CONTROL_H));
+        assert_eq!(split.pos.x - tool.left(), 32.0);
+        assert_eq!(tool.right() - (split.pos.x + split.galley.size().x), 8.0);
+        assert_eq!(split.galley.job.sections[0].format.font_id.family, theme::TypeRole::Button.font().family);
+        let scissors = icon(Icon::Scissors);
+        assert_eq!(scissors.center().x - tool.left(), 16.0);
+        assert_eq!(scissors.width(), 16.0);
+
+        let menu = menu_rect.unwrap();
+        let title = text("Legacy clamp");
+        let chevron = icon(Icon::AngleDown);
+        assert!(!menu_elided);
+        assert_eq!(menu.size(), vec2(title.galley.size().x + 36.0, theme::CONTROL_H));
+        assert_eq!(title.pos.x - menu.left(), 8.0);
+        assert_eq!(chevron.center().x, menu.right() - 14.0);
+        assert_eq!(chevron.width(), 12.0);
+        assert_eq!(chevron.left() - (title.pos.x + title.galley.size().x), 8.0);
+        assert_eq!(menu.right() - chevron.right(), 8.0);
+
+        let primary = primary_rect.unwrap();
+        let export = text("Export");
+        assert_eq!(primary.size(), vec2(export.galley.size().x + 16.0, theme::CONTROL_H));
+        assert!((export.pos.x - primary.left() - 8.0).abs() < 0.01);
+        assert_eq!(export.galley.job.sections[0].format.font_id.family, theme::TypeRole::PrimaryButton.font().family);
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(rect) if rect.rect == primary && rect.fill == theme::accent())));
+    }
+
+    #[test]
+    fn toolbar_menu_button_elides_without_losing_chevron_padding() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let label = "A very long recording title that needs elision";
+        for max_width in [120.0, 48.0, 40.0, 37.0, 20.0, 8.0] {
+            let mut button = None;
+            let mut returned_elided = false;
+            let mut ellipsis_width = 0.0;
+            let output = crate::app::test_frame(&ctx, egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 100.0))),
+                ..Default::default()
+            }, |ui| {
+                ellipsis_width = label_width(ui, "…");
+                let (response, elided) = tool_menu_button(ui, label, max_width, false);
+                button = Some(response.rect);
+                returned_elided = elided;
+            });
+            let rect = button.unwrap();
+            let texture = ctx.data(|data| data.get_temp::<egui::TextureHandle>(
+                egui::Id::new(("chunk-icon", Icon::AngleDown.slug())),
+            )).unwrap();
+            let chevron = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Mesh(mesh) if mesh.texture_id == texture.id() => Some(mesh.calc_bounds()),
+                _ => None,
+            }).unwrap();
+            assert!(returned_elided, "max width {max_width}");
+            assert_eq!(rect.width(), max_width);
+            assert_eq!(rect.height(), theme::CONTROL_H);
+            assert!(chevron.left() >= rect.left() - 0.01 && chevron.right() <= rect.right() + 0.01,
+                "chevron escaped {rect:?} at {max_width}: {chevron:?}");
+            if max_width >= TOOL_MENU_MIN_WIDTH {
+                assert_eq!(chevron.width(), TOOL_CHEVRON_SIZE);
+                assert_eq!(chevron.right(), rect.right() - TOOL_PAD);
+            }
+
+            let title = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => Some(text),
+                _ => None,
+            });
+            let label_room = max_width - TOOL_MENU_CHROME;
+            if label_room + 0.01 < ellipsis_width {
+                assert!(title.is_none(), "label painted without room for an ellipsis at {max_width}");
+            }
+            if let Some(title) = title {
+                let last = title.galley.rows.last().and_then(|row| row.row.glyphs.last()).map(|glyph| glyph.chr);
+                assert!(title.galley.elided);
+                assert_eq!(last, Some('…'));
+                assert_eq!(title.pos.x, rect.left() + TOOL_PAD);
+                assert!(title.galley.size().x <= label_room + 0.01);
+                assert!(title.pos.x + title.galley.size().x + TOOL_PAD <= chevron.left() + 0.01);
+            }
+        }
+    }
+
+    #[test]
+    fn toolbar_buttons_keep_quiet_hover_pressed_and_open_paint() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let render = |events, selected| {
+            let mut tool = None;
+            let mut menu = None;
+            let output = crate::app::test_frame(&ctx, egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 100.0))),
+                events,
+                ..Default::default()
+            }, |ui| {
+                tool = Some(tool_button(ui, Icon::Scissors, "Split", None).rect);
+                menu = Some(tool_menu_button(ui, "Recordings", 400.0, selected).0.rect);
+            });
+            (output, tool.unwrap(), menu.unwrap())
+        };
+        let (idle, tool, menu) = render(vec![], false);
+        let pos = tool.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let (hovered, hovered_tool, _) = render(vec![egui::Event::PointerMoved(pos)], false);
+        let (pressed, pressed_tool, _) = render(vec![egui::Event::PointerMoved(pos), button(true)], false);
+        let (open, _, open_menu) = render(vec![], true);
+        assert_eq!((hovered_tool.min, hovered_tool.max), (tool.min, tool.max));
+        assert_eq!((pressed_tool.min, pressed_tool.max), (tool.min, tool.max));
+        assert_eq!((open_menu.min, open_menu.max), (menu.min, menu.max));
+        let p = theme::palette(false);
+        let fill = |output: &egui::FullOutput, rect: egui::Rect| output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Rect(shape) if shape.rect == rect => Some(shape.fill),
+            _ => None,
+        });
+        assert_eq!(fill(&idle, tool), None);
+        assert_eq!(fill(&hovered, tool), Some(p.hover));
+        assert_eq!(fill(&pressed, tool), Some(p.pressed));
+        assert_eq!(fill(&open, menu), Some(p.pressed));
+
+        let _ = render(vec![button(false)], false);
+        let menu_pos = menu.center();
+        let menu_click = |pressed| egui::Event::PointerButton {
+            pos: menu_pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = render(vec![egui::Event::PointerMoved(menu_pos), menu_click(true)], false);
+        let (opening, _, opening_menu) = render(vec![menu_click(false)], false);
+        assert_eq!(fill(&opening, opening_menu), Some(p.pressed),
+            "the opening release should already use open-menu paint");
     }
 
     #[test]
@@ -2229,6 +2479,23 @@ pub fn primary_sized(ui: &mut Ui, text: &str, size: egui::Vec2) -> Response {
     )
 }
 
+pub(super) fn primary_tool_button_width(ui: &Ui, label: &str) -> f32 {
+    label_width_for_role(ui, label, theme::TypeRole::PrimaryButton) + 2.0 * TOOL_PAD
+}
+
+/// Primary action with the same 30 pt height and 8 pt label insets as the
+/// shared toolbar buttons.
+pub(super) fn primary_tool_button(ui: &mut Ui, label: &str) -> Response {
+    let width = primary_tool_button_width(ui, label);
+    ui.add(
+        egui::Button::new(theme::text(theme::TypeRole::PrimaryButton, label, theme::ON_YELLOW))
+            .fill(theme::accent())
+            .stroke(Stroke::new(1.0, pal(ui).accent_line))
+            .corner_radius(CornerRadius::same(5))
+            .min_size(vec2(width, theme::CONTROL_H)),
+    )
+}
+
 /// Fit the gradient presets in one row.
 pub fn color_tile_side(ui: &Ui) -> f32 {
     let columns = crate::project::model::GRADIENTS.len() as f32;
@@ -2416,12 +2683,20 @@ fn icon_button_tone(ui: &mut Ui, icon: Icon, enabled: bool, size: egui::Vec2, qu
 
 pub(super) fn symbol_button(ui: &mut Ui, name: &str, enabled: bool, size: egui::Vec2, quiet: bool,
     paint: impl FnOnce(&Ui, egui::Pos2, Color32)) -> Response {
+    symbol_button_state(ui, name, enabled, size, quiet, None, paint)
+}
+
+fn symbol_button_state(ui: &mut Ui, name: &str, enabled: bool, size: egui::Vec2, quiet: bool, open: Option<bool>,
+    paint: impl FnOnce(&Ui, egui::Pos2, Color32)) -> Response {
     let enabled = enabled && ui.is_enabled();
     let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+    // Menu popups toggle after the button is painted. Derive the next state from
+    // the click so the opening and closing frames do not show stale paint.
+    let selected = open.is_some_and(|open| open != response.clicked());
     let p = pal(ui);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name));
-    if enabled && response.hovered() {
-        let fill = if response.is_pointer_button_down_on() { p.pressed } else { p.hover };
+    if enabled && (selected || response.hovered()) {
+        let fill = if selected || response.is_pointer_button_down_on() { p.pressed } else { p.hover };
         ui.painter().rect_filled(rect, CornerRadius::same(5), fill);
     }
     if response.has_focus() {
@@ -2429,7 +2704,7 @@ pub(super) fn symbol_button(ui: &mut Ui, name: &str, enabled: bool, size: egui::
     }
     let color = if !enabled {
         p.tertiary
-    } else if quiet && !response.hovered() {
+    } else if quiet && !selected && !response.hovered() {
         p.secondary
     } else {
         p.text

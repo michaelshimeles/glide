@@ -862,21 +862,23 @@ impl Editor {
     }
 
     pub(super) fn toolbar(&mut self, ui: &mut Ui, chrome: &mut super::home::Chrome) {
-        const EXPORT_W: f32 = 76.0;
         egui::Panel::top("editor-toolbar")
             .exact_size(theme::TOOLBAR_H)
             .frame(egui::Frame::new().fill(pal(ui).window).inner_margin(egui::Margin { left: theme::toolbar_left(), right: theme::PANEL_INSET, top: 0, bottom: 0 }))
             .show(ui, |ui| {
                 super::toolbar_drag(ui);
                 ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
+                    // Match the timeline: 8 pt between controls, 16 pt between groups.
+                    ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
                     // Center history on the window, independent of the project name.
                     let bar = ui.available_rect_before_wrap();
                     let center = bar.center().x - (f32::from(theme::toolbar_left()) - f32::from(theme::PANEL_INSET)) / 2.0;
-                    let pair_width = 2.0 * theme::CONTROL_H + theme::DETAIL_GAP;
-                    let trailing = pair_width + 2.0 * theme::GROUP_GAP + chrome.record_width(ui) + EXPORT_W;
+                    let pair_width = 2.0 * theme::CONTROL_H + theme::ROW_GAP;
+                    let export_w = widgets::primary_tool_button_width(ui, "Export");
+                    let trailing = 2.0 * theme::CONTROL_H + theme::ROW_GAP
+                        + 2.0 * theme::GROUP_GAP + chrome.record_width(ui) + export_w;
                     let edit_x = center - pair_width / 2.0;
-                    chrome.navigation(ui, &self.project.name, Some(&self.package.root), edit_x - theme::SECTION_GAP);
+                    chrome.navigation(ui, &self.project.name, Some(&self.package.root), edit_x - theme::GROUP_GAP);
                     ui.add_space((edit_x - ui.cursor().left()).max(0.0));
                     let undo = widgets::icon_button(ui, widgets::Icon::ArrowRotateLeft, !self.undo.is_empty());
                     widgets::toolbar_tooltip(ui, &undo, "Undo ⌘Z");
@@ -896,7 +898,9 @@ impl Editor {
                     widgets::gap_x(ui, theme::GROUP_GAP);
                     chrome.record_controls(ui);
                     widgets::gap_x(ui, theme::GROUP_GAP);
-                    if widgets::primary_sized(ui, "Export", vec2(EXPORT_W, theme::CONTROL_H)).on_hover_text("Export… (⌘E)").clicked() {
+                    let export = widgets::primary_tool_button(ui, "Export");
+                    widgets::toolbar_tooltip(ui, &export, "Export… (⌘E)");
+                    if export.clicked() {
                         self.export.open = true;
                     }
                 });

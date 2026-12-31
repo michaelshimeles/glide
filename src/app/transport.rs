@@ -290,16 +290,9 @@ pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, sca
         ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
         let bar = ui.available_rect_before_wrap();
         let additions = if camera { ADD } else { &ADD[..2] };
-        let width = |ui: &Ui, label: &str| {
-            ui.painter().layout_no_wrap(label.into(), theme::TypeRole::Button.font(), pal(ui).text).size().x + 40.
-        };
+        let width = |ui: &Ui, label: &str| widgets::tool_button_width(ui, label);
         let action = |ui: &mut Ui, icon: Icon, label: &str| {
-            let size = vec2(width(ui, label), theme::CONTROL_H);
-            widgets::symbol_button(ui, label, true, size, true, |ui, center, color| {
-                let left = center - vec2(size.x / 2., 0.);
-                icon.paint(ui, left + vec2(16., 0.), 16., color);
-                ui.painter().text(left + vec2(32., 0.), egui::Align2::LEFT_CENTER, label, theme::TypeRole::Button.font(), color);
-            })
+            widgets::tool_button(ui, icon, label, None)
         };
         // Every tool explains itself with the same bubble the navigation icons use.
         let action = |ui: &mut Ui, icon: Icon, label: &str, tip: &str| {
