@@ -84,6 +84,31 @@ pub fn reconcile(tl: &mut Timeline, duration: f64) {
     tl.speech = marks;
 }
 
+/// Fill the gap and keep separate slices if their playback settings differ.
+pub(crate) fn restore_join(slices: &mut Vec<Slice>, i: usize) -> bool {
+    if i == 0 || i >= slices.len() {
+        return false;
+    }
+    let left = slices[i - 1];
+    let right = slices[i];
+    if right.start < left.end {
+        return false;
+    }
+    if left == (Slice {
+        id: left.id, start: left.start, end: left.end,
+        speech_join: left.speech_join, ..right
+    }) {
+        slices[i - 1].end = right.end;
+        slices.remove(i);
+    } else if right.start > left.end {
+        slices[i - 1].end = right.start;
+        slices[i].speech_join = None;
+    } else {
+        return false;
+    }
+    true
+}
+
 pub fn restore(tl: &mut Timeline, duration: f64, index: usize) -> bool {
     let Some(mark) = tl.speech.get(index) else {
         return false;
@@ -108,26 +133,10 @@ pub fn restore(tl: &mut Timeline, duration: f64, index: usize) -> bool {
     if i == 0 {
         slices[0].start = 0.;
         slices[0].speech_join = None;
-    } else {
+    } else if i == slices.len() {
         slices[i - 1].end = mark.end;
-        if i < slices.len() {
-            slices[i].speech_join = None;
-            let left = slices[i - 1];
-            let right = slices[i];
-            // Merge only if the user hasn't edited one half independently.
-            if left
-                == (Slice {
-                    id: left.id,
-                    start: left.start,
-                    end: left.end,
-                    speech_join: left.speech_join,
-                    ..right
-                })
-            {
-                slices[i - 1].end = right.end;
-                slices.remove(i);
-            }
-        }
+    } else if !restore_join(slices, i) {
+        return false;
     }
     if voice.is_some() && slices.len() == 1 && same(slices[0].start, 0.) && same(slices[0].end, d) {
         slices.clear();

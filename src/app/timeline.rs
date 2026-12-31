@@ -57,9 +57,7 @@ fn pin(painter: &egui::Painter, tip: egui::Pos2, radius: f32, color: Color32) {
 
 fn paint_playhead(painter: &egui::Painter, tracks: Rect, x: f32, radius: f32, stroke: Stroke) {
     let tip = pos2(x, tracks.top() + PIN_H);
-    // Both guides start below the ruler so crossing a timestamp never changes their length.
-    let start = tracks.top() + RULER_H + 2.;
-    painter.vline(x, start..=tracks.bottom() - 1.0, stroke);
+    painter.vline(x, tip.y..=tracks.bottom() - 1.0, stroke);
     pin(painter, tip, radius, stroke.color);
 }
 
@@ -287,6 +285,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         // Ruler.
         let ruler = Rect::from_min_size(rect.min, vec2(width, RULER_H));
         let mut obstacles = Vec::new();
+        let mut restore = None;
         let mut last_cut = f32::NEG_INFINITY;
         for pair in map.links.windows(2) {
             let x = x_of(pair[1].pb_start);
@@ -294,7 +293,19 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 // Off-screen cuts must not suppress a nearby visible marker.
                 if x + 13. >= painter.clip_rect().left() && x - 13. <= painter.clip_rect().right() {
                     let tip = pos2(x, ruler.bottom() + 1.);
-                    cut_marker(ui, tip, pair[1].src_start - pair[0].src_end);
+                    let gap = pair[1].src_start - pair[0].src_end;
+                    cut_marker(ui, tip, gap);
+                    let side = if gap > 0. { 26. } else { 18. };
+                    let target = Rect::from_center_size(tip - vec2(0., side * 0.6), vec2(side, side * 1.2));
+                    let index = pair[1].slice;
+                    if pair[0].slice.checked_add(1) == Some(index) {
+                        let response = ui.interact(target, ui.id().with(("restore-cut", index)), Sense::click())
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(if gap > 0. { "Restore cut" } else { "Join clips with matching settings" });
+                        if response.clicked() {
+                            restore = Some(index);
+                        }
+                    }
                     obstacles.push(Rect::from_min_max(pos2(x - 14., ruler.top()), tip + vec2(14., 0.)));
                     last_cut = x;
                 }
@@ -335,6 +346,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let hit_pos = if bg.drag_started() { ui.input(|i| i.pointer.press_origin()).or(pointer) } else { pointer };
         let mut hover_cursor = None;
+        let mut resize_edge = None;
         let mut hit = None;
         let mut speech_action = None;
         if speech_h > 0.0 {
@@ -352,7 +364,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 let left = (x-1.).clamp(rect.left(), (rect.right()-w).max(rect.left()));
                 let r = speech_chip_rect(row, left, w);
                 let resp = ui.interact(r,ui.id().with(("speech-cut",i)),Sense::click())
-                    .on_hover_text(format!("{} · {:.2} s\nClick to listen · Right-click to restore",mark.words,mark.saved_ms(tl)/1000.));
+                    .on_hover_text(format!("{} · {:.2} s\nClick to restore · Right-click to listen",mark.words,mark.saved_ms(tl)/1000.));
                 let active = ed.speech.focus == Some(i) || resp.hovered();
                 let color = theme::accent();
                 painter.line_segment([pos2(x,row.bottom()), pos2(x,clip_row.bottom())], Stroke::new(2.,p.accent_line));
@@ -366,8 +378,8 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                         format!("{label}{suffix}  −{:.1}s",mark.saved_ms(tl)/1000.),theme::TypeRole::Caption.font(),ink);
                 }
                 if resp.hovered() { hover_cursor = Some(egui::CursorIcon::PointingHand); }
-                if resp.clicked() { speech_action = Some(Action::Listen(i)); }
-                if resp.secondary_clicked() { speech_action = Some(Action::Restore(i)); }
+                if resp.clicked() { speech_action = Some(Action::Restore(i)); }
+                if resp.secondary_clicked() { speech_action = Some(Action::Listen(i)); }
             }
         }
 
@@ -392,7 +404,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 let near_l = (pos.x - r.left()).abs() < EDGE;
                 let near_r = (pos.x - r.right()).abs() < EDGE;
                 if near_l || near_r {
-                    hover_cursor = Some(egui::CursorIcon::ResizeHorizontal);
+                    resize_edge = Some((r, near_l));
                 }
                 hit = Some((Selection::Slice(id), (near_l || near_r).then_some(Drag::SliceEdge { id, left: near_l, scale })));
             }
@@ -456,7 +468,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                     Part::Body
                 };
                 if part != Part::Body {
-                    hover_cursor = Some(egui::CursorIcon::ResizeHorizontal);
+                    resize_edge = Some((r, part == Part::Left));
                 }
                 hit = Some((Selection::Zoom(z.id), Some(Drag::Zoom { id: z.id, part, grab_src: map.to_source(pb_of(pos.x)), orig: (z.start, z.end) })));
             }
@@ -511,7 +523,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                     Part::Body
                 };
                 if part != Part::Body {
-                    hover_cursor = Some(egui::CursorIcon::ResizeHorizontal);
+                    resize_edge = Some((r, part == Part::Left));
                 }
                 hit = Some((Selection::Mask(m.id), Some(Drag::Mask { id: m.id, part, grab_src: map.to_source(pb_of(pos.x)), orig: (m.start, m.end) })));
             }
@@ -591,15 +603,21 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                         Part::Body
                     };
                     if part != Part::Body {
-                        hover_cursor = Some(egui::CursorIcon::ResizeHorizontal);
+                        resize_edge = Some((r, part == Part::Left));
                     }
                     hit = Some((Selection::Layout(l.id), Some(Drag::Layout { id: l.id, part, grab_src: map.to_source(pb_of(pos.x)), orig: (l.start, l.end) })));
                 }
             }
         }
 
-        // Resolve the actual block once. A selection must never fall through
-        // to the empty-track seek handler in the same frame.
+        // Seek immediately on press, before egui's drag threshold is reached.
+        // Effect bodies and trim handles own their drags.
+        let scrub = hit.is_none() || matches!(hit, Some((Selection::Slice(_), None)));
+        if scrub && bg.is_pointer_button_down_on() && bg.hovered()
+            && ui.input(|i| i.pointer.primary_pressed()) && let Some(pos) = pointer
+        {
+            ed.seek(pb_of(pos.x));
+        }
         if let Some((selection, target)) = hit {
             if bg.hovered() {
                 hover_cursor.get_or_insert(egui::CursorIcon::PointingHand);
@@ -611,7 +629,14 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 ed.selection = selection;
                 ui.ctx().request_repaint();
             }
-            if bg.drag_started() && drag.is_none() {
+            if matches!(selection, Selection::Slice(_)) && target.is_none() {
+                if bg.clicked() && let Some(pos) = pointer {
+                    ed.seek(pb_of(pos.x));
+                }
+                if bg.drag_started() {
+                    drag = Some(Drag::Playhead);
+                }
+            } else if bg.drag_started() && drag.is_none() {
                 drag = target;
             }
         } else if (bg.clicked() || bg.drag_started()) && drag.is_none() && let Some(pos) = pointer {
@@ -636,7 +661,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
 
         // Apply an ongoing drag.
         if let (Some(d), Some(pos)) = (drag, pointer)
-            && bg.dragged()
+            && (bg.dragged() || (bg.drag_stopped() && matches!(d, Drag::Playhead)))
         {
             let src = map.to_source(pb_of(pos.x).clamp(0.0, map.duration()));
             let dur_src = ed.rec.meta.duration_ms;
@@ -719,7 +744,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 }
             }
         }
-        if bg.drag_stopped() {
+        if bg.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
             drag = None;
         }
         ui.data_mut(|d| match drag {
@@ -730,6 +755,15 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 d.remove::<Drag>(drag_id);
             }
         });
+        if let Some((r, left)) = resize_edge && bg.hovered() && drag.is_none() {
+            let grip = Rect::from_center_size(
+                pos2(if left { r.left() + 4. } else { r.right() - 4. }, r.center().y),
+                vec2(6., (r.height() - 6.).clamp(3., 24.)),
+            );
+            painter.rect_filled(grip, 3, p.accent_line);
+            painter.vline(grip.center().x, grip.top() + 3. ..=grip.bottom() - 3., Stroke::new(1., theme::ON_YELLOW));
+            hover_cursor = Some(egui::CursorIcon::ResizeHorizontal);
+        }
         if let Some(c) = hover_cursor {
             ui.ctx().set_cursor_icon(c);
         }
@@ -740,9 +774,9 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         let viewport = painter.clip_rect();
         let mut head = painter.clone();
         head.set_clip_rect(viewport.expand2(vec2(HANDLE_HALF_W + 1., 0.)).intersect(panel_clip));
-        if bg.hovered() && drag.is_none()
+        if bg.hovered() && drag.is_none() && resize_edge.is_none()
             && let Some(pos) = ui.input(|i| i.pointer.hover_pos())
-            && viewport.contains(pos) && pos.x <= x_of(map.duration()) && (pos.x - x).abs() > 12.
+            && viewport.contains(pos) && pos.x <= x_of(map.duration()) && (pos.x - x).abs() > 1.
         {
             let hairline = Stroke::new(1. / ui.ctx().pixels_per_point(), p.secondary);
             paint_playhead(&head, rect, pos.x, 5., hairline);
@@ -755,7 +789,11 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             let active = hovered || matches!(drag, Some(Drag::Playhead));
             paint_playhead(&head, rect, x, if active { 6. } else { 5. }, Stroke::new(1., p.accent_line));
         }
-        if let Some(action)=speech_action { super::speech::perform(ed,action); }
+        if let Some(index) = restore {
+            ed.edit(|project| {
+                crate::engine::cleanup::review::restore_join(&mut project.timeline.slices, index);
+            });
+        } else if let Some(action)=speech_action { super::speech::perform(ed,action); }
         if ed.is_playing() || ed.speech.scroll_timeline {
             ed.speech.scroll_timeline=false;
             ui.scroll_to_rect(Rect::from_center_size(pos2(x, rect.center().y), vec2(200.0, 10.0)), None);
@@ -796,6 +834,75 @@ mod tests {
                     && (circle.center.y - DOT_Y).abs() < 0.01
             )), "missing ruler dot at tick {x}");
         }
+        drop(ed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn timeline_hover_clip_scrub_and_cut_restore() {
+        use egui::{Event, PointerButton, RawInput};
+        let dir = std::env::temp_dir().join(format!("glide-scrub-{}", std::process::id()));
+        let path = dir.join("Scrub.glide");
+        crate::synth::write_package(&path, 2., 640, 400).unwrap();
+        let mut ed = Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap();
+        ed.px_per_sec = 200.;
+        ed.seek(1000.);
+        ed.split();
+        ed.edit(|p| p.timeline.slices[0].end = 750.);
+        let cut = ed.project.timeline.clone();
+        ed.seek(0.);
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let frame = |ed: &mut Editor, events| crate::app::test_frame(&ctx, RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(720., 360.))),
+            events, ..Default::default()
+        }, |panel| ui(panel, ed));
+        let button = |pos, pressed| Event::PointerButton {
+            pos, pressed, button: PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut ed, vec![]);
+        let clip = pos2(GUTTER + 80., RULER_H + 22.);
+        let near = pos2(GUTTER + 8., PIN_H);
+        let out = frame(&mut ed, vec![Event::PointerMoved(near)]);
+        assert!(out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::LineSegment { points, .. }
+            if points[0] == near && points[1].y > RULER_H)));
+        frame(&mut ed, vec![Event::PointerMoved(clip), button(clip, true)]);
+        assert!((ed.playhead - 400.).abs() < 0.01);
+        frame(&mut ed, vec![button(clip, false)]);
+        assert!((ed.playhead - 400.).abs() < 0.01);
+        let to = clip + vec2(40., 0.);
+        frame(&mut ed, vec![button(clip, true)]);
+        frame(&mut ed, vec![Event::PointerMoved(to)]);
+        frame(&mut ed, vec![button(to, false)]);
+        assert!((ed.playhead - 600.).abs() < 0.01);
+        let edge = pos2(GUTTER + 146., clip.y);
+        let out = frame(&mut ed, vec![Event::PointerMoved(edge)]);
+        assert_eq!(out.platform_output.cursor_icon, egui::CursorIcon::ResizeHorizontal);
+        assert!(out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r)
+            if r.rect.contains(edge) && r.rect.width() <= 8. && r.rect.height() >= 16.)));
+        let pin = pos2(GUTTER + 150., RULER_H - 17.);
+        frame(&mut ed, vec![Event::PointerMoved(pin), button(pin, true)]);
+        frame(&mut ed, vec![button(pin, false)]);
+        assert_eq!(ed.project.timeline.slices.len(), 1);
+        assert_eq!(ed.duration(), 2000.);
+        ed.undo();
+        assert_eq!(ed.project.timeline, cut);
+        ed.edit(|p| {
+            p.timeline.slices[1].speed = 2.;
+            p.timeline.speech.push(crate::project::model::SpeechMark {
+                voice_id: None, start: 750., end: 1000., words: "um".into(),
+            });
+        });
+        let speech = ed.project.timeline.clone();
+        frame(&mut ed, vec![]);
+        let chip = pos2(GUTTER + 165., RULER_H + 20.);
+        frame(&mut ed, vec![Event::PointerMoved(chip), button(chip, true)]);
+        frame(&mut ed, vec![button(chip, false)]);
+        assert!(ed.project.timeline.speech.is_empty());
+        assert_eq!(ed.project.timeline.slices[0].end, 1000.);
+        assert_eq!(ed.project.timeline.slices[1].speed, 2.);
+        ed.undo();
+        assert_eq!(ed.project.timeline, speech);
         drop(ed);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -856,7 +963,7 @@ mod tests {
         for x in [GUTTER, hover.x] {
             assert!(output.shapes.iter().any(|s| matches!(&s.shape,
                 egui::Shape::LineSegment { points, stroke } if stroke.width == 1.
-                    && (points[0].x - x).abs() < 0.01 && points[0].y > DOT_Y && points[1].y - points[0].y > TRACK_H
+                    && (points[0].x - x).abs() < 0.01 && points[0].y == PIN_H && points[1].y - points[0].y > TRACK_H
             )), "missing timeline guide at {x}");
         }
         assert!(output.shapes.iter().any(|s| matches!(&s.shape,
