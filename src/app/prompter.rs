@@ -335,16 +335,22 @@ impl Prompter {
         bg.addSubview(&status_label);
 
         let top = |offset| rect(w - offset, header_y + 9., 30., 30.);
-        let arrow = |icon, tip, action, frame| {
+        let icon_button = |icon, tip, action, frame| {
             let b = button("", tip, action, &target, frame, mtm);
             b.setImage(appkit_icons::image(icon, tip, 12.).as_deref());
             b.setImagePosition(NSCellImagePosition::ImageOnly);
+            b.setShowsBorderOnlyWhileMouseInside(true);
             b.setAccessibilityLabel(Some(&ns(tip)));
             bg.addSubview(&b);
             b
         };
-        let prev = arrow(Icon::AngleLeft, "Back 3 words", sel!(prevWord:), top(170.));
-        let next = arrow(
+        let prev = icon_button(
+            Icon::AngleLeft,
+            "Back 3 words",
+            sel!(prevWord:),
+            top(170.),
+        );
+        let next = icon_button(
             Icon::AngleRight,
             "Forward 3 words",
             sel!(nextWord:),
@@ -483,27 +489,24 @@ impl Prompter {
                 b.setHidden(true);
             }
             rec_dot.setHidden(true);
-            timer.setFrame(rect(14., 19., w - 266., 18.));
+            timer.setFrame(rect(14., 19., w - 158., 18.));
             timer.setStringValue(&ns("Preview · Not recording"));
             prev.setFrame(top(80.));
             next.setFrame(top(46.));
-            let reset = button(
-                "Start over",
+            icon_button(
+                Icon::ArrowRotateLeft,
                 "Return to first word",
                 sel!(resetScript:),
-                &target,
-                rect(w - 236., ctrl_y, 92., 30.),
-                mtm,
+                rect(w - 128., ctrl_y, 30., 30.),
             );
             let close = button(
-                "Close preview",
+                "Close",
                 "Close teleprompter preview",
                 sel!(closePreview:),
                 &target,
-                rect(w - 136., ctrl_y, 120., 30.),
+                rect(w - 90., ctrl_y, 74., 30.),
                 mtm,
             );
-            bg.addSubview(&reset);
             bg.addSubview(&close);
         }
         let tracker = Tracker::new(
