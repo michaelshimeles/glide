@@ -4,6 +4,7 @@ use egui::{Color32, FontId, Id, Pos2, Sense, Stroke, Ui, vec2, pos2};
 use super::editor::Editor;
 use super::icons::{self, Icon};
 use super::theme::{self, pal};
+use super::timeline::{CAMERA_ICON, MASK_ICON};
 use super::widgets::{self, fmt_time};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,8 +21,8 @@ pub(super) enum Command {
 // Use the same commands, names and shortcuts in the row and its compact menu.
 const ADD: &[(Command, Icon, &str, &str)] = &[
     (Command::Zoom, Icon::ZoomIn, "Add zoom", "Add a zoom effect at the playhead (Z)"),
-    (Command::Mask, Icon::EyeSlash, "Add mask", "Blur, pixelate or highlight a region (M)"),
-    (Command::Camera, Icon::VideoCamera, "Add camera", "Add a camera layout at the playhead"),
+    (Command::Mask, MASK_ICON, "Add mask", "Blur, pixelate or highlight a region (M)"),
+    (Command::Camera, CAMERA_ICON, "Add camera", "Add a camera layout at the playhead"),
 ];
 
 pub(super) fn playback(ui: &mut Ui, ed: &mut Editor) {

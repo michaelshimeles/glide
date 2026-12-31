@@ -25,11 +25,14 @@ const WARN_H: f32 = 20.0;
 const SPEECH_H: f32 = TRACK_H;
 const HANDLE_HALF_W: f32 = 7.0;
 
+pub(super) const MASK_ICON: Icon = Icon::EyeSlash;
+pub(super) const CAMERA_ICON: Icon = rail::icon(Some(Tab::Camera));
+
 const TRACKS: [(Icon, &str); 4] = [
     (rail::icon(Some(Tab::Background)), "Clip"),
     (rail::icon(Some(Tab::Animation)), "Zoom"),
-    (Icon::CardStack, "Mask"),
-    (rail::icon(Some(Tab::Camera)), "Camera"),
+    (MASK_ICON, "Mask"),
+    (CAMERA_ICON, "Camera"),
 ];
 
 fn track_label(ui: &Ui, x: f32, y: f32, icon: Icon, name: &str) {
