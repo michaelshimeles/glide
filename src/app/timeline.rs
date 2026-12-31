@@ -24,7 +24,7 @@ const SPEECH_H: f32 = TRACK_H;
 const HANDLE_HALF_W: f32 = 7.0;
 
 const TRACKS: [(Icon, &str); 4] = [
-    (Icon::Video, "Clip"), (Icon::ZoomIn, "Zoom"), (Icon::EyeSlash, "Mask"), (Icon::VideoCamera, "Camera"),
+    (Icon::Screencast, "Clip"), (Icon::ZoomIn, "Zoom"), (Icon::EyeSlash, "Mask"), (Icon::VideoCamera, "Camera"),
 ];
 
 fn track_label(ui: &Ui, x: f32, y: f32, icon: Icon, name: &str) {
@@ -268,7 +268,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         track_label(ui, left, top + track_top(i) + TRACK_H / 2., icon, name);
     }
     if speech_h > 0. {
-        track_label(ui, left, top + RULER_H + 2. + SPEECH_H / 2., Icon::Waveform, "Speech");
+        track_label(ui, left, top + RULER_H + 2. + SPEECH_H / 2., Icon::ClosedCaptioning, "Speech");
     }
     if voice_h > 0. {
         track_label(ui, left, top + track_top(tracks) + TRACK_H / 2., Icon::VolumeHigh, "Voice-over");
