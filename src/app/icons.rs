@@ -301,6 +301,7 @@ mod tests {
         // FNV-1a over the RGBA pixels of the white 64px resvg renders of the
         // SVG Repo assets chosen for the navigation rail:
         assert_eq!(fnv1a_rgba(Icon::AlignTextJustify), 0x9be96fe30f390d25, "https://www.svgrepo.com/show/535128/align-text-justify.svg");
+        assert_eq!(fnv1a_rgba(Icon::Video), 0x8bc696756c04cd05, "https://www.svgrepo.com/svg/535719/video");
         assert_eq!(fnv1a_rgba(Icon::VolumeHigh), 0xf5f4858da9cae65b, "https://www.svgrepo.com/show/535722/volume-high.svg");
         assert_eq!(fnv1a_rgba(Icon::Camera), 0xc2c6396999875fe5, "https://www.svgrepo.com/show/535246/camera.svg");
         assert_eq!(fnv1a_rgba(Icon::Cursor), 0xdaa555030d6384dc, "https://www.svgrepo.com/show/535338/cursor.svg");

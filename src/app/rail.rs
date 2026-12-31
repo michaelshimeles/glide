@@ -51,7 +51,7 @@ pub fn editor(ui: &mut Ui, selected: Option<Tab>) -> Option<Tab> {
 fn icon(tab: Option<Tab>) -> Icon {
     match tab {
         None => Icon::Screencast,
-        Some(Tab::Background) => Icon::Palette,
+        Some(Tab::Background) => Icon::Video,
         Some(Tab::Cursor) => Icon::Cursor,
         Some(Tab::Camera) => Icon::Camera,
         Some(Tab::Animation) => Icon::Bolt,
@@ -148,7 +148,7 @@ mod tests {
             _ => None,
         }).collect();
         let expected: std::collections::BTreeSet<_> = [
-            "palette", "camera", "volume-high", "card-stack",
+            "video", "camera", "volume-high", "card-stack",
             "align-text-justify", "cursor", "bolt", "keyboard",
         ].iter().map(|slug| {
             ctx.data(|d| d.get_temp::<egui::TextureHandle>(egui::Id::new(("chunk-icon", *slug))))
