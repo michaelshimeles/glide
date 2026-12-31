@@ -3,6 +3,7 @@ use super::{editor::Tab, icons::Icon, theme::pal};
 use egui::{Sense, Stroke, StrokeKind, Ui, vec2};
 
 pub const WIDTH: f32 = 52.;
+pub(super) const ICON_SIZE: f32 = 16.;
 
 pub(super) fn canvas(ui: &Ui) -> egui::Color32 {
     if ui.visuals().dark_mode { egui::Color32::from_rgb(28, 28, 30) } else { egui::Color32::from_rgb(228, 228, 231) }
@@ -48,7 +49,7 @@ pub fn editor(ui: &mut Ui, selected: Option<Tab>) -> Option<Tab> {
     next
 }
 
-fn icon(tab: Option<Tab>) -> Icon {
+pub(super) const fn icon(tab: Option<Tab>) -> Icon {
     match tab {
         None => Icon::Screencast,
         Some(Tab::Background) => Icon::Video,
@@ -79,7 +80,7 @@ fn button(ui: &mut Ui, tab: Option<Tab>, label: &str, selected: bool) -> bool {
         painter.rect_stroke(rect, 18, Stroke::new(1.5, p.text), StrokeKind::Inside);
     }
     let color = if selected { super::theme::ON_YELLOW } else if response.hovered() { p.text } else { p.secondary };
-    icon(tab).paint(ui, rect.center(), 16.0, color);
+    icon(tab).paint(ui, rect.center(), ICON_SIZE, color);
     if response.clicked() {
         ui.ctx().request_repaint();
     }

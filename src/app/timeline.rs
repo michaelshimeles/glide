@@ -4,8 +4,9 @@
 
 use egui::{Color32, CornerRadius, Rect, Sense, Stroke, Ui, pos2, vec2};
 
-use super::editor::{Editor, Selection};
+use super::editor::{Editor, Selection, Tab};
 use super::icons::Icon;
+use super::rail;
 use super::theme::{self, pal};
 use crate::project::model::{LayoutKind, Mask, MaskKind, Zoom, ZoomMode};
 
@@ -25,12 +26,15 @@ const SPEECH_H: f32 = TRACK_H;
 const HANDLE_HALF_W: f32 = 7.0;
 
 const TRACKS: [(Icon, &str); 4] = [
-    (Icon::Screencast, "Clip"), (Icon::ZoomIn, "Zoom"), (Icon::EyeSlash, "Mask"), (Icon::VideoCamera, "Camera"),
+    (rail::icon(Some(Tab::Background)), "Clip"),
+    (rail::icon(Some(Tab::Animation)), "Zoom"),
+    (Icon::CardStack, "Mask"),
+    (rail::icon(Some(Tab::Camera)), "Camera"),
 ];
 
 fn track_label(ui: &Ui, x: f32, y: f32, icon: Icon, name: &str) {
     let color = pal(ui).secondary;
-    icon.paint(ui, pos2(x + 8., y), 14., color);
+    icon.paint(ui, pos2(x + rail::ICON_SIZE / 2., y), rail::ICON_SIZE, color);
     ui.painter().text(pos2(x + 26., y), egui::Align2::LEFT_CENTER, name, theme::TypeRole::Compact.font(), color);
 }
 
@@ -267,10 +271,10 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         track_label(ui, left, top + track_top(i) + TRACK_H / 2., icon, name);
     }
     if speech_h > 0. {
-        track_label(ui, left, top + RULER_H + 2. + SPEECH_H / 2., Icon::ClosedCaptioning, "Speech");
+        track_label(ui, left, top + RULER_H + 2. + SPEECH_H / 2., rail::icon(Some(Tab::Transcript)), "Speech");
     }
     if voice_h > 0. {
-        track_label(ui, left, top + track_top(tracks) + TRACK_H / 2., Icon::VolumeHigh, "Voice-over");
+        track_label(ui, left, top + track_top(tracks) + TRACK_H / 2., rail::icon(Some(Tab::Audio)), "Voice-over");
     }
     let panel_clip = ui.clip_rect();
     let mut tracks_ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
