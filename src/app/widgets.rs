@@ -46,7 +46,8 @@ pub fn inspector_scroll_style(ui: &mut Ui) {
     };
 }
 
-pub fn left_tooltip(ui: &Ui, response: &Response, gap: f32, label: &str) {
+/// The one hover bubble: compact padding, no shadow, placed beside or above its target.
+fn tooltip(ui: &Ui, response: &Response, label: &str, align: egui::RectAlign, gap: f32) {
     let frame = egui::Frame::popup(ui.style())
         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
         .inner_margin(theme::TOOLTIP_INSET)
@@ -55,13 +56,25 @@ pub fn left_tooltip(ui: &Ui, response: &Response, gap: f32, label: &str) {
     egui::Popup::from_response(response)
         .kind(egui::PopupKind::Tooltip)
         .frame(frame)
-        .align(egui::RectAlign::LEFT)
+        .align(align)
         .gap(gap)
         .interactable(false)
         .show(|ui| {
             ui.set_max_width(240.);
             ui.label(label);
         });
+}
+
+pub fn left_tooltip(ui: &Ui, response: &Response, gap: f32, label: &str) {
+    tooltip(ui, response, label, egui::RectAlign::LEFT, gap);
+}
+
+/// Tooltip for a control in a horizontal toolbar: above the control, flipping below
+/// when the toolbar sits at the top edge of the window.
+pub fn toolbar_tooltip(ui: &Ui, response: &Response, label: &str) {
+    if response.hovered() && !response.is_pointer_button_down_on() {
+        tooltip(ui, response, label, egui::RectAlign::TOP, theme::ROW_GAP);
+    }
 }
 
 /// egui already advances by item_spacing after each widget.

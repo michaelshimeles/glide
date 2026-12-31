@@ -192,8 +192,6 @@ fn playback_button(ui: &mut Ui, playing: bool) -> egui::Response {
     icon.paint(ui, start + vec2(8.0, 0.0), 16.0, ink);
     ui.painter().galley(start + vec2(20.0, -text.size().y / 2.0), text, ink);
     response
-        .on_hover_text(format!("{label} (Space)"))
-        .on_disabled_hover_text("Record a clip to enable playback")
 }
 
 fn loop_button(ui: &mut Ui, looping: bool) -> egui::Response {
@@ -205,6 +203,11 @@ fn loop_button(ui: &mut Ui, looping: bool) -> egui::Response {
         if enabled { Sense::click() } else { Sense::hover() },
     );
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, looping, "Loop playback"));
+    widgets::toolbar_tooltip(
+        ui,
+        &response,
+        if enabled { "Loop playback (L)" } else { "Record a clip to enable looping" },
+    );
     let pressed = response.is_pointer_button_down_on() || preview == Some(Preview::Pressed);
     let hovered = response.hovered() || preview == Some(Preview::Hover);
     let focused = response.has_focus() || preview == Some(Preview::Focus);
@@ -238,8 +241,6 @@ fn loop_button(ui: &mut Ui, looping: bool) -> egui::Response {
     };
     Icon::ArrowsRepeat.paint(ui, rect.center(), 16.0, ink);
     response
-        .on_hover_text("Loop playback (L)")
-        .on_disabled_hover_text("Record a clip to enable looping")
 }
 
 pub(super) fn clock(ui: &mut Ui, elapsed: &str, total: &str, status: Option<&str>) {
@@ -300,6 +301,12 @@ pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, sca
                 ui.painter().text(left + vec2(32., 0.), egui::Align2::LEFT_CENTER, label, theme::TypeRole::Button.font(), color);
             })
         };
+        // Every tool explains itself with the same bubble the navigation icons use.
+        let action = |ui: &mut Ui, icon: Icon, label: &str, tip: &str| {
+            let response = action(ui, icon, label);
+            widgets::toolbar_tooltip(ui, &response, tip);
+            response
+        };
         let split = width(ui, "Split") + theme::ROW_GAP;
         let full = additions.iter().map(|(_, _, label, _)| width(ui, label) + theme::ROW_GAP).sum::<f32>();
         let base = 2.0 * theme::CONTROL_H + theme::DETAIL_GAP;
@@ -314,21 +321,30 @@ pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, sca
         let zoom_width = base + if slider_width > 0. { slider_width + theme::DETAIL_GAP } else { 0. };
         let room = free - (zoom_width-base);
         let compact = room < full + theme::GROUP_GAP;
-        if playback_button(ui, playing).clicked() {
+        let play = playback_button(ui, playing);
+        widgets::toolbar_tooltip(
+            ui,
+            &play,
+            if play.enabled() { "Play (Space)" } else { "Record a clip to enable playback" },
+        );
+        if play.clicked() {
             command = Some(Command::PlayPause);
         }
-        if widgets::symbol_button(ui, FROM_BEGINNING, true, vec2(theme::CONTROL_H, theme::CONTROL_H), true, |ui, center, color| {
+        let from_beginning = widgets::symbol_button(ui, FROM_BEGINNING, true, vec2(theme::CONTROL_H, theme::CONTROL_H), true, |ui, center, color| {
             Icon::SkipBackward.paint(ui, center, 16.0, color);
-        }).on_hover_text(FROM_BEGINNING)
-            .on_disabled_hover_text("Record a clip to enable seeking")
-            .clicked()
-        {
+        });
+        widgets::toolbar_tooltip(
+            ui,
+            &from_beginning,
+            if from_beginning.enabled() { FROM_BEGINNING } else { "Record a clip to enable seeking" },
+        );
+        if from_beginning.clicked() {
             command = Some(Command::FromBeginning);
         }
         if loop_button(ui, looping).clicked() {
             command = Some(Command::Loop);
         }
-        if action(ui, Icon::Scissors, "Split").on_hover_text("Split at playhead (S)").clicked() {
+        if action(ui, Icon::Scissors, "Split", "Split at playhead (S)").clicked() {
             command = Some(Command::Split);
         }
         if compact {
@@ -347,7 +363,7 @@ pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, sca
         } else {
             ui.push_id("expanded-add", |ui| {
                 for &(cmd, icon, label, tip) in additions {
-                    if action(ui, icon, label).on_hover_text(tip).clicked() {
+                    if action(ui, icon, label, tip).clicked() {
                         command = Some(cmd);
                     }
                 }
@@ -362,9 +378,9 @@ pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, sca
                 icons::zoom_icon(ui, center, 16.0, color, increase);
             })
         };
-        if symbol(ui, "Zoom out timeline view", false, *scale > *range.start())
-            .on_hover_text("Zoom out the timeline view").clicked()
-        {
+        let zoom_out = symbol(ui, "Zoom out timeline view", false, *scale > *range.start());
+        widgets::toolbar_tooltip(ui, &zoom_out, "Zoom out the timeline view");
+        if zoom_out.clicked() {
             *scale = (*scale / 1.25).max(*range.start());
         }
         if slider_width > 0. {
@@ -380,7 +396,8 @@ pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, sca
                     ui.add(egui::Slider::new(scale, range.clone())
                         .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: theme::SLIDER_KNOB_ASPECT })
                         .logarithmic(true).show_value(false).smart_aim(false))
-                }).inner.on_hover_text("Timeline zoom · Double-click to fit");
+                }).inner;
+                widgets::toolbar_tooltip(ui, &response, "Timeline zoom · Double-click to fit");
                 if response.double_clicked() { *scale = *range.start() * 2.5; }
                 let limits = f64::from(*range.start())..=f64::from(*range.end());
                 widgets::repaint_compact_slider(ui, &response, f64::from(*scale), limits, true, slider_width, false);
@@ -388,9 +405,9 @@ pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, sca
         } else {
             ui.skip_ahead_auto_ids(1);
         }
-        if symbol(ui, "Zoom in timeline view", true, *scale < *range.end())
-            .on_hover_text("Zoom in the timeline view").clicked()
-        {
+        let zoom_in = symbol(ui, "Zoom in timeline view", true, *scale < *range.end());
+        widgets::toolbar_tooltip(ui, &zoom_in, "Zoom in the timeline view");
+        if zoom_in.clicked() {
             *scale = (*scale * 1.25).min(*range.end());
         }
     });
@@ -417,6 +434,48 @@ mod tests {
             assert_eq!(ui.min_rect().height(), CLOCK_H + theme::CONTROL_H + theme::GROUP_GAP);
         });
         (output, command)
+    }
+
+    #[test]
+    fn toolbar_tooltips_match_the_navigation_bubble() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let mut scale = 80.0;
+        let mut time = 0.0;
+        let mut render = |events: Vec<Event>| {
+            time += 0.1;
+            crate::app::test_frame(&ctx, RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(640.0, 260.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            }, |ui| {
+                clock(ui, "125:34.5", "167:12.0", None);
+                widgets::gap(ui, theme::GROUP_GAP);
+                let _ = tools(ui, true, false, true, &mut scale, 20.0..=400.0);
+            })
+        };
+        render(vec![]);
+        let tools_top = CLOCK_H + theme::GROUP_GAP;
+        // Loop is the third control: after Play and From the beginning.
+        let loop_center = Pos2::new(PLAY_W + theme::CONTROL_H + 2.0 * theme::ROW_GAP + theme::CONTROL_H / 2.0, tools_top + theme::CONTROL_H / 2.0);
+        render(vec![Event::PointerMoved(loop_center)]);
+        let out = render(vec![Event::PointerMoved(loop_center)]);
+
+        let text = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Loop playback (L)" => Some(egui::Rect::from_min_size(t.pos, t.galley.size())),
+            _ => None,
+        }).expect("Loop tooltip text");
+        let bubble = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Rect(r) if r.rect.contains_rect(text) && r.rect.height() < 50. => Some(r.rect),
+            _ => None,
+        }).expect("Loop tooltip bubble");
+        // Same compact padding as the navigation icons, border included.
+        assert!((bubble.width() - text.width() - 16.0).abs() <= 1.0, "{bubble:?} {text:?}");
+        assert!((bubble.height() - text.height() - 10.0).abs() <= 1.0, "{bubble:?} {text:?}");
+        // Centered above the Loop button, not floating at the pointer.
+        assert!((bubble.center().x - loop_center.x).abs() <= 1.5, "{bubble:?} {loop_center:?}");
+        assert!(bubble.bottom() <= tools_top && bubble.bottom() >= tools_top - 12.0, "{bubble:?} {tools_top}");
     }
 
     #[test]

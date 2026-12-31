@@ -780,6 +780,10 @@ impl Editor {
     fn presets_menu(&mut self, ui: &mut Ui) {
         use crate::project::presets;
         let response = widgets::icon_button(ui, widgets::Icon::Layers, true);
+        let open = egui::Popup::is_id_open(ui.ctx(), egui::Id::new("presets-menu"));
+        if !open {
+            widgets::toolbar_tooltip(ui, &response, "Presets · Apply or save a style");
+        }
         widgets::menu_popup_sized(ui, &response, widgets::MENU_W)
             .id(egui::Id::new("presets-menu"))
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -855,7 +859,6 @@ impl Editor {
                 });
             }
         });
-        response.on_hover_text("Presets · Apply or save a style");
     }
 
     pub(super) fn toolbar(&mut self, ui: &mut Ui, chrome: &mut super::home::Chrome) {
@@ -875,15 +878,21 @@ impl Editor {
                     let edit_x = center - pair_width / 2.0;
                     chrome.navigation(ui, &self.project.name, Some(&self.package.root), edit_x - theme::SECTION_GAP);
                     ui.add_space((edit_x - ui.cursor().left()).max(0.0));
-                    if widgets::icon_button(ui, widgets::Icon::ArrowRotateLeft, !self.undo.is_empty()).on_hover_text("Undo ⌘Z").clicked() {
+                    let undo = widgets::icon_button(ui, widgets::Icon::ArrowRotateLeft, !self.undo.is_empty());
+                    widgets::toolbar_tooltip(ui, &undo, "Undo ⌘Z");
+                    if undo.clicked() {
                         self.undo();
                     }
-                    if widgets::icon_button(ui, widgets::Icon::ArrowRotateRight, !self.redo.is_empty()).on_hover_text("Redo ⇧⌘Z").clicked() {
+                    let redo = widgets::icon_button(ui, widgets::Icon::ArrowRotateRight, !self.redo.is_empty());
+                    widgets::toolbar_tooltip(ui, &redo, "Redo ⇧⌘Z");
+                    if redo.clicked() {
                         self.redo();
                     }
                     ui.add_space((ui.available_width() - trailing).max(0.0));
                     self.presets_menu(ui);
-                    super::key_settings::request_on_click(widgets::icon_button(ui, widgets::Icon::Cog, self.voice.is_none()));
+                    let settings = widgets::icon_button(ui, widgets::Icon::Cog, self.voice.is_none());
+                    widgets::toolbar_tooltip(ui, &settings, "Settings · Mistral API key  ⌘,");
+                    super::key_settings::request_on_click(settings);
                     widgets::gap_x(ui, theme::GROUP_GAP);
                     chrome.record_controls(ui);
                     widgets::gap_x(ui, theme::GROUP_GAP);

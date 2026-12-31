@@ -202,6 +202,14 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
             let y = theme::TOOLBAR_H + super::rail::WIDTH / 2. + 4. * 38.;
             input.events.push(egui::Event::PointerMoved(egui::pos2(x, y)));
         }
+        if shot.menu.as_deref() == Some("hover-loop") {
+            // Loop is the third transport tool, after Play and From the beginning.
+            // The tools sit at the top of the timeline panel, below its 12-point inset.
+            let panel = editor.as_ref().map_or(0.0, |ed| super::timeline::panel_height(ed, 12.0));
+            let x = theme::GROUP_GAP + 80.0 + 30.0 + 2.0 * theme::ROW_GAP + 15.0;
+            let y = h - panel + 12.0 + theme::CONTROL_H / 2.;
+            input.events.push(egui::Event::PointerMoved(egui::pos2(x, y)));
+        }
         if let Some(pos) = shot.menu.as_deref().and_then(menu_click_pos) {
             let button = |pressed| egui::Event::PointerButton {
                 pos,

@@ -40,7 +40,6 @@ pub fn request_on_click(response: egui::Response) {
     let ctx = response.ctx.clone();
     // Remember the control every frame so the dropdown stays anchored under it.
     ctx.data_mut(|d| d.insert_temp(anchor_id(), response.rect));
-    let response = response.on_hover_text("Settings · Mistral API key  ⌘,");
     if response.clicked() {
         request(&ctx);
     }
