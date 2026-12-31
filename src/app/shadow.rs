@@ -43,17 +43,43 @@ fn normalize_angle(angle: f64) -> f64 {
     angle.rem_euclid(360.0)
 }
 
-fn geometry(shadow: &Shadow) -> Geometry {
+/// Where the drag handle sits for a distance, in the scaled units `map_point`
+/// and `pointer_offset` use. Zero sits on the subject's edge and 100 on the
+/// stage's edge along the current angle, so full distance reaches the corner
+/// on a diagonal.
+fn handle_radius(rect: Rect, angle: f64, distance: f64) -> f32 {
+    let (uy, ux) = (normalize_angle(angle).to_radians() as f32).sin_cos();
+    let scale = STAGE / rect.height();
+    let half = (rect.size() - vec2(36.0, 36.0)) / 2.0 * scale;
+    // How far the stage edge is from the centre along this angle: the first
+    // edge the ray meets, which is the corner on a diagonal.
+    let edge = if ux == 0.0 {
+        half.y
+    } else if uy == 0.0 {
+        half.x
+    } else {
+        (half.x / ux.abs()).min(half.y / uy.abs())
+    };
+    // Walk back from the corner to the subject, and add the subject's half size.
+    24.0 + (edge - 24.0) * (distance.clamp(0.0, 100.0) as f32 / 100.0)
+}
+
+fn geometry(rect: Rect, shadow: &Shadow) -> Geometry {
     let angle = normalize_angle(shadow.angle).to_radians() as f32;
     let (uy, ux) = angle.sin_cos();
     let u = vec2(ux, uy);
-    let distance = shadow.distance.clamp(0.0, 100.0) as f32;
+    let radius = handle_radius(rect, shadow.angle, shadow.distance);
     Geometry {
         ux,
         uy,
         torch: u * -100.0,
-        handle: u * (40.0 + distance * 0.7),
+        handle: u * radius,
     }
+}
+
+/// The stage the paint code and tests measure against: the widget's own size.
+fn stage_rect() -> Rect {
+    Rect::from_center_size(Pos2::ZERO, vec2(277.0, 172.0))
 }
 
 fn map_point(rect: Rect, offset: Vec2) -> Pos2 {
@@ -62,6 +88,14 @@ fn map_point(rect: Rect, offset: Vec2) -> Pos2 {
 
 fn pointer_offset(rect: Rect, pointer: Pos2) -> Vec2 {
     (pointer - rect.center()) * (STAGE / rect.height())
+}
+
+/// Distance for a handle position, the inverse of `handle_radius`.
+fn pointer_distance(rect: Rect, offset: Vec2) -> f64 {
+    let angle = offset.angle().to_degrees() as f64;
+    let edge = handle_radius(rect, angle, 100.0);
+    let inner = handle_radius(rect, angle, 0.0);
+    ((offset.length() - inner) / (edge - inner) * 100.0).round().clamp(0.0, 100.0) as f64
 }
 
 fn update_from_pointer(shadow: &mut Shadow, mode: DragMode, offset: Vec2) {
@@ -75,9 +109,7 @@ fn update_from_pointer(shadow: &mut Shadow, mode: DragMode, offset: Vec2) {
     match mode {
         DragMode::Handle => {
             shadow.angle = pointer_angle.round().rem_euclid(360.0);
-            shadow.distance = ((offset.length() as f64 - 40.0) / 0.7)
-                .round()
-                .clamp(0.0, 100.0);
+            shadow.distance = pointer_distance(stage_rect(), offset);
         }
         DragMode::Torch => {
             shadow.angle = (pointer_angle + 180.0).round().rem_euclid(360.0);
@@ -118,7 +150,7 @@ fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
     if pressed {
         response.request_focus();
         if let Some(pointer) = response.interact_pointer_pos() {
-            let handle = map_point(rect, geometry(shadow).handle);
+            let handle = map_point(rect, geometry(rect, shadow).handle);
             let mode = if pointer.distance(handle) < 18.0 {
                 DragMode::Handle
             } else {
@@ -142,7 +174,7 @@ fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
             }
             DragMode::Handle => {
                 let delta = (pointer - drag.start) * (STAGE / rect.height());
-                update_from_pointer(shadow, drag.mode, geometry(&drag.initial).handle + delta);
+                update_from_pointer(shadow, drag.mode, geometry(rect, &drag.initial).handle + delta);
             }
             DragMode::Torch => update_from_pointer(shadow, drag.mode, pointer_offset(rect, pointer)),
         }
@@ -173,7 +205,7 @@ fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
     }
 
     let scale = rect.height() / STAGE;
-    let initial = geometry(shadow);
+    let initial = geometry(rect, shadow);
     let object_rect = Rect::from_center_size(map_point(rect, Vec2::ZERO), vec2(48.0 * scale, 48.0 * scale));
     let object_hit = Rect::from_center_size(object_rect.center(), vec2(32.0, 32.0));
     let object = ui.interact(
@@ -230,7 +262,7 @@ fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
         dots.push((center, dot));
     }
 
-    let geometry = geometry(shadow);
+    let geometry = geometry(rect, shadow);
     let canvas = widgets::ControlCanvas::new(rect);
     let painter = ui.painter_at(rect);
     let p = pal(ui);
@@ -594,7 +626,7 @@ mod tests {
                 && r.corner_radius == CornerRadius::same(8)
                 && r.stroke.width == 1.0
                 && r.stroke.color == p.control_border)));
-        let handle = map_point(rect, geometry(&shadow).handle);
+        let handle = map_point(rect, geometry(rect, &shadow).handle);
         assert_eq!(idle.shapes.iter().filter(|s| matches!(&s.shape, Shape::Circle(c)
             if c.radius == 9. && c.fill == theme::accent())).count(), 1);
         assert!(idle.shapes.iter().any(|shape| matches!(&shape.shape, Shape::Circle(circle)
@@ -621,7 +653,7 @@ mod tests {
                 && circle.stroke.color == p.text)));
         assert!(!over_dot.shapes.iter().any(|shape| matches!(&shape.shape, Shape::Circle(circle)
             if (circle.center - handle).length() < 0.01 && circle.radius == 11.0)), "handle ring duplicates a snap dot ring");
-        let torch_center = map_point(rect, geometry(&shadow).torch);
+        let torch_center = map_point(rect, geometry(rect, &shadow).torch);
         let over_torch = render(&ctx, &mut shadow, vec![Event::PointerMoved(torch_center)]);
         assert!(!over_torch.shapes.iter().any(|shape| matches!(&shape.shape, Shape::Circle(circle)
             if (circle.center - handle).length() < 0.01 && circle.radius == 11.0)), "handle ring shows over the flashlight");
@@ -643,9 +675,52 @@ mod tests {
     }
 
     #[test]
+    fn full_distance_reaches_the_stage_edge_and_corner() {
+        let rect = stage_rect();
+        let inside = rect.shrink(18.0);
+        // At full distance the handle sits on the stage's edge for every angle
+        // and never leaves the widget.
+        for angle in (0..360).step_by(15) {
+            let handle = map_point(rect, geometry(rect, &Shadow { angle: angle as f64, distance: 100.0, ..Shadow::default() }).handle);
+            let on_edge = (handle.x - inside.left()).abs() < 0.5
+                || (handle.x - inside.right()).abs() < 0.5
+                || (handle.y - inside.top()).abs() < 0.5
+                || (handle.y - inside.bottom()).abs() < 0.5;
+            assert!(on_edge, "{angle}°: full distance is not on the stage edge at {handle:?}");
+            assert!(inside.contains(handle), "{angle}°: handle leaves the stage at {handle:?}");
+        }
+        // The angle that aims at each corner puts the handle on that corner.
+        for (corner, sign_x, sign_y) in [
+            (inside.right_bottom(), 1.0, 1.0),
+            (inside.left_bottom(), -1.0, 1.0),
+            (inside.left_top(), -1.0, -1.0),
+            (inside.right_top(), 1.0, -1.0),
+        ] {
+            let aim = ((corner - rect.center()).angle().to_degrees() as f64).rem_euclid(360.0);
+            let handle = map_point(rect, geometry(rect, &Shadow { angle: aim, distance: 100.0, ..Shadow::default() }).handle);
+            assert!((handle - corner).length() < 0.5, "{aim}°: {handle:?} is not at {corner:?}");
+        }
+        // Dragging to a corner reports the full distance. Halfway between the
+        // subject's edge and the stage's right edge reports half.
+        let mut shadow = Shadow::default();
+        update_from_pointer(&mut shadow, DragMode::Handle, pointer_offset(rect, inside.right_bottom()));
+        assert_eq!(
+            (shadow.angle, shadow.distance),
+            (((inside.right_bottom() - rect.center()).angle().to_degrees() as f64).round(), 100.0),
+        );
+        let mut shadow = Shadow::default();
+        let travel = geometry(stage_rect(), &Shadow { angle: 0.0, distance: 100.0, ..Shadow::default() }).handle.x
+            - geometry(stage_rect(), &Shadow { angle: 0.0, distance: 0.0, ..Shadow::default() }).handle.x;
+        update_from_pointer(&mut shadow, DragMode::Handle, vec2(24.0 + travel / 2.0, 0.0));
+        assert_eq!((shadow.angle, shadow.distance), (0.0, 50.0));
+    }
+
+    #[test]
     fn pointer_math_clamps_distance_and_wraps_angle() {
         let mut shadow = Shadow::default();
-        update_from_pointer(&mut shadow, DragMode::Handle, vec2(75.0, 0.0));
+        // Due right, halfway from the subject's edge to the stage's right edge.
+        let halfway = geometry(stage_rect(), &Shadow { angle: 0.0, distance: 50.0, ..Shadow::default() }).handle;
+        update_from_pointer(&mut shadow, DragMode::Handle, halfway);
         assert_eq!(shadow.angle, 0.0);
         assert_eq!(shadow.distance, 50.0);
         update_from_pointer(&mut shadow, DragMode::Handle, vec2(-1000.0, 0.0));
@@ -678,7 +753,7 @@ mod tests {
 
     #[test]
     fn default_torch_hides_only_the_nearby_snap_dot() {
-        let geometry = geometry(&Shadow::default());
+        let geometry = geometry(stage_rect(), &Shadow::default());
         let rect = Rect::from_min_size(Pos2::ZERO, vec2(277., 172.));
         for (name, _, x, y) in DIRECTIONS {
             let offset = pointer_offset(rect, snap_point(rect, x, y));
@@ -692,9 +767,9 @@ mod tests {
         theme::apply(&ctx);
         let mut shadow = Shadow { distance: 100.0, ..Shadow::default() };
         let (_, rect) = render_stage(&ctx, &mut shadow, vec![]);
-        let start = map_point(rect, geometry(&shadow).handle);
+        let start = map_point(rect, geometry(rect, &shadow).handle);
         render(&ctx, &mut shadow, vec![Event::PointerMoved(start), pointer(start, true)]);
-        let target = map_point(rect, vec2(75.0, 0.0));
+        let target = map_point(rect, geometry(stage_rect(), &Shadow { angle: 0.0, distance: 50.0, ..Shadow::default() }).handle);
         render(&ctx, &mut shadow, vec![Event::PointerMoved(target)]);
         assert_eq!((shadow.angle, shadow.distance), (0.0, 50.0));
         press_key(&ctx, &mut shadow, Key::Escape);
@@ -710,13 +785,13 @@ mod tests {
         let before = shadow;
         let (_, rect) = render_stage(&ctx, &mut shadow, vec![]);
         let grip = vec2(5., 2.);
-        let start = map_point(rect, geometry(&shadow).handle) + grip;
+        let start = map_point(rect, geometry(rect, &shadow).handle) + grip;
         render(&ctx, &mut shadow, vec![Event::PointerMoved(start), pointer(start, true)]);
         assert_eq!(shadow, before);
         render(&ctx, &mut shadow, vec![pointer(start, false)]);
         assert_eq!(shadow, before);
         render(&ctx, &mut shadow, vec![pointer(start, true)]);
-        let target = map_point(rect, vec2(75., 0.)) + grip;
+        let target = map_point(rect, geometry(stage_rect(), &Shadow { angle: 0.0, distance: 50.0, ..Shadow::default() }).handle) + grip;
         render(&ctx, &mut shadow, vec![Event::PointerMoved(target)]);
         assert_eq!((shadow.angle, shadow.distance), (0., 50.));
     }
@@ -727,13 +802,13 @@ mod tests {
         theme::apply(&ctx);
         let mut shadow = Shadow::default();
         let (_, rect) = render_stage(&ctx, &mut shadow, vec![]);
-        let handle = map_point(rect, vec2(0.0, 57.5));
+        let handle = map_point(rect, geometry(rect, &shadow).handle);
         render(
             &ctx,
             &mut shadow,
             vec![Event::PointerMoved(handle), pointer(handle, true)],
         );
-        let target = map_point(rect, vec2(75.0, 0.0));
+        let target = map_point(rect, geometry(stage_rect(), &Shadow { angle: 0.0, distance: 50.0, ..Shadow::default() }).handle);
         render(&ctx, &mut shadow, vec![Event::PointerMoved(target)]);
         render(&ctx, &mut shadow, vec![pointer(target, false)]);
         assert_eq!((shadow.angle, shadow.distance), (0.0, 50.0));

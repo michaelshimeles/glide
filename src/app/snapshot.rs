@@ -270,6 +270,7 @@ pub fn render(shot: &Shot, out_file: &Path) -> Result<()> {
                                 distance: 70.0,
                                 blur: 60.0,
                             },
+                            "far" => crate::project::model::Shadow { angle: 315.0, distance: 100.0, blur: 30.0, ..Default::default() },
                             _ => crate::project::model::Shadow::default(),
                         };
                         super::widgets::divided_section(ui, "Shadow", |ui| {
