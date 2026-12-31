@@ -73,14 +73,14 @@ pub fn action(ui: &mut Ui, name: &str) -> Response {
     )
 }
 
-fn row_icon(ui: &mut Ui, row: Rect, name: &str, icon: widgets::Icon) -> Response {
-    let rect = Rect::from_center_size(row.right_center() - vec2(11., 0.), vec2(22., row.height()));
+fn row_icon(ui: &mut Ui, row: Rect, name: &str, icon: widgets::Icon, size: egui::Vec2, icon_size: f32) -> Response {
+    let rect = Rect::from_center_size(row.right_center() - vec2(size.x / 2., 0.), size);
     let response = ui.interact(rect, ui.id().with(name), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
     if response.hovered() {
         ui.painter().rect_filled(rect, 5, pal(ui).hover);
     }
-    icon.paint(ui, rect.center(), 16., pal(ui).text);
+    icon.paint(ui, rect.center(), icon_size, pal(ui).text);
     focus(ui, &response);
     response.on_hover_text(name)
 }
@@ -88,13 +88,13 @@ fn row_icon(ui: &mut Ui, row: Rect, name: &str, icon: widgets::Icon) -> Response
 pub fn reset_heading(ui: &mut Ui, name: &str) -> bool {
     let row = block(ui, 18.);
     label(ui, row, name, true);
-    row_icon(ui, row, "Reset crop", widgets::Icon::ArrowRotateLeft).clicked()
+    row_icon(ui, row, "Reset crop", widgets::Icon::ArrowRotateLeft, vec2(18., 18.), 12.).clicked()
 }
 
 pub fn timing(ui: &mut Ui, start: f64, end: f64, delete: &str) -> Response {
     let row = block(ui, ROW);
     label(ui, row.with_max_x(row.right() - 28.), &format!("{} – {}", widgets::fmt_time(start), widgets::fmt_time(end)), false);
-    row_icon(ui, row, delete, widgets::Icon::Trash)
+    row_icon(ui, row, delete, widgets::Icon::Trash, vec2(22., row.height()), 16.)
 }
 
 pub fn divider(ui: &mut Ui) {
@@ -720,6 +720,49 @@ mod tests {
         });
         assert!(has_icon(&ctx, "arrow-rotate-left"));
         assert!(!has_icon(&ctx, "arrow-u-left-up"));
+    }
+
+    #[test]
+    fn reset_crop_button_is_square_and_icon_is_inset() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let render = |events| frame(&ctx, events, |ui| {
+            begin(ui);
+            reset_heading(ui, "Crop");
+        });
+        let icon_bounds = |output: &egui::FullOutput| {
+            let texture = ctx.data(|d| d.get_temp::<egui::TextureHandle>(egui::Id::new(("chunk-icon", "arrow-rotate-left")))).unwrap();
+            output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Mesh(m) if m.texture_id == texture.id() => Some(m.calc_bounds()),
+                _ => None,
+            }).expect("reset icon")
+        };
+
+        let output = render(vec![]);
+        let center = icon_bounds(&output).center();
+        let output = render(vec![Event::PointerMoved(center)]);
+        let icon = icon_bounds(&output);
+        let p = theme::palette(false);
+        let button = output.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Rect(r) if r.fill == p.hover && r.rect.contains(icon.center()) => Some(r.rect),
+            _ => None,
+        }).expect("reset button hover surface");
+
+        assert_eq!(button.size(), vec2(18.0, 18.0), "reset button must be square");
+        assert_eq!(icon.size(), vec2(12.0, 12.0), "icon needs proportional inset padding");
+        assert_eq!(icon.center(), button.center(), "icon must be centered in the square button");
+
+        let mut reset = false;
+        let mut render_click = |events| {
+            frame(&ctx, events, |ui| {
+                begin(ui);
+                reset = reset_heading(ui, "Crop");
+            });
+        };
+        click(icon.center(), |events| {
+            render_click(events);
+        });
+        assert!(reset, "the smaller square button must still reset the crop");
     }
 
     #[test]
