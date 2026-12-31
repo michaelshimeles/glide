@@ -453,6 +453,86 @@ mod tests {
     }
 
     #[test]
+    fn voice_modulation_type_dropdown_selects_presets_and_keeps_custom_pitch() {
+        /// A synthetic recording whose Audio inspector is rendered headlessly.
+        struct Rig {
+            ed: Editor,
+            ctx: Context,
+            /// A pitch to apply on the next frame, between presets.
+            pitch: Option<f64>,
+        }
+
+        impl Rig {
+            fn frame(&mut self, events: Vec<Event>) -> (egui::FullOutput, f64) {
+                let mut draft = self.ed.project.clone();
+                if let Some(pitch) = self.pitch.take() {
+                    draft.style.audio.voice_pitch = pitch;
+                }
+                let output = crate::app::test_frame(&self.ctx, RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 1000.0))),
+                    events,
+                    ..Default::default()
+                }, |panel| audio(panel, &mut self.ed, &mut draft));
+                // The inspector commits its draft after each frame; so does the rig.
+                self.ed.commit(draft.clone());
+                (output, draft.style.audio.voice_pitch)
+            }
+
+            fn click(&mut self, pos: Pos2) {
+                let button = |pressed| Event::PointerButton {
+                    pos, pressed, button: PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+                };
+                self.frame(vec![Event::PointerMoved(pos), button(true)]);
+                self.frame(vec![button(false)]);
+            }
+        }
+
+        let text = |output: &egui::FullOutput, label: &str| output.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        });
+        // The closed dropdown shows one name: the current preset, or Custom between presets.
+        let shown = |output: &egui::FullOutput| ["Masculine", "Natural", "Feminine", "Custom"]
+            .into_iter().find(|name| text(output, name).is_some());
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Modulation.glide");
+        crate::synth::write_package(&path, 2.0, 640, 400).unwrap();
+        let mut rig = Rig {
+            ed: Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap(),
+            ctx: Context::default(),
+            pitch: None,
+        };
+        rig.ed.rec.meta.mic = Some(crate::project::recording::AudioTrack { file: "mic.wav".into(), track: 0 });
+        theme::apply(&rig.ctx);
+
+        let (output, _) = rig.frame(vec![]);
+        assert!(text(&output, "Type").is_some(), "Voice modulation has no Type row");
+        assert_eq!(shown(&output), Some("Natural"), "the closed menu does not show the current preset");
+
+        for (name, expected) in [("Masculine", -3.0), ("Feminine", 3.0), ("Natural", 0.0)] {
+            let (output, _) = rig.frame(vec![]);
+            let current = shown(&output).expect("current preset");
+            rig.click(text(&output, current).unwrap());
+            let (menu, _) = rig.frame(vec![]);
+            let option = text(&menu, name).unwrap_or_else(|| panic!("{name} missing from the open menu"));
+            rig.click(option);
+            let (_, value) = rig.frame(vec![]);
+            assert_eq!(value, expected, "{name} sets the pitch");
+        }
+
+        rig.pitch = Some(1.5);
+        let (output, value) = rig.frame(vec![]);
+        assert_eq!(value, 1.5, "a pitch between presets keeps its value");
+        assert_eq!(shown(&output), Some("Custom"), "a pitch between presets reads as Custom");
+        rig.click(text(&output, "Custom").unwrap());
+        let (menu, _) = rig.frame(vec![]);
+        for name in ["Masculine", "Natural", "Feminine"] {
+            assert!(text(&menu, name).is_some(), "{name} missing while the pitch is custom");
+        }
+    }
+
+    #[test]
     fn cursor_style_cards_show_images_and_select_each_skin() {
         let dir = std::env::temp_dir().join(format!("glide-cursor-cards-{}", std::process::id()));
         let path = dir.join("Cursor.glide");
@@ -1287,13 +1367,19 @@ fn audio(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
     }
     if mic_on || narration {
         panel::section(ui, "Voice modulation");
+        // Pitch between presets keeps its exact value and reads as Custom.
         let mut preset = match a.voice_pitch {
             -3.0 => 0,
             0.0 => 1,
             3.0 => 2,
             _ => -1,
         };
-        if widgets::choice(ui, &mut preset, &[(0, "Masculine"), (1, "Natural"), (2, "Feminine")]) {
+        let types = [(0, "Masculine"), (1, "Natural"), (2, "Feminine")];
+        let mut options = types.to_vec();
+        if preset == -1 {
+            options.push((-1, "Custom"));
+        }
+        if panel::dropdown(ui, "Type", &mut preset, &options) {
             a.voice_pitch = f64::from(preset - 1) * 3.;
         }
         panel::slider(ui, "Pitch", &mut a.voice_pitch, -3.0..=3., 0.1, " st");
