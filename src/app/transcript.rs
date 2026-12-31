@@ -113,6 +113,7 @@ pub fn panel(ui: &mut Ui, ed: &mut Editor) {
         .id_salt("transcript-text")
         .max_height(text_height)
         .auto_shrink(false)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .show(ui, |ui| {
             widgets::inspector_content(ui);
             for (track, words) in tracks.iter().enumerate() {
