@@ -10,13 +10,12 @@ use super::theme::{self, pal};
 use crate::project::model::{LayoutKind, Mask, MaskKind, Zoom, ZoomMode};
 
 const LABEL_H: f32 = theme::CAPTION_LINE_H;
-pub(super) const PIN_H: f32 = 16.;
+const PIN_H: f32 = 16.;
 const RULER_TOP_INSET: f32 = PIN_H + theme::DETAIL_GAP;
 const RULER_H: f32 = PIN_H + LABEL_H + 18.0;
 const DOT_Y: f32 = RULER_TOP_INSET + LABEL_H + 6.0;
 const TRACK_H: f32 = 40.0;
 const GUTTER: f32 = 104.0;
-const END_PAD: f32 = 0.0;
 const GAP: f32 = theme::DETAIL_GAP;
 const EDGE: f32 = 7.0;
 /// Row of "data may be visible" warnings above the masks (only when any).
@@ -35,7 +34,7 @@ fn track_label(ui: &Ui, x: f32, y: f32, icon: Icon, name: &str) {
 }
 
 pub(super) fn fit_scale(width: f32, duration_ms: f64) -> f32 {
-    (width - GUTTER - END_PAD).max(1.) * 1000. / duration_ms.max(1.) as f32
+    (width - GUTTER).max(1.) * 1000. / duration_ms.max(1.) as f32
 }
 
 fn track_fill(ui: &Ui) -> Color32 {
@@ -90,6 +89,13 @@ fn warnings(ed: &Editor) -> Vec<(crate::exposure::Exposure, f64, f64)> {
         .map(|e| (*e, map.to_playback_nearest(e.start), map.to_playback_nearest(e.end)))
         .filter(|(_, a, b)| b - a >= 1.0)
         .collect()
+}
+
+pub(super) fn panel_height(ed: &Editor, inset: f32) -> f32 {
+    let tools = theme::CONTROL_H + 3. * inset;
+    let tracks = if ed.rec.meta.camera.is_some() { 4. } else { 3. };
+    let scrollbar = 6.;
+    tools + RULER_H + tracks * (TRACK_H + GAP) + 4. + theme::DETAIL_GAP + extra_height(ed) + scrollbar
 }
 
 /// Extra height the timeline needs right now.
@@ -254,17 +260,18 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         _ => fit_scale(area.width(), dur),
     };
     area.min.x += GUTTER;
-    area.max.x -= END_PAD;
     let width = (dur as f32 / 1000.0 * scale).max(area.width());
+    let track_top = |i: usize| {
+        RULER_H + 2. + speech_h + i as f32 * (TRACK_H + GAP) + if i >= 2 { extra } else { 0. }
+    };
     for (i, (icon, name)) in TRACKS.into_iter().take(tracks).enumerate() {
-        let y = top + RULER_H + 2. + speech_h + i as f32 * (TRACK_H + GAP) + TRACK_H / 2.;
-        track_label(ui, left, y + if i >= 2 { extra } else { 0. }, icon, name);
+        track_label(ui, left, top + track_top(i) + TRACK_H / 2., icon, name);
     }
     if speech_h > 0. {
         track_label(ui, left, top + RULER_H + 2. + SPEECH_H / 2., Icon::Waveform, "Speech");
     }
     if voice_h > 0. {
-        track_label(ui, left, top + height - 2. - GAP - TRACK_H / 2., Icon::VolumeHigh, "Voice-over");
+        track_label(ui, left, top + track_top(tracks) + TRACK_H / 2., Icon::VolumeHigh, "Voice-over");
     }
     let panel_clip = ui.clip_rect();
     let mut tracks_ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
@@ -313,8 +320,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         }
 
         let track = |i: usize| {
-            let below_warnings = if i >= 2 { extra } else { 0.0 };
-            Rect::from_min_size(pos2(rect.left(), rect.top() + RULER_H + 2.0 + speech_h + i as f32 * (TRACK_H + GAP) + below_warnings), vec2(width, TRACK_H))
+            Rect::from_min_size(pos2(rect.left(), rect.top() + track_top(i)), vec2(width, TRACK_H))
         };
         let clip_row = track(0);
         let zoom_row = track(1);
@@ -765,7 +771,7 @@ mod tests {
     fn fit_reserves_fixed_labels_for_short_and_long_recordings() {
         for seconds in [0.25, 3., 600., 7200.] {
             let scale = fit_scale(916., seconds * 1000.);
-            assert!((scale * seconds as f32 + GUTTER + END_PAD - 916.).abs() < 0.01);
+            assert!((scale * seconds as f32 + GUTTER - 916.).abs() < 0.01);
         }
     }
 
@@ -775,14 +781,14 @@ mod tests {
         let path = dir.join("Edges.glide");
         crate::synth::write_package(&path, 2., 640, 400).unwrap();
         let mut ed = Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap();
-        ed.px_per_sec = (720. - GUTTER - END_PAD) / 2.;
+        ed.px_per_sec = (720. - GUTTER) / 2.;
         let ctx = egui::Context::default();
         theme::apply(&ctx);
         let output = crate::app::test_frame(&ctx, egui::RawInput {
             screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(720., 360.))),
             ..Default::default()
         }, |panel| ui(panel, &mut ed));
-        for x in [GUTTER, 720. - END_PAD] {
+        for x in [GUTTER, 720.] {
             assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
                 egui::Shape::Circle(circle) if circle.radius == 2.0
                     && (circle.center.x - x).abs() < 0.01
@@ -897,6 +903,8 @@ mod tests {
         let baseline = extra_height(&ed);
         ed.project.timeline.voiceovers.push(crate::project::model::VoiceOver { duration: 2000., ..Default::default() });
         assert_eq!(extra_height(&ed), baseline + TRACK_H + GAP);
+        ed.mask_watch.found.push(crate::exposure::Exposure { mask: 1, start: 100., end: 700. });
+        assert_eq!(extra_height(&ed), baseline + TRACK_H + GAP + WARN_H + GAP);
         ed.selection = Selection::Slice(ed.project.timeline.slices[0].id);
         let output = frame(&mut ed, vec![]);
         let label_y = |prefix: &str| output.shapes.iter().find_map(|shape| match &shape.shape {
@@ -907,6 +915,7 @@ mod tests {
         assert_eq!(output.shapes.iter().filter(|shape| matches!(&shape.shape,
             egui::Shape::Text(text) if text.galley.text() == "Voice-over"
         )).count(), 1, "Voice-over track label is duplicated");
+        ed.mask_watch.found.clear();
         ed.seek(1000.);
         ed.split();
         ed.edit(|p| {

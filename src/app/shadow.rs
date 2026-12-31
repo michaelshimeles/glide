@@ -24,6 +24,13 @@ enum DragMode {
     Torch,
 }
 
+#[derive(Clone, Copy)]
+struct StageDrag {
+    mode: DragMode,
+    start: Pos2,
+    initial: Shadow,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Geometry {
     ux: f32,
@@ -117,18 +124,28 @@ fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
             } else {
                 DragMode::Torch
             };
-            ui.data_mut(|data| data.insert_temp(response.id, mode));
+            ui.data_mut(|data| data.insert_temp(response.id, StageDrag { mode, start: pointer, initial: before }));
         }
     }
     if response.drag_stopped()
         || ui.input(|input| !input.pointer.primary_down() || input.key_pressed(Key::Escape))
     {
-        ui.data_mut(|data| data.remove::<DragMode>(response.id));
+        ui.data_mut(|data| data.remove::<StageDrag>(response.id));
     } else if response.is_pointer_button_down_on()
         && let Some(pointer) = response.interact_pointer_pos()
-        && let Some(mode) = ui.data(|data| data.get_temp::<DragMode>(response.id))
+        && let Some(drag) = ui.data(|data| data.get_temp::<StageDrag>(response.id))
     {
-        update_from_pointer(shadow, mode, pointer_offset(rect, pointer));
+        match drag.mode {
+            DragMode::Handle if pointer == drag.start => {
+                shadow.angle = drag.initial.angle;
+                shadow.distance = drag.initial.distance;
+            }
+            DragMode::Handle => {
+                let delta = (pointer - drag.start) * (STAGE / rect.height());
+                update_from_pointer(shadow, drag.mode, geometry(&drag.initial).handle + delta);
+            }
+            DragMode::Torch => update_from_pointer(shadow, drag.mode, pointer_offset(rect, pointer)),
+        }
     }
 
     if response.has_focus() {
@@ -221,7 +238,7 @@ fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
     paint_beam(&painter, rect, shadow, geometry, p.accent_line);
     paint_shadow(&painter, rect, shadow, geometry);
     paint_object(ui, &object, object_rect, shadow, geometry, scale);
-    let drag_mode = ui.data(|data| data.get_temp::<DragMode>(response.id));
+    let drag_mode = ui.data(|data| data.get_temp::<StageDrag>(response.id)).map(|drag| drag.mode);
     let over_torch = ui
         .input(|input| input.pointer.hover_pos().or(input.pointer.interact_pos()))
         .is_some_and(|pointer| pointer.distance(map_point(rect, geometry.torch)) <= 16.0);
@@ -661,6 +678,25 @@ mod tests {
         press_key(&ctx, &mut shadow, Key::Escape);
         render(&ctx, &mut shadow, vec![Event::PointerMoved(start)]);
         assert_eq!((shadow.angle, shadow.distance), (0.0, 50.0));
+    }
+
+    #[test]
+    fn grabbing_the_handle_off_center_preserves_the_offset() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let mut shadow = Shadow { angle: 89.75, distance: 25.125, ..Shadow::default() };
+        let before = shadow;
+        let (_, rect) = render_stage(&ctx, &mut shadow, vec![]);
+        let grip = vec2(5., 2.);
+        let start = map_point(rect, geometry(&shadow).handle) + grip;
+        render(&ctx, &mut shadow, vec![Event::PointerMoved(start), pointer(start, true)]);
+        assert_eq!(shadow, before);
+        render(&ctx, &mut shadow, vec![pointer(start, false)]);
+        assert_eq!(shadow, before);
+        render(&ctx, &mut shadow, vec![pointer(start, true)]);
+        let target = map_point(rect, vec2(75., 0.)) + grip;
+        render(&ctx, &mut shadow, vec![Event::PointerMoved(target)]);
+        assert_eq!((shadow.angle, shadow.distance), (0., 50.));
     }
 
     #[test]

@@ -429,16 +429,22 @@ pub fn slider(ui: &mut Ui, title: &str, v: &mut f64, range: RangeInclusive<f64>,
     let r = ui.interact(track, ui.auto_id_with(("slider", title)), Sense::click_and_drag());
     let (lo, hi) = (*range.start(), *range.end());
     let travel = widgets::slider_rail(track);
-    if let Some(pt) = r.interact_pointer_pos() {
+    if let Some(pt) = r.interact_pointer_pos() && hi > lo {
         let raw = egui::remap_clamp(pt.x, travel.x_range(), 0. ..=1.) as f64;
         *v = if raw >= 1. { hi } else { (lo + (raw * (hi - lo) / step).round() * step).clamp(lo, hi) };
     }
     if r.has_focus() {
+        ui.memory_mut(|m| m.set_focus_lock_filter(r.id, egui::EventFilter { horizontal_arrows: true, ..Default::default() }));
         let delta = ui.input(|i| i.num_presses(egui::Key::ArrowRight) as f64 - i.num_presses(egui::Key::ArrowLeft) as f64);
-        if delta != 0. {
+        if ui.input(|i| i.key_pressed(egui::Key::Home)) {
+            *v = lo;
+        } else if ui.input(|i| i.key_pressed(egui::Key::End)) {
+            *v = hi;
+        } else if delta != 0. {
             *v = (*v + step * delta).clamp(lo, hi);
         }
     }
+    number_field(ui, row.with_min_x(row.right() - 68.), ("", title), v, range, step, unit);
     r.widget_info(|| egui::WidgetInfo::slider(true, *v, title));
     let t = if hi > lo { ((*v - lo) / (hi - lo)).clamp(0., 1.) as f32 } else { 0. };
     let center = pos2(egui::lerp(travel.x_range(), t), track.center().y);
@@ -452,7 +458,6 @@ pub fn slider(ui: &mut Ui, title: &str, v: &mut f64, range: RangeInclusive<f64>,
         ui.painter().rect_stroke(thumb, 6, Stroke::new(1., pal(ui).control_border), StrokeKind::Inside);
     }
     focus(ui, &r);
-    number_field(ui, row.with_min_x(row.right() - 68.), ("", title), v, range, step, unit);
     *v != old
 }
 
@@ -864,6 +869,37 @@ mod tests {
         render(vec![Event::Paste("First line\nSecond line".into())]);
         assert_eq!(settings.script, "First line\nSecond line");
         assert!(!settings.enabled);
+    }
+
+    #[test]
+    fn slider_thumb_and_fill_share_both_endpoints() {
+        for width in [WIDTH, WIDTH - 40.] {
+            let ctx = Context::default();
+            theme::apply(&ctx);
+            let mut value = 50.;
+            let mut render = |events| frame(&ctx, events, |ui| {
+                ui.set_width(width);
+                begin(ui);
+                slider(ui, "Opacity", &mut value, 0. ..=100., 1., "%");
+            });
+            let first = render(vec![]);
+            let rail = first.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.rect.height() == theme::SLIDER_RAIL_H && r.rect.width() > 20. => Some(r.rect),
+                _ => None,
+            }).unwrap();
+            for (point, expected) in [(rail.left_center(), "0%"), (rail.right_center(), "100%")] {
+                click(point, |events| { render(events); });
+                let out = render(vec![]);
+                assert!(out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == expected)));
+                assert!(out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r)
+                    if r.rect.size() == vec2(16., 12.) && r.rect.center() == point)));
+                let fill = out.shapes.iter().find_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) if r.fill == theme::accent() && r.rect.height() == 4. => Some(r.rect),
+                    _ => None,
+                });
+                assert_eq!(fill, (expected == "100%").then_some(rail));
+            }
+        }
     }
 
     #[test]
