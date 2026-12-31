@@ -291,12 +291,13 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         for pair in map.links.windows(2) {
             let x = x_of(pair[1].pb_start);
             if x >= rect.left() + 13. && x <= rect.right() - 13. && x - last_cut >= 28. {
+                // Off-screen cuts must not suppress a nearby visible marker.
                 if x + 13. >= painter.clip_rect().left() && x - 13. <= painter.clip_rect().right() {
                     let tip = pos2(x, ruler.bottom() + 1.);
                     cut_marker(ui, tip, pair[1].src_start - pair[0].src_end);
                     obstacles.push(Rect::from_min_max(pos2(x - 14., ruler.top()), tip + vec2(14., 0.)));
+                    last_cut = x;
                 }
-                last_cut = x;
             }
         }
         let step = [1., 2., 5., 10., 15., 30., 60., 120., 300., 600., 1800., 3600.]
@@ -967,6 +968,53 @@ mod tests {
         assert!(label_bottom < ruler.top() + DOT_Y - 2.);
         assert_eq!(first_track_top - (ruler.top() + DOT_Y + 2.), theme::ROW_GAP);
         assert_eq!(ruler_time(70), "1:10");
+    }
+
+    #[test]
+    fn visible_cut_markers_do_not_depend_on_offscreen_neighbors() {
+        use crate::project::model::Slice;
+        use egui::scroll_area::State as ScrollState;
+
+        let dir = std::env::temp_dir().join(format!("glide-ruler-scroll-{}", std::process::id()));
+        let path = dir.join("Scroll.glide");
+        crate::synth::write_package(&path, 4., 160, 90).unwrap();
+        let mut ed = Editor::open(&path, crate::render::Gpu::headless().unwrap()).unwrap();
+        ed.edit(|p| {
+            p.timeline.slices = [
+                Slice { id: 1, start: 0., end: 500., ..Default::default() },
+                Slice { id: 2, start: 1000., end: 1270., ..Default::default() },
+                Slice { id: 3, start: 2000., end: 4000., ..Default::default() },
+            ].into();
+        });
+        assert_eq!(ed.duration(), 2770.);
+        ed.px_per_sec = 100.;
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let output = crate::app::test_frame(&ctx, egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(264., 360.))),
+            ..Default::default()
+        }, |panel| {
+            // Put the first cut at x=90, just outside the viewport starting at
+            // x=104, and the second at x=117, fully visible 27 points later.
+            let id = panel.id()
+                .with(egui::IdSalt::new("child"))
+                .with(egui::IdSalt::new("timeline-scroll"));
+            let mut scroll = ScrollState::load(panel.ctx(), id).unwrap_or_default();
+            scroll.offset.x = 64.;
+            scroll.store(panel.ctx(), id);
+            ui(panel, &mut ed);
+        });
+        let marker_at = |x: f32| output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Circle(circle) if circle.radius == 13. && (circle.center.x - x).abs() < 0.01
+        ));
+        let markers: Vec<_> = output.shapes.iter().filter_map(|shape| match &shape.shape {
+            egui::Shape::Circle(circle) if circle.radius == 13. => Some(circle.center),
+            _ => None,
+        }).collect();
+        assert!(!marker_at(90.), "the off-screen marker should not be painted: {markers:?}");
+        assert!(marker_at(117.), "an off-screen cut hid the nearby visible cut marker: {markers:?}");
+        drop(ed);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
