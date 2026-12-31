@@ -124,6 +124,7 @@ fn button(
     b.setContentTintColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.88)));
     b.setToolTip(Some(&ns(tip)));
     b.setFrame(frame);
+    super::macos::button_cursor(&b, mtm);
     b
 }
 
@@ -339,7 +340,11 @@ impl Prompter {
             let b = button("", tip, action, &target, frame, mtm);
             b.setImage(appkit_icons::image(icon, tip, 12.).as_deref());
             b.setImagePosition(NSCellImagePosition::ImageOnly);
-            b.setShowsBorderOnlyWhileMouseInside(true);
+            if matches!(icon, Icon::AngleLeft | Icon::AngleRight) {
+                b.setBezelStyle(NSBezelStyle::FlexiblePush);
+            } else {
+                b.setShowsBorderOnlyWhileMouseInside(true);
+            }
             b.setAccessibilityLabel(Some(&ns(tip)));
             bg.addSubview(&b);
             b
@@ -457,6 +462,7 @@ impl Prompter {
         stop_btn.setContentTintColor(Some(&NSColor::colorWithWhite_alpha(0.15, 1.)));
         stop_btn.setToolTip(Some(&ns(&format!("Stop and edit  {stop_hint}"))));
         stop_btn.setFrame(rect(w - 100., ctrl_y, 84., 30.));
+        super::macos::button_cursor(&stop_btn, mtm);
         stop_btn.setWantsLayer(true);
         if let Some(l) = stop_btn.layer() {
             l.setCornerRadius(8.);
@@ -497,7 +503,7 @@ impl Prompter {
                 Icon::ArrowRotateLeft,
                 "Return to first word",
                 sel!(resetScript:),
-                rect(w - 128., ctrl_y, 30., 30.),
+                rect(w - 116., ctrl_y + 6., 18., 18.),
             );
             let close = button(
                 "Close",

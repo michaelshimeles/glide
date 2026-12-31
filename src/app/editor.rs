@@ -166,7 +166,10 @@ pub fn silence_note(rec: &Recording, p: TrackPeaks) -> &'static str {
 impl Editor {
     pub fn open(path: &Path, gpu: Gpu) -> Result<Self> {
         let package = Package::new(path);
-        let (project, rec) = package.load()?;
+        let (mut project, rec) = package.load()?;
+        if rec.meta.camera.is_some() {
+            project.style.make_camera_shadow_independent();
+        }
         if !package.project_file().exists() {
             package.save_project(&project)?;
         }
@@ -233,6 +236,9 @@ impl Editor {
 
     /// Apply an edit made on a draft copy of the project.
     pub fn commit(&mut self, mut draft: Project) {
+        if self.rec.meta.camera.is_some() {
+            draft.style.make_camera_shadow_independent();
+        }
         if draft == self.project {
             return;
         }

@@ -167,6 +167,7 @@ fn playback_button(ui: &mut Ui, playing: bool) -> egui::Response {
         vec2(PLAY_W, theme::CONTROL_H),
         if enabled { Sense::click() } else { Sense::hover() },
     );
+    let response = widgets::hand(response, enabled);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
     let pressed = response.is_pointer_button_down_on() || preview == Some(Preview::Pressed);
     let hovered = response.hovered() || preview == Some(Preview::Hover);
@@ -202,6 +203,7 @@ fn loop_button(ui: &mut Ui, looping: bool) -> egui::Response {
         vec2(width, theme::CONTROL_H),
         if enabled { Sense::click() } else { Sense::hover() },
     );
+    let response = widgets::hand(response, enabled);
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, looping, "Loop playback"));
     widgets::toolbar_tooltip(
         ui,

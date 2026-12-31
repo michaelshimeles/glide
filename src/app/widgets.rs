@@ -166,7 +166,7 @@ fn snapshot_request(ui: &Ui) -> Option<String> {
     ui.ctx().data(|d| d.get_temp::<String>(egui::Id::new("snapshot-menu-request")))
 }
 
-fn snapshot_claim(ui: &Ui, name: &str) -> bool {
+pub(super) fn snapshot_claim(ui: &Ui, name: &str) -> bool {
     if ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("snapshot-menu-used")).unwrap_or(false)) {
         return false;
     }
@@ -353,6 +353,7 @@ fn text_button(
         vec2(width, height),
         if enabled { Sense::click() } else { Sense::hover() },
     );
+    let response = hand(response, enabled);
     if kind != TextButtonKind::MenuControl {
         response.widget_info(|| match kind {
             TextButtonKind::Toggle => egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, selected, label),
@@ -1219,28 +1220,28 @@ mod tests {
     fn position_and_size_fields_share_gutters_and_fill_the_row() {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
-        for width in [280., 220.] {
+        for width in [super::super::panel::WIDTH, 220.] {
             let output = crate::app::test_frame(&ctx, egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 180.))),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 300.))),
                 ..Default::default()
             }, |ui| {
-                position_and_size_editor(ui, "Position", &mut 0.1, &mut 0.2, &mut 0.5, &mut 0.5, 0.1);
+                position_and_size_editor(ui, &mut 0.1, &mut 0.2, &mut 0.5, &mut 0.5, 0.1);
             });
             let mut rects = output.shapes.iter().filter_map(|shape| match &shape.shape {
                 egui::Shape::Rect(r) => Some(r),
                 _ => None,
             });
-            let pad = rects.find(|r| r.rect.size() == vec2(96., 96.)).unwrap().rect;
+            let pad = rects.find(|r| r.rect.size() == vec2(width, 172.)).unwrap().rect;
             let fields: Vec<_> = rects.filter(|r| r.rect.height() == theme::CONTROL_H && r.fill.a() == 255)
                 .map(|r| r.rect).collect();
             let [x, y, w, h] = fields[..] else { panic!("{fields:?}") };
             assert_eq!(h.left() - w.right(), theme::ROW_GAP);
-            assert_eq!(x.left() - pad.right(), theme::ROW_GAP);
-            assert_eq!(y.top() - x.bottom(), theme::ROW_GAP);
-            assert_eq!(x.union(y).center().y, pad.center().y);
-            assert_eq!(w.top() - pad.bottom(), theme::ROW_GAP);
+            assert_eq!(x.left(), pad.left());
+            assert_eq!(y.left() - x.right(), theme::ROW_GAP);
+            assert_eq!(x.top(), y.top());
+            assert_eq!(w.top() - x.bottom(), theme::ROW_GAP);
             assert_eq!(w.left(), pad.left());
-            assert_eq!([x.right(), y.right(), h.right()], [width; 3]);
+            assert_eq!([y.right(), h.right()], [width; 2]);
         }
     }
 
@@ -2120,8 +2121,10 @@ mod tests {
         frame(&ctx, &mut color, vec![egui::Event::PointerMoved(pos), button(true)]);
         frame(&ctx, &mut color, vec![button(false)]);
         let open = frame(&ctx, &mut color, vec![]);
-        assert!(open.shapes.iter().any(|shape| matches!(&shape.shape,
-            egui::Shape::Text(text) if text.galley.text().starts_with("R "))), "color picker did not open");
+        for channel in ["R", "G", "B"] {
+            assert!(open.shapes.iter().any(|shape| matches!(&shape.shape,
+                egui::Shape::Text(text) if text.galley.text() == channel)), "missing {channel} in the color picker");
+        }
     }
 
     #[test]
@@ -2227,6 +2230,25 @@ mod tests {
         render(&ctx, &mut alpha, vec![press_key(egui::Key::Enter)]);
         render(&ctx, &mut alpha, vec![]);
         assert_eq!(alpha, 127, "an invalid commit rounded alpha");
+    }
+
+    #[test]
+    fn picker_keeps_hue_from_white_and_preserves_opacity() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut color = [255, 255, 255, 93];
+        let mut render = |events| crate::app::test_frame(&ctx, egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(270., 300.))),
+            events, ..Default::default()
+        }, |ui| picker(ui, &mut color, egui::color_picker::Alpha::OnlyBlend));
+        render(vec![]);
+        for pos in [pos2(90., 188.), pos2(269., 1.)] {
+            render(vec![egui::Event::PointerMoved(pos), pointer_button(pos, true)]);
+            render(vec![pointer_button(pos, false)]);
+        }
+        let [r, g, b, a] = color;
+        assert!(r < 3 && g > 250 && b < 3, "{color:?}");
+        assert_eq!(a, 93);
     }
 
     #[test]
@@ -2421,6 +2443,7 @@ fn segments<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str
                     let width = widths[index];
                     let sel = *value == *v;
                     let (rect, response) = ui.allocate_exact_size(vec2(width, theme::CONTROL_H - 4.0), Sense::click());
+                    let response = hand(response, ui.is_enabled());
                     response.widget_info(|| {
                         egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, ui.is_enabled(), sel, *label)
                     });
@@ -2575,10 +2598,63 @@ pub(super) fn color_hex(ui: &mut Ui, c: &mut crate::project::model::Color, width
     }).has_focus()
 }
 
+pub(super) fn picker(ui: &mut Ui, rgba: &mut [u8; 4], alpha: egui::color_picker::Alpha) {
+    use egui::ecolor::{hsv_from_rgb, rgb_from_hsv};
+    let rgb = |h, s, v| rgb_from_hsv((h, s, v)).map(|n| (255. * n).round() as u8);
+    let hue_color = |h| {
+        let [r, g, b] = rgb(h, 1., 1.);
+        Color32::from_rgb(r, g, b)
+    };
+    let id = ui.id().with("picker-hue");
+    // Keep the chosen hue while saturation or brightness is zero.
+    let [r, g, b, _] = *rgba;
+    let (mut h, mut s, mut v) = ui.data(|d| d.get_temp::<(f32, f32, f32)>(id))
+        .filter(|&(h, s, v)| rgb(h, s, v) == [r, g, b])
+        .unwrap_or_else(|| hsv_from_rgb([r, g, b].map(|n| n as f32 / 255.)));
+    ui.spacing_mut().item_spacing = vec2(6., 8.);
+    let width = ui.available_width();
+    let (pad, sv) = ui.allocate_exact_size(vec2(width, 172.), Sense::click_and_drag());
+    let (strip, hue) = ui.allocate_exact_size(vec2(width, 16.), Sense::click_and_drag());
+    if let Some(pos) = sv.interact_pointer_pos() {
+        s = ((pos.x - pad.left()) / pad.width()).clamp(0., 1.);
+        v = ((pad.bottom() - pos.y) / pad.height()).clamp(0., 1.);
+    }
+    if let Some(pos) = hue.interact_pointer_pos() {
+        h = ((pos.x - strip.left()) / width).clamp(0., 1.);
+    }
+    sv.on_hover_cursor(egui::CursorIcon::Crosshair);
+    hue.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+    ui.data_mut(|d| d.insert_temp(id, (h, s, v)));
+    rgba[..3].copy_from_slice(&rgb(h, s, v));
+    let painter = ui.painter();
+    gradient_polygon(painter, [pad.left_top(), pad.right_top(), pad.right_bottom(), pad.left_bottom()], Color32::WHITE, hue_color(h));
+    gradient_polygon(painter, [pad.left_top(), pad.left_bottom(), pad.right_bottom(), pad.right_top()], Color32::TRANSPARENT, Color32::BLACK);
+    for i in 0..6 {
+        let a = i as f32 / 6.;
+        let b = (i + 1) as f32 / 6.;
+        let at = |x, y| strip.lerp_inside(vec2(x, y));
+        gradient_polygon(painter, [at(a, 0.), at(b, 0.), at(b, 1.), at(a, 1.)], hue_color(a), hue_color(b));
+    }
+    for center in [pad.lerp_inside(vec2(s, 1. - v)), strip.lerp_inside(vec2(h, 0.5))] {
+        painter.circle_stroke(center, 5., Stroke::new(3., Color32::BLACK));
+        painter.circle_stroke(center, 5., Stroke::new(2., Color32::WHITE));
+    }
+    let channels = if alpha == egui::color_picker::Alpha::Opaque { 3 } else { 4 };
+    let (row, _) = ui.allocate_exact_size(vec2(width, theme::CONTROL_H), Sense::hover());
+    let pitch = (width + 6.) / channels as f32;
+    for (i, name) in ["R", "G", "B", "A"].into_iter().take(channels).enumerate() {
+        let rect = egui::Rect::from_min_size(row.min + vec2(i as f32 * pitch, 0.), vec2(pitch - 6., row.height()));
+        let mut n = rgba[i] as f64;
+        if super::panel::number(ui, rect, name, &mut n, 0. ..=255., 1., "") {
+            rgba[i] = n as u8;
+        }
+    }
+}
+
 fn color_edit(ui: &mut Ui, c: &mut crate::project::model::Color) {
     let [r, g, b, a] = c.0;
     let col = Color32::from_rgba_unmultiplied(r, g, b, a);
-    let mut hsva = egui::ecolor::Hsva::from_srgba_unmultiplied([r, g, b, 255]);
+    let mut rgba = [r, g, b, 255];
     let popup_id = ui.auto_id_with("color-picker");
     if snapshot_claim(ui, "color") {
         egui::Popup::open_id(ui.ctx(), popup_id);
@@ -2606,14 +2682,12 @@ fn color_edit(ui: &mut Ui, c: &mut crate::project::model::Color) {
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             menu_contents(ui, PICKER_OUTER);
-            ui.spacing_mut().slider_width = PICKER;
-            if egui::color_picker::color_picker_hsva_2d(ui, &mut hsva, egui::color_picker::Alpha::Opaque) {
-                picked = true;
-            }
+            picker(ui, &mut rgba, egui::color_picker::Alpha::Opaque);
+            picked = rgba != [r, g, b, 255];
         });
     if picked {
         response.mark_changed();
-        let [r, g, b, _] = Color32::from(hsva).to_srgba_unmultiplied();
+        let [r, g, b, _] = rgba;
         c.0 = [r, g, b, a];
     }
 }
@@ -2686,10 +2760,15 @@ pub(super) fn symbol_button(ui: &mut Ui, name: &str, enabled: bool, size: egui::
     symbol_button_state(ui, name, enabled, size, quiet, None, paint)
 }
 
+pub(super) fn hand(response: Response, enabled: bool) -> Response {
+    if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
+}
+
 fn symbol_button_state(ui: &mut Ui, name: &str, enabled: bool, size: egui::Vec2, quiet: bool, open: Option<bool>,
     paint: impl FnOnce(&Ui, egui::Pos2, Color32)) -> Response {
     let enabled = enabled && ui.is_enabled();
     let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+    let response = hand(response, enabled);
     // Menu popups toggle after the button is painted. Derive the next state from
     // the click so the opening and closing frames do not show stale paint.
     let selected = open.is_some_and(|open| open != response.clicked());
@@ -3057,11 +3136,11 @@ pub(super) fn control_pair<R>(ui: &mut Ui, fields: impl FnOnce(&mut [Ui]) -> R) 
 }
 
 fn dimensions(ui: &mut Ui, width: &mut f64, height: &mut f64, min: f64, max: f64) -> bool {
-    control_pair(ui, |cols| {
-        let w = scrub_percent(&mut cols[0], "Width", width, min, max);
-        let h = scrub_percent(&mut cols[1], "Height", height, min, max);
-        w || h
-    })
+    let [left, right] = super::panel::pair(ui);
+    let range = min * 100. ..=max * 100.;
+    let w = super::panel::percent(ui, left, "Width", width, range.clone(), 1.);
+    let h = super::panel::percent(ui, right, "Height", height, range, 1.);
+    w || h
 }
 
 /// Show a normalized value as a percentage without rounding untouched values.
@@ -3254,7 +3333,6 @@ pub fn position_editor(ui: &mut Ui, label: &str, x: &mut f64, y: &mut f64, room:
 /// clamp the position so the rectangle stays inside the unit frame.
 pub fn position_and_size_editor(
     ui: &mut Ui,
-    label: &str,
     x: &mut f64,
     y: &mut f64,
     width: &mut f64,
@@ -3262,8 +3340,8 @@ pub fn position_and_size_editor(
     min_size: f64,
 ) {
     let room = ((1.0 - *width).max(0.0), (1.0 - *height).max(0.0));
-    position_controls(ui, label, x, y, room, false);
-    gap(ui, theme::ROW_GAP);
+    super::panel::begin(ui);
+    super::panel::bounded_coordinates(ui, x, y, false, room);
     if dimensions(ui, width, height, min_size, 1.) {
         *x = (*x).clamp(0.0, (1.0 - *width).max(0.0));
         *y = (*y).clamp(0.0, (1.0 - *height).max(0.0));
@@ -3428,6 +3506,6 @@ pub fn camera_look(ui: &mut Ui, c: &mut crate::project::model::CameraStyle) -> b
     let before = *c;
     super::panel::begin(ui);
     super::panel::camera_look(ui, c);
-    super::panel::camera_shadow(ui, c, None);
+    super::panel::camera_shadow(ui, c);
     *c != before
 }

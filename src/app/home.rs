@@ -756,7 +756,7 @@ pub(super) fn script_settings(ui: &mut Ui, tp: &mut TeleprompterSettings) -> Act
     if !tp.script.is_empty() {
         let rect = ui.min_rect();
         let clear = ui.interact(egui::Rect::from_min_size(rect.right_bottom()-vec2(52.,15.), vec2(52.,15.)),
-            ui.id().with("clear-script"), Sense::click());
+            ui.id().with("clear-script"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         ui.painter().text(clear.rect.right_center(), egui::Align2::RIGHT_CENTER, "Clear…", egui::FontId::proportional(13.), pal(ui).secondary);
         clear.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Clear script"));
         widgets::menu_popup_sized(ui, &clear, widgets::MENU_W).id(egui::Id::new("clear-script-menu")).show(|ui| {
@@ -946,6 +946,7 @@ fn recent_list(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, curr
     for (index, e) in projects.iter().enumerate() {
         let open = current == Some(e.path.as_path());
         let (rect, resp) = ui.allocate_exact_size(vec2(width, RECENT_ROW_H), Sense::click());
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, open, &e.name));
         if resp.hovered() || open {
             ui.painter().rect_filled(rect, CornerRadius::same(7), if open { p.pressed } else { p.hover });
@@ -1097,8 +1098,8 @@ impl Chrome<'_> {
         };
         let main_non_pointer_clicked = non_pointer_clicked(main_id);
         let menu_non_pointer_clicked = non_pointer_clicked(menu_id);
-        let main = ui.interact(main_rect, main_id, Sense::click());
-        let menu = ui.interact(menu_rect, menu_id, Sense::click());
+        let main = ui.interact(main_rect, main_id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let menu = ui.interact(menu_rect, menu_id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         // Claim direct hits in the spacer before hit slop can assign them to
         // either half. Omit FOCUSABLE so the spacer stays out of tab navigation.
         let gap_rect = egui::Rect::from_min_max(main_rect.right_top(), menu_rect.left_bottom());
@@ -1245,7 +1246,7 @@ const SIDEBAR_W: f32 = theme::PANEL_W;
 
 fn audio_control(ui: &mut Ui, rect: egui::Rect, label: &str, on: &mut bool, level: Option<f32>) -> bool {
     let p = pal(ui);
-    let mut response = ui.interact(rect, ui.id().with(label), Sense::click());
+    let mut response = ui.interact(rect, ui.id().with(label), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.clicked() {
         *on = !*on;
         response.mark_changed();

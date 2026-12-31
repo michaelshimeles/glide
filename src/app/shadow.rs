@@ -7,6 +7,7 @@ use super::{panel, widgets};
 use crate::project::model::Shadow;
 
 const STAGE: f32 = 288.0;
+pub(super) const PAD_HEIGHT: f32 = 172.;
 const DIRECTIONS: [(&str, f64, f32, f32); 8] = [
     ("Top left", 225.0, 0., 0.),
     ("Top", 270.0, 0.5, 0.),
@@ -142,7 +143,7 @@ fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
     let width = available.width().min(277.);
     let rect = Rect::from_min_size(
         egui::pos2(available.left() + (available.width() - width) / 2.0, available.top()),
-        vec2(width, 172.),
+        vec2(width, PAD_HEIGHT),
     );
     let mut response = ui.allocate_rect(rect, Sense::click_and_drag());
     let before = *shadow;
@@ -690,12 +691,7 @@ mod tests {
             assert!(inside.contains(handle), "{angle}°: handle leaves the stage at {handle:?}");
         }
         // The angle that aims at each corner puts the handle on that corner.
-        for (corner, sign_x, sign_y) in [
-            (inside.right_bottom(), 1.0, 1.0),
-            (inside.left_bottom(), -1.0, 1.0),
-            (inside.left_top(), -1.0, -1.0),
-            (inside.right_top(), 1.0, -1.0),
-        ] {
+        for corner in [inside.right_bottom(), inside.left_bottom(), inside.left_top(), inside.right_top()] {
             let aim = ((corner - rect.center()).angle().to_degrees() as f64).rem_euclid(360.0);
             let handle = map_point(rect, geometry(rect, &Shadow { angle: aim, distance: 100.0, ..Shadow::default() }).handle);
             assert!((handle - corner).length() < 0.5, "{aim}°: {handle:?} is not at {corner:?}");

@@ -5,6 +5,36 @@ use objc2_app_kit::{NSView, NSWindow, NSWindowButton};
 use objc2_foundation::NSPoint;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{NSAutoresizingMaskOptions, NSCursor, NSResponder};
+use objc2_foundation::NSObject;
+
+define_class!(
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "GlideButtonCursor"]
+    struct ButtonCursor;
+
+    impl ButtonCursor {
+        #[unsafe(method(resetCursorRects))]
+        fn reset_cursor_rects(&self) {
+            self.addCursorRect_cursor(self.bounds(), &NSCursor::pointingHandCursor());
+        }
+
+        #[unsafe(method(hitTest:))]
+        fn hit_test(&self, _point: NSPoint) -> *mut NSView {
+            std::ptr::null_mut()
+        }
+    }
+);
+
+/// AppKit rebuilds cursor rectangles on resize. Leave hit testing to the button.
+pub(super) fn button_cursor(button: &NSView, mtm: MainThreadMarker) {
+    let cursor: objc2::rc::Retained<ButtonCursor> =
+        unsafe { msg_send![ButtonCursor::alloc(mtm), initWithFrame: button.bounds()] };
+    cursor.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+    button.addSubview(&cursor);
+}
 
 fn ns_window(window: &Window) -> Option<objc2::rc::Retained<NSWindow>> {
     let RawWindowHandle::AppKit(h) = window.window_handle().ok()?.as_raw() else {

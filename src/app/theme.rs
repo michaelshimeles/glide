@@ -327,7 +327,7 @@ fn style_for(s: &mut egui::Style, dark: bool) {
     v.handle_shape = egui::style::HandleShape::Circle;
     v.indent_has_left_vline = false;
     v.striped = false;
-    v.interact_cursor = None;
+    v.interact_cursor = Some(egui::CursorIcon::PointingHand);
     v.collapsing_header_frame = false;
 
     let r6 = CornerRadius::same(6);

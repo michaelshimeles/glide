@@ -127,6 +127,9 @@ impl MenuBar {
         menu.addItem(&hotkey);
         menu.addItem(&item("Quit Glide", Some(sel!(quit:)), "q"));
         status.setMenu(Some(&menu));
+        if let Some(button) = status.button(mtm) {
+            super::macos::button_cursor(&button, mtm);
+        }
         let mut mb = MenuBar { status, record, pause, prompter, sources, hotkey, _target: target, last: None };
         mb.update(&View { recording: false, paused: false, finishing: false, prompter_visible: false, clock: "" });
         mb

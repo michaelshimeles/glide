@@ -75,7 +75,7 @@ pub fn action(ui: &mut Ui, name: &str) -> Response {
 
 fn row_icon(ui: &mut Ui, row: Rect, name: &str, icon: widgets::Icon, size: egui::Vec2, icon_size: f32) -> Response {
     let rect = Rect::from_center_size(row.right_center() - vec2(size.x / 2., 0.), size);
-    let response = ui.interact(rect, ui.id().with(name), Sense::click());
+    let response = ui.interact(rect, ui.id().with(name), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
     if response.hovered() {
         ui.painter().rect_filled(rect, 5, pal(ui).hover);
@@ -165,7 +165,7 @@ pub fn icon_segments<T: Copy + PartialEq>(
         .enumerate()
         .map(|(i, &(v, name))| {
             let rect = Rect::from_min_size(track.min + vec2(2. + pitch * i as f32, 2.), vec2(pitch - 2., track.height() - 4.));
-            let response = ui.interact(rect, ui.id().with((title, name)), Sense::click());
+            let response = ui.interact(rect, ui.id().with((title, name)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             if response.clicked() {
                 *value = v;
             }
@@ -265,7 +265,7 @@ fn field_surface(ui: &Ui, rect: Rect, outlined: bool) {
 
 fn menu(ui: &mut Ui, rect: Rect, title: &str, current: &str, contents: impl FnOnce(&mut Ui) -> bool) -> bool {
     let p = pal(ui);
-    let response = ui.interact(rect, ui.next_auto_id(), Sense::click());
+    let response = ui.interact(rect, ui.next_auto_id(), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     ui.skip_ahead_auto_ids(1);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, format!("{title} {current}")));
     field_surface(ui, rect, true);
@@ -464,7 +464,11 @@ pub fn position(ui: &mut Ui, x: &mut f64, y: &mut f64, anchors_only: bool) -> bo
 }
 
 pub fn coordinates(ui: &mut Ui, x: &mut f64, y: &mut f64, anchors_only: bool) -> bool {
-    let rect = block(ui, 96.);
+    bounded_coordinates(ui, x, y, anchors_only, (1., 1.))
+}
+
+pub(super) fn bounded_coordinates(ui: &mut Ui, x: &mut f64, y: &mut f64, anchors_only: bool, room: (f64, f64)) -> bool {
+    let rect = block(ui, super::shadow::PAD_HEIGHT);
     pad(ui, rect);
     let mut changed = false;
     let dots = rect.shrink(18.);
@@ -477,13 +481,14 @@ pub fn coordinates(ui: &mut Ui, x: &mut f64, y: &mut f64, anchors_only: bool) ->
             let v = f64::from(n.clamp(0., 1.));
             if anchors_only { (v * 2.).round() / 2. } else { v }
         };
-        *x = normalize(unit.x);
-        *y = normalize(unit.y);
+        *x = normalize(unit.x) * room.0;
+        *y = normalize(unit.y) * room.1;
         changed = true;
     }
     let anchors = std::array::from_fn::<_, 9, _>(|i| {
         let (a, b) = ((i % 3) as f64 / 2., (i / 3) as f64 / 2.);
         let c = dots.lerp_inside(vec2(a as f32, b as f32));
+        let (a, b) = (a * room.0, b * room.1);
         let hit = Rect::from_center_size(c, vec2(30., 30.));
         let response = ui.interact(hit, ui.id().with(("anchor", i)), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -495,7 +500,7 @@ pub fn coordinates(ui: &mut Ui, x: &mut f64, y: &mut f64, anchors_only: bool) ->
         (a, b, c, response)
     });
     for (a, b, c, response) in anchors {
-        let selected = *x == a && *y == b;
+        let selected = *x == a && *y == b && (room.0 > 0. || c.x == dots.left()) && (room.1 > 0. || c.y == dots.top());
         response.widget_info(|| {
             egui::WidgetInfo::selected(
                 egui::WidgetType::SelectableLabel,
@@ -510,15 +515,17 @@ pub fn coordinates(ui: &mut Ui, x: &mut f64, y: &mut f64, anchors_only: bool) ->
         ui.painter().circle_filled(c, 2.5, if selected { theme::ON_YELLOW } else { pal(ui).secondary });
         focus(ui, &response);
     }
-    if !anchors_only && (![0., 0.5, 1.].contains(x) || ![0., 0.5, 1.].contains(y)) {
-        let center = dots.lerp_inside(vec2(*x as f32, *y as f32));
+    let nx = *x / room.0.max(f64::EPSILON);
+    let ny = *y / room.1.max(f64::EPSILON);
+    if !anchors_only && (![0., 0.5, 1.].contains(&nx) || ![0., 0.5, 1.].contains(&ny)) {
+        let center = dots.lerp_inside(vec2(nx as f32, ny as f32));
         ui.painter().circle_filled(center, 9., theme::accent());
         ui.painter().circle_filled(center, 2.5, theme::ON_YELLOW);
     }
     let [left, right] = pair(ui);
     let step = if anchors_only { 50. } else { 1. };
-    changed |= percent(ui, left, "X", x, 0. ..=100., step);
-    changed |= percent(ui, right, "Y", y, 0. ..=100., step);
+    changed |= percent(ui, left, "X", x, 0. ..=room.0 * 100., step);
+    changed |= percent(ui, right, "Y", y, 0. ..=room.1 * 100., step);
     changed
 }
 
@@ -551,7 +558,7 @@ pub fn camera_look(ui: &mut Ui, c: &mut crate::project::model::CameraStyle) {
     divider(ui);
     let heading_rect = block(ui, 15.);
     label(ui, heading_rect, "Shape", true);
-    let presets = ui.interact(heading_rect, ui.id().with("shape-presets"), Sense::click());
+    let presets = ui.interact(heading_rect, ui.id().with("shape-presets"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     presets.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Camera shape presets"));
     widgets::menu_popup_sized(ui, &presets, 196.).show(|ui| {
         widgets::menu_contents(ui, 196.);
@@ -655,15 +662,16 @@ pub fn color_field(ui: &mut Ui, rect: Rect, name: &str, color: &mut crate::proje
         FontId::new(13., egui::FontFamily::Name("medium".into())),
         p.text,
     );
-    let response = ui.interact(rect, ui.id().with(("color", name)), Sense::click());
+    let response = ui.interact(rect, ui.id().with(("color", name)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{name} color and opacity")));
     focus(ui, &response);
-    widgets::menu_popup_sized(ui, &response, 292.).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+    let id = response.id.with("picker");
+    if widgets::snapshot_claim(ui, "color") {
+        egui::Popup::open_id(ui.ctx(), id);
+    }
+    widgets::menu_popup_sized(ui, &response, 292.).id(id).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         widgets::menu_contents(ui, 292.);
-        let mut hsva = egui::ecolor::Hsva::from_srgba_unmultiplied(color.0);
-        if egui::color_picker::color_picker_hsva_2d(ui, &mut hsva, egui::color_picker::Alpha::OnlyBlend) {
-            color.0 = hsva.to_srgba_unmultiplied();
-        }
+        widgets::picker(ui, &mut color.0, egui::color_picker::Alpha::OnlyBlend);
         widgets::color_hex(ui, color, ui.available_width());
     });
 }
@@ -675,14 +683,10 @@ pub fn shadow(ui: &mut Ui, s: &mut crate::project::model::Shadow) {
 pub fn camera_shadow(
     ui: &mut Ui,
     camera: &mut crate::project::model::CameraStyle,
-    shared: Option<&mut crate::project::model::Shadow>,
 ) {
     switch(ui, "Shadow", &mut camera.shadow, true);
     if camera.shadow {
-        if shared.is_some() {
-            widgets::description(ui, "Using the Canvas shadow.");
-        }
-        shadow(ui, shared.unwrap_or(&mut camera.shadow_settings));
+        shadow(ui, &mut camera.shadow_settings);
     }
 }
 
@@ -872,10 +876,10 @@ mod tests {
             };
             render(vec![]);
             if i < 9 {
-                click(pos2(18. + (i % 3) as f32 * 121.5, 41. + (i / 3) as f32 * 30.), render);
+                click(pos2(18. + (i % 3) as f32 * 121.5, 41. + (i / 3) as f32 * 68.), render);
                 assert_eq!((x, y), ((i % 3) as f64 / 2., (i / 3) as f64 / 2.));
             } else {
-                click(pos2(if i == 9 { 103. } else { 199. }, 180.), render);
+                click(pos2(if i == 9 { 103. } else { 199. }, 256.), render);
                 assert_eq!(v, if i == 9 { 25. } else { 95. });
             }
         }
@@ -945,14 +949,14 @@ mod tests {
         });
         render(vec![]);
         let cursor = |pt| render(vec![Event::PointerMoved(pt)]).platform_output.cursor_icon;
-        for y in [18., 48., 78.] {
+        for y in [18., 86., 154.] {
             for x in [18., WIDTH / 2., WIDTH - 18.] {
                 assert_eq!(cursor(pos2(x, y)), egui::CursorIcon::PointingHand);
             }
         }
-        assert_ne!(cursor(pos2(75., 48.)), egui::CursorIcon::PointingHand);
-        assert_eq!(cursor(pos2(WIDTH - 18., 157.)), egui::CursorIcon::PointingHand);
-        assert_eq!(cursor(pos2(18., 195.)), egui::CursorIcon::PointingHand);
+        assert_ne!(cursor(pos2(75., 86.)), egui::CursorIcon::PointingHand);
+        assert_eq!(cursor(pos2(WIDTH - 18., 233.)), egui::CursorIcon::PointingHand);
+        assert_eq!(cursor(pos2(18., 271.)), egui::CursorIcon::PointingHand);
     }
 
     #[test]

@@ -351,7 +351,7 @@ impl Default for CameraStyle {
             border: 0.0,
             border_color: Color::WHITE,
             shadow: true,
-            shadow_settings: Shadow::default(),
+            shadow_settings: Shadow { distance: 6., blur: 32., ..Shadow::default() },
             size: 0.35,
             width: 1.0,
             height: 1.0,
@@ -492,7 +492,7 @@ impl Style {
         serde_json::from_value(value).map_err(serde::de::Error::custom)
     }
 
-    /// Convert shared legacy shadows for a new recording without changing the
+    /// Convert shared legacy shadows for independent editing without changing the
     /// canvas appearance. The renderer normalizes shadow units at 1080 px.
     pub fn make_camera_shadow_independent(&mut self) {
         if !self.legacy_shadows {
@@ -1101,7 +1101,8 @@ mod tests {
         assert!(p.style.legacy_shadows);
         assert_eq!(p.style.shadow.intensity, 1.0);
         assert_eq!(p.style.shadow.blur, 100.0);
-        assert_eq!(p.style.camera.shadow_settings, Shadow::default());
+        assert_eq!(p.style.camera.shadow_settings, CameraStyle::default().shadow_settings);
+        assert_ne!(Style::default().camera.shadow_settings, Style::default().shadow);
         let saved = serde_json::to_string(&p).unwrap();
         let loaded: Project = serde_json::from_str(&saved).unwrap();
         assert_eq!(loaded, p);

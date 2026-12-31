@@ -102,6 +102,7 @@ fn icon_button(
     b.setContentTintColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.92)));
     b.setToolTip(Some(&ns(tip)));
     b.setFrame(frame);
+    super::macos::button_cursor(&b, mtm);
     b
 }
 
@@ -267,6 +268,7 @@ impl RecordBar {
             l.setCornerRadius(15.0);
             l.setBackgroundColor(Some(&cg(&NSColor::systemRedColor())));
         }
+        super::macos::button_cursor(&stop, mtm);
         bg.addSubview(&stop);
 
         panel.orderFrontRegardless();

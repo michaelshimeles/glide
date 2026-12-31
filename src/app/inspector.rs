@@ -823,6 +823,7 @@ const SWATCH_RADIUS: u8 = 6;
 
 fn swatch(ui: &mut Ui, side: f32, selected: bool, name: &str, paint: impl FnOnce(&egui::Painter, egui::Rect)) -> bool {
     let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(side), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     paint(ui.painter(), rect);
     let stroke = if selected { Stroke::new(2.0, pal(ui).accent_line) } else { Stroke::new(1.0, pal(ui).control_border) };
     ui.painter().rect_stroke(rect.shrink(1.0), CornerRadius::same(SWATCH_RADIUS), stroke, egui::StrokeKind::Inside);
@@ -1241,7 +1242,7 @@ pub(super) fn camera(ui: &mut Ui, d: &mut Project, has: bool) {
     if panel::switch(ui, "Camera", &mut show, true).changed() { c.hide = !show; }
     if !show { return; }
     panel::camera_look(ui, c);
-    panel::camera_shadow(ui, c, d.style.legacy_shadows.then_some(&mut d.style.shadow));
+    panel::camera_shadow(ui, c);
 }
 
 fn captions(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {
@@ -1587,7 +1588,6 @@ fn mask_panel(ui: &mut Ui, d: &mut Project, id: u64) {
             widgets::description(ui, "Drag to draw a mask. Drag inside it to move it.");
             widgets::position_and_size_editor(
                 ui,
-                "Position",
                 &mut m.rect.x,
                 &mut m.rect.y,
                 &mut m.rect.w,

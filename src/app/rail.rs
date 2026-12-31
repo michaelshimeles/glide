@@ -64,6 +64,7 @@ fn icon(tab: Option<Tab>) -> Icon {
 
 fn button(ui: &mut Ui, tab: Option<Tab>, label: &str, selected: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(vec2(36., 36.), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label));
     let p = pal(ui);
     let painter = ui.painter();
@@ -171,6 +172,7 @@ mod tests {
         render(vec![]);
         render(vec![egui::Event::PointerMoved(egui::pos2(774., 74.))]);
         let out = render(vec![]);
+        assert_eq!(out.platform_output.cursor_icon, egui::CursorIcon::PointingHand);
         assert!(out.shapes.iter().any(|s| matches!(&s.shape,
             egui::Shape::Text(t) if t.galley.text() == "Camera"
                 && t.pos.x + t.galley.size().x < 800. - WIDTH)));
