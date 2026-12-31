@@ -856,7 +856,8 @@ fn source_name(k: SourceKind) -> &'static str {
     }
 }
 
-/// Outer popup width: 384 pt content, 16 pt symmetric frame padding, 1 pt stroke.
+/// Outer popup width: 384 pt content, the shared 6 pt menu inset on each side,
+/// and 1 pt stroke per side.
 const RECENTS_W: f32 = 384.0 + 2.0 * (widgets::MENU_INSET as f32) + 2.0;
 const RECENT_ROW_H: f32 = 48.0;
 const RECENT_INSET: f32 = 6.;

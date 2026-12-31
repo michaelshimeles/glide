@@ -355,9 +355,8 @@ fn text_button(
     let leading_icon = matches!(kind, TextButtonKind::IconText | TextButtonKind::Toggle | TextButtonKind::MenuIcon);
     let fill = if !enabled {
         Color32::TRANSPARENT
-    } else if selected && menu {
-        if response.hovered() { theme::blend(p.control, p.hover) } else { p.control }
-    } else if selected && kind == TextButtonKind::Toggle {
+    } else if selected && (menu || kind == TextButtonKind::Toggle) {
+        // A selected menu row reads stronger than hover, like a checked toggle.
         p.pressed
     } else if selected {
         theme::accent()
@@ -1422,6 +1421,217 @@ mod tests {
         let menu_idle = render_menu(false);
         let menu_selected = render_menu(true);
         assert_eq!((menu_selected.min, menu_selected.max), (menu_idle.min, menu_idle.max));
+    }
+
+    #[test]
+    fn menus_share_inset_row_height_gap_and_trailing_column() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        theme::apply(&ctx);
+        let mut rows = Vec::new();
+        let mut radio = 1;
+        let mut check = true;
+        let output = crate::app::test_frame(&ctx, egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(600., 400.))),
+            ..Default::default()
+        }, |ui| {
+            let frame = menu_frame(ui);
+            assert_eq!(frame.inner_margin, egui::Margin::same(MENU_INSET));
+            frame.show(ui, |ui| {
+                menu_contents(ui, MENU_W);
+                rows.push(menu_item(ui, "Selected", true).rect);
+                rows.push(menu_item(ui, "Other", false).rect);
+                rows.push(menu_radio(ui, "Radio", &mut radio, 1).rect);
+                rows.push(menu_checkbox(ui, "Check", &mut check).rect);
+            });
+        });
+        assert_eq!(rows.len(), 4);
+        let width = MENU_W - 2.0 * f32::from(MENU_INSET) - 2.0;
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row.width(), width, "row {i}");
+            assert_eq!(row.height(), 26.0, "row {i}");
+            if let Some(previous) = i.checked_sub(1).map(|j| rows[j]) {
+                assert_eq!(row.top() - previous.bottom(), MENU_GAP, "gap before row {i}");
+            }
+        }
+        let p = theme::palette(false);
+        let paint = |row: egui::Rect, fill: Color32| output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Rect(rect) if rect.rect == row && rect.fill == fill
+        ));
+        assert!(paint(rows[0], p.pressed), "selected row has no visible fill");
+        assert!(!output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Rect(rect) if rect.rect == rows[1] && rect.fill != Color32::TRANSPARENT
+        )), "unselected row should stay transparent");
+        assert!(paint(rows[2], p.pressed), "selected radio row has no visible fill");
+        assert!(paint(rows[3], p.pressed), "checked checkbox row has no visible fill");
+
+        let labels = ["Selected", "Other", "Radio", "Check"];
+        for (i, label) in labels.into_iter().enumerate() {
+            let text = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => Some(text),
+                _ => None,
+            }).unwrap_or_else(|| panic!("missing {label}"));
+            assert_eq!(text.pos.x, rows[i].left() + 8.0, "{label} horizontal inset");
+            assert_eq!(text.pos.y + text.galley.size().y / 2.0, rows[i].center().y, "{label} baseline");
+        }
+
+        let tex = ctx.data(|data| data.get_temp::<egui::TextureHandle>(egui::Id::new(("chunk-icon", Icon::Checkmark.slug())))).expect("checkmark texture");
+        let mark = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Mesh(mesh) if mesh.texture_id == tex.id() => {
+                Some(egui::Rect::from_points(&mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>()))
+            }
+            _ => None,
+        }).expect("checkmark");
+        assert_eq!(mark.center().x, rows[0].right() - 14.0);
+        assert_eq!(mark.center().y, rows[0].center().y);
+        assert_eq!(mark.right(), rows[0].right() - 8.0);
+        assert_eq!(mark.width(), 12.0);
+
+        let box_rect = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect) if rect.rect.size() == vec2(16., 16.) && rect.fill == theme::accent() => Some(rect.rect),
+            _ => None,
+        }).expect("checkbox");
+        assert_eq!(box_rect.center().x, rows[3].right() - 16.0);
+        assert_eq!(box_rect.center().y, rows[3].center().y);
+        assert_eq!(box_rect.right(), rows[3].right() - 8.0);
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Circle(circle) if circle.radius == 3.0
+                && circle.fill == p.accent_line
+                && circle.center == egui::pos2(rows[2].right() - 16.0, rows[2].center().y)
+        )), "radio dot is not in the trailing column");
+        assert!(output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Circle(circle) if circle.radius == 6.0
+                && circle.stroke.color == p.accent_line
+                && circle.center == egui::pos2(rows[2].right() - 16.0, rows[2].center().y)
+        )), "radio ring is not in the trailing column");
+    }
+
+    #[test]
+    fn menu_selection_is_distinct_from_hover_in_both_appearances() {
+        for dark in [false, true] {
+            let ctx = egui::Context::default();
+            theme::install_fonts(&ctx);
+            theme::apply(&ctx);
+            let render = |events| crate::app::test_frame(&ctx, egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(400., 200.))),
+                system_theme: Some(if dark { egui::Theme::Dark } else { egui::Theme::Light }),
+                events,
+                ..Default::default()
+            }, |ui| {
+                menu_frame(ui).show(ui, |ui| {
+                    menu_contents(ui, MENU_W);
+                    menu_item(ui, "Selected", true);
+                    menu_item(ui, "Other", false);
+                });
+            });
+            let p = theme::palette(dark);
+            let contrast = |over: Color32| {
+                let mixed = theme::blend(p.popover, over);
+                (mixed.r() as i32 - p.popover.r() as i32).abs()
+                    + (mixed.g() as i32 - p.popover.g() as i32).abs()
+                    + (mixed.b() as i32 - p.popover.b() as i32).abs()
+            };
+            assert!(contrast(p.pressed) > contrast(p.hover) + 20,
+                "selected fill must read stronger than hover (dark={dark}): selected {} vs hover {}",
+                contrast(p.pressed), contrast(p.hover));
+            let idle = render(vec![]);
+            let selected = idle.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) if rect.rect.height() == 26.0 => Some((rect.rect, rect.fill)),
+                _ => None,
+            }).expect("selected row");
+            assert_eq!(selected.1, p.pressed);
+            let pos = egui::pos2(selected.0.center().x, selected.0.bottom() + 1.0 + MENU_GAP + 13.0);
+            let hovered = render(vec![egui::Event::PointerMoved(pos)]);
+            let hover_rect = hovered.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) if rect.rect.height() == 26.0 && rect.rect.top() > selected.0.bottom() => Some((rect.rect, rect.fill)),
+                _ => None,
+            }).expect("hovered row");
+            assert_eq!(hover_rect.1, p.hover);
+            let selected_after = hovered.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) if rect.rect == selected.0 => Some(rect.fill),
+                _ => None,
+            }).expect("selected row while another row is hovered");
+            assert_eq!(selected_after, p.pressed);
+        }
+    }
+
+    #[test]
+    fn menu_headings_sections_and_dividers_keep_compact_spacing() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        theme::apply(&ctx);
+        let mut rows = Vec::new();
+        let output = crate::app::test_frame(&ctx, egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(500., 400.))),
+            ..Default::default()
+        }, |ui| {
+            menu_contents(ui, MENU_W);
+            menu_heading(ui, "Heading");
+            menu_section(ui, "Section");
+            rows.push(menu_item(ui, "One", false).rect);
+            menu_divider(ui);
+            rows.push(menu_item(ui, "Two", false).rect);
+        });
+        let text = |label: &str| output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == label => Some(text),
+            _ => None,
+        }).unwrap_or_else(|| panic!("missing {label}"));
+        let heading = text("Heading");
+        let section = text("Section");
+        assert_eq!(section.pos.y - (heading.pos.y + heading.galley.size().y), theme::ROW_GAP);
+        assert_eq!(rows[0].top() - (section.pos.y + section.galley.size().y), theme::ROW_GAP);
+        let line_y = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::LineSegment { points, .. } if (points[0].y - points[1].y).abs() < 0.01 => Some(points[0].y),
+            _ => None,
+        }).expect("menu divider");
+        assert_eq!(line_y - rows[0].bottom(), theme::ROW_GAP);
+        assert_eq!(rows[1].top() - line_y, theme::ROW_GAP);
+    }
+
+    #[test]
+    fn sized_menus_keep_their_outer_and_row_widths() {
+        for outer_width in [MENU_W, MENU_SUB_W, CONTEXT_MENU_W, 196., 292.] {
+            let ctx = egui::Context::default();
+            theme::install_fonts(&ctx);
+            theme::apply(&ctx);
+            let id = egui::Id::new(("sized-menu-test", outer_width.to_bits()));
+            egui::Popup::open_id(&ctx, id);
+            let mut output = None;
+            for _ in 0..2 {
+                output = Some(crate::app::test_frame(&ctx, egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(500., 400.))),
+                    ..Default::default()
+                }, |ui| {
+                    let response = ui.button("Open");
+                    menu_popup_sized(ui, &response, outer_width).id(id).show(|ui| {
+                        menu_contents(ui, outer_width);
+                        menu_item(ui, "One", true);
+                    });
+                }));
+            }
+            let area = ctx.memory(|memory| memory.area_rect(id)).expect("menu area");
+            assert_eq!(area.width(), outer_width, "menu outer width {outer_width}: {area:?}");
+            let row_width = outer_width - 2.0 * f32::from(MENU_INSET) - 2.0;
+            assert!(output.unwrap().shapes.iter().any(|shape| matches!(
+                &shape.shape,
+                egui::Shape::Rect(rect) if rect.rect.height() == 26.0 && rect.rect.width() == row_width
+            )), "row width {row_width} for menu {outer_width}");
+        }
+    }
+
+    #[test]
+    fn inspector_margins_keep_the_panel_inset_on_all_sides() {
+        for (top, expected_top) in [(0, 0), (theme::PANEL_INSET, theme::PANEL_INSET)] {
+            let margin = inspector_margin(top);
+            assert_eq!(margin.left, theme::PANEL_INSET);
+            assert_eq!(margin.right, theme::PANEL_INSET - SCROLL_GUTTER);
+            assert_eq!(margin.top, expected_top);
+            assert_eq!(margin.bottom, theme::PANEL_INSET);
+        }
     }
 
     #[test]
