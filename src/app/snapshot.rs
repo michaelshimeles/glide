@@ -436,7 +436,7 @@ fn inspector_crops() -> Result<()> {
                 let rect = ui.max_rect().with_min_y(theme::TOOLBAR_H);
                 ui.painter().rect_filled(rect, 0, if name == "home" { p.sidebar } else { p.inspector });
                 ui.painter().rect_filled(rect.with_max_x(1.), 0, p.separator);
-                ui.painter().rect_filled(rect.with_min_y(39.).with_max_y(40.), 0, p.separator);
+                ui.painter().rect_filled(rect.with_min_y(theme::TOOLBAR_H - 1.).with_max_y(theme::TOOLBAR_H), 0, p.separator);
                 let mut settings = Settings { fps: 60, ..Default::default() };
                 let mut project = crate::project::model::Project::default();
                 let style = &mut project.style;

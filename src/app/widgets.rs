@@ -498,24 +498,27 @@ pub(super) fn tool_button(ui: &mut Ui, icon: Icon, label: &str, icon_tint: Optio
 /// label was elided to fit `max_width`. The label yields before the chevron,
 /// and neither paint nor allocation exceeds the supplied width.
 pub(super) fn tool_menu_button(ui: &mut Ui, label: &str, max_width: f32, selected: bool) -> (Response, bool) {
-    let natural_width = label_width(ui, label) + TOOL_MENU_CHROME;
+    let title = |s: &str| theme::singleline_job(theme::TypeRole::PrimaryButton, s, pal(ui).text);
+    let natural = ui.painter().layout_job(title(label));
+    let natural_width = natural.size().x + TOOL_MENU_CHROME;
     let width = natural_width.min(max_width.max(0.0));
-    let mut elided = !label.is_empty() && natural_width > width;
-    let response = symbol_button_state(ui, label, true, vec2(width, theme::CONTROL_H), true, Some(selected), |ui, center, color, open| {
-        let rect = egui::Rect::from_center_size(center, vec2(width, theme::CONTROL_H));
-        let label_room = width - TOOL_MENU_CHROME;
-        if label_room > 0.0 {
-            let mut job = theme::singleline_job(theme::TypeRole::Button, label.to_owned(), color);
-            job.wrap.max_width = label_room;
-            job.wrap.max_rows = 1;
-            job.wrap.break_anywhere = true;
-            let galley = ui.painter().layout_job(job);
-            elided |= galley.elided;
-            // egui can emit an ellipsis wider than a tiny wrapping budget.
-            // Hide the label rather than let it collide with the chevron.
-            if galley.size().x <= label_room + 0.01 {
-                ui.painter().galley(pos2(rect.left() + TOOL_PAD, center.y - galley.size().y / 2.0), galley, color);
-            }
+    let elided = !label.is_empty() && natural_width > width;
+    let room = width - TOOL_MENU_CHROME;
+    let galley = if !elided {
+        Some(natural)
+    } else if room >= ui.painter().layout_job(title("…")).size().x {
+        let mut job = title(label);
+        job.wrap.max_width = room;
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
+        Some(ui.painter().layout_job(job))
+    } else {
+        None
+    };
+    let response = symbol_button_state(ui, label, true, vec2(width, theme::TOOLBAR_BUTTON), true, Some(selected), |ui, center, color, open| {
+        let rect = egui::Rect::from_center_size(center, vec2(width, theme::TOOLBAR_BUTTON));
+        if let Some(galley) = galley && galley.size().x <= room + 0.01 {
+            ui.painter().galley(pos2(rect.left() + TOOL_PAD, center.y - galley.size().y / 2.0), galley, pal(ui).text);
         }
         let chevron_size = TOOL_CHEVRON_SIZE.min(width);
         let chevron_pad = if width >= TOOL_MENU_MIN_WIDTH {
@@ -921,7 +924,7 @@ mod tests {
     }
 
     #[test]
-    fn toolbar_buttons_share_the_timeline_metrics() {
+    fn title_bar_and_timeline_button_metrics() {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
         let mut tool_rect = None;
@@ -965,7 +968,7 @@ mod tests {
         let title = text("Legacy clamp");
         let chevron = icon(Icon::AngleDown);
         assert!(!menu_elided);
-        assert_eq!(menu.size(), vec2(title.galley.size().x + 36.0, theme::CONTROL_H));
+        assert_eq!(menu.size(), vec2(title.galley.size().x + 36.0, theme::TOOLBAR_BUTTON));
         assert_eq!(title.pos.x - menu.left(), 8.0);
         assert_eq!(chevron.center().x, menu.right() - 14.0);
         assert_eq!(chevron.width(), 12.0);
@@ -974,8 +977,8 @@ mod tests {
 
         let primary = primary_rect.unwrap();
         let export = text("Export");
-        assert_eq!(primary.size(), vec2(export.galley.size().x + 16.0, theme::CONTROL_H));
-        assert!((export.pos.x - primary.left() - 8.0).abs() < 0.01);
+        assert_eq!(primary.size(), vec2(export.galley.size().x + 32.0, theme::TOOLBAR_BUTTON));
+        assert!((export.pos.x - primary.left() - 16.0).abs() < 0.01);
         assert_eq!(export.galley.job.sections[0].format.font_id.family, theme::TypeRole::PrimaryButton.font().family);
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(rect) if rect.rect == primary && rect.fill == theme::accent())));
@@ -1026,7 +1029,7 @@ mod tests {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(600.0, 100.0))),
                 ..Default::default()
             }, |ui| {
-                ellipsis_width = label_width(ui, "…");
+                ellipsis_width = ui.painter().layout_job(theme::singleline_job(theme::TypeRole::PrimaryButton, "…", pal(ui).text)).size().x;
                 let (response, elided) = tool_menu_button(ui, label, max_width, false);
                 button = Some(response.rect);
                 returned_elided = elided;
@@ -1041,7 +1044,7 @@ mod tests {
             }).unwrap();
             assert!(returned_elided, "max width {max_width}");
             assert_eq!(rect.width(), max_width);
-            assert_eq!(rect.height(), theme::CONTROL_H);
+            assert_eq!(rect.height(), theme::TOOLBAR_BUTTON);
             assert!(chevron.left() >= rect.left() - 0.01 && chevron.right() <= rect.right() + 0.01,
                 "chevron escaped {rect:?} at {max_width}: {chevron:?}");
             if max_width >= TOOL_MENU_MIN_WIDTH {
@@ -2551,20 +2554,26 @@ pub fn primary_sized(ui: &mut Ui, text: &str, size: egui::Vec2) -> Response {
 }
 
 pub(super) fn primary_tool_button_width(ui: &Ui, label: &str) -> f32 {
-    label_width_for_role(ui, label, theme::TypeRole::PrimaryButton) + 2.0 * TOOL_PAD
+    label_width_for_role(ui, label, theme::TypeRole::PrimaryButton) + 2.0 * theme::GROUP_GAP
 }
 
-/// Primary action with the same 30 pt height and 8 pt label insets as the
-/// shared toolbar buttons.
+/// The title bar's primary action has 16 pt horizontal padding.
 pub(super) fn primary_tool_button(ui: &mut Ui, label: &str) -> Response {
     let width = primary_tool_button_width(ui, label);
-    ui.add(
-        egui::Button::new(theme::text(theme::TypeRole::PrimaryButton, label, theme::ON_YELLOW))
-            .fill(theme::accent())
-            .stroke(Stroke::new(1.0, pal(ui).accent_line))
-            .corner_radius(CornerRadius::same(5))
-            .min_size(vec2(width, theme::CONTROL_H)),
-    )
+    let (rect, response) = ui.allocate_exact_size(vec2(width, theme::TOOLBAR_BUTTON), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label));
+    let fill = if response.is_pointer_button_down_on() {
+        lerp_color(theme::accent(), Color32::BLACK, 0.12)
+    } else if response.hovered() {
+        lerp_color(theme::accent(), Color32::WHITE, 0.12)
+    } else {
+        theme::accent()
+    };
+    let border = if response.has_focus() { Stroke::new(2., pal(ui).text) } else { Stroke::new(1., pal(ui).accent_line) };
+    ui.painter().rect(rect, 8, fill, border, egui::StrokeKind::Inside);
+    ui.painter().text(rect.left_center() + vec2(theme::GROUP_GAP, 0.), egui::Align2::LEFT_CENTER,
+        label, theme::TypeRole::PrimaryButton.font(), theme::ON_YELLOW);
+    hand(response, ui.is_enabled())
 }
 
 /// Fit the gradient presets in one row.
@@ -2773,7 +2782,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, enabled: bool) -> Response {
         icon,
         Icon::AngleLeft | Icon::Layers | Icon::Cog | Icon::ArrowRotateLeft | Icon::ArrowRotateRight | Icon::ArrowULeftUp | Icon::ArrowURightUp
     );
-    let size = if toolbar { vec2(theme::CONTROL_H, theme::CONTROL_H) } else { vec2(26.0, 22.0) };
+    let size = if toolbar { egui::Vec2::splat(theme::TOOLBAR_BUTTON) } else { vec2(26.0, 22.0) };
     if toolbar {
         icon_button_quiet_sized(ui, icon, enabled, size)
     } else {

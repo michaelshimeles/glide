@@ -1036,12 +1036,12 @@ impl Chrome<'_> {
     /// The title opens recents on both screens. Always reserve the chevron.
     pub(super) fn navigation(&mut self, ui: &mut Ui, title: &str, open: Option<&Path>, right: f32) {
         if open.is_some() {
-            let back = widgets::tool_button(ui, widgets::Icon::AngleLeft, "Back", None);
+            let back = widgets::icon_button(ui, widgets::Icon::AngleLeft, true);
             widgets::toolbar_tooltip(ui, &back, "Back to recording setup");
             if back.clicked() {
                 self.set(Action::Back);
             }
-            widgets::gap_x(ui, theme::ROW_GAP);
+            widgets::gap_x(ui, theme::DETAIL_GAP);
         }
         let recordings_open = egui::Popup::is_id_open(ui.ctx(), recordings_menu_id());
         let (r, elided) = widgets::tool_menu_button(ui, title, right - ui.cursor().left(), recordings_open);
@@ -1065,7 +1065,7 @@ impl Chrome<'_> {
 
     pub(super) fn record_width(&self, ui: &Ui) -> f32 {
         let label = format!("Record {}", source_name(self.settings.source));
-        widgets::tool_button_width(ui, &label) + theme::ROW_GAP + theme::CONTROL_H
+        widgets::tool_button_width(ui, &label) + theme::ROW_GAP + theme::TOOLBAR_BUTTON
     }
 
     /// The main button records immediately. Its chevron edits the next capture.
@@ -1076,11 +1076,11 @@ impl Chrome<'_> {
         let label = format!("Record {source}");
         let p = pal(ui);
         let gap = theme::ROW_GAP;
-        let menu_w = theme::CONTROL_H;
+        let menu_w = theme::TOOLBAR_BUTTON;
         let main_w = widgets::tool_button_width(ui, &label);
         let width = main_w + gap + menu_w;
-        let (group, _) = ui.allocate_exact_size(vec2(width, theme::CONTROL_H), Sense::hover());
-        let main_rect = egui::Rect::from_min_size(group.min, vec2(main_w, theme::CONTROL_H));
+        let (group, _) = ui.allocate_exact_size(vec2(width, theme::TOOLBAR_BUTTON), Sense::hover());
+        let main_rect = egui::Rect::from_min_size(group.min, vec2(main_w, group.height()));
         let menu_rect = egui::Rect::from_min_max(
             egui::pos2(main_rect.right() + gap, group.top()),
             group.max,
@@ -1165,24 +1165,26 @@ impl Chrome<'_> {
 
         let options_open = egui::Popup::is_id_open(ui.ctx(), record_options_menu_id()) != menu_clicked;
         let painter = ui.painter();
-        for (rect, response, open) in [(main_rect, &main, false), (menu_rect, &menu, options_open)] {
+        painter.rect(group, 8, p.control, Stroke::new(1., p.control_border), egui::StrokeKind::Inside);
+        let divider = gap_rect.center().x;
+        painter.vline(divider, group.top() + 8. ..=group.bottom() - 8., Stroke::new(1., p.control_border));
+        // Paint to the divider while keeping the spacer inert for both actions.
+        for (rect, corners, response, open) in [
+            (group.with_max_x(divider), CornerRadius { nw: 8, sw: 8, ..Default::default() }, &main, false),
+            (group.with_min_x(divider), CornerRadius { ne: 8, se: 8, ..Default::default() }, &menu, options_open),
+        ] {
             if open || response.hovered() {
                 let fill = if open || response.is_pointer_button_down_on() { p.pressed } else { p.hover };
-                painter.rect_filled(rect, 5, fill);
+                painter.rect_filled(rect, corners, fill);
             }
             if response.has_focus() {
-                painter.rect_stroke(rect, 6, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
+                painter.rect_stroke(rect, corners, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
             }
         }
-        widgets::paint_tool_button(
-            ui,
-            main_rect,
-            widgets::Icon::Circle,
-            &label,
-            Some(RED),
-            if main.hovered() { p.text } else { p.secondary },
-        );
-        widgets::chevron(ui, menu_rect.center(), 12.0, if options_open || menu.hovered() { p.text } else { p.secondary }, options_open);
+        painter.circle_filled(main_rect.left_center() + vec2(18., 0.), 6., RED);
+        painter.text(main_rect.left_center() + vec2(32., 0.), egui::Align2::LEFT_CENTER, &label, theme::TypeRole::Button.font(), p.text);
+        let arrow = group.with_min_x(divider).center();
+        widgets::chevron(ui, arrow, 12., if options_open || menu.hovered() { p.text } else { p.secondary }, options_open);
 
         widgets::menu_popup_sized(ui, &menu, widgets::MENU_W)
             .open_memory(menu_clicked.then_some(egui::containers::SetOpenCommand::Toggle))
@@ -1479,13 +1481,11 @@ pub fn start_view(
 ) -> Action {
     let mut chrome = Chrome { settings: s, devices: dev, projects, thumbs, action: Action::None };
     let p = pal(ui);
-    egui::Panel::top("start-toolbar")
-        .exact_size(theme::TOOLBAR_H)
-        .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin { left: theme::toolbar_left(), right: theme::PANEL_INSET, top: 0, bottom: 0 }))
+    super::title_bar(ui, "start-toolbar")
         .show(ui, |ui| {
-            super::toolbar_drag(ui);
+            super::toolbar_background(ui);
             ui.horizontal_centered(|ui| {
-                chrome.navigation(ui, "New recording", None, ui.max_rect().right() - theme::CONTROL_H - theme::SECTION_GAP);
+                chrome.navigation(ui, "New recording", None, ui.max_rect().right() - theme::TOOLBAR_BUTTON - theme::SECTION_GAP);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     super::key_settings::request_on_click(widgets::icon_button(ui, widgets::Icon::Cog, true));
                 });
@@ -1814,7 +1814,7 @@ mod tests {
         let mut chrome = Chrome { settings: &mut settings, devices: &mut devices, projects: &[], thumbs: &mut thumbs, action: Action::None };
         let mut main_w = 0.0;
         let _ = crate::app::test_frame(&ctx, egui::RawInput::default(), |ui| {
-            main_w = chrome.record_width(ui) - theme::ROW_GAP - theme::CONTROL_H;
+            main_w = chrome.record_width(ui) - theme::ROW_GAP - theme::TOOLBAR_BUTTON;
         });
         let (output, _) = render(&ctx, &mut chrome, vec![]);
         let record = output.shapes.iter().find_map(|shape| match &shape.shape {
@@ -1955,8 +1955,8 @@ mod tests {
             "Record Options tooltip covered its open menu");
         let (output, _) = render(&ctx, &mut chrome, vec![egui::Event::PointerMoved(egui::pos2(590.0, 590.0))]);
         let menu_button = egui::Rect::from_min_size(
-            egui::pos2(main_w + theme::ROW_GAP, 0.0),
-            vec2(theme::CONTROL_H, theme::CONTROL_H),
+            egui::pos2(main_w + theme::DETAIL_GAP, 0.0),
+            vec2(theme::TOOLBAR_BUTTON + theme::DETAIL_GAP, theme::TOOLBAR_BUTTON),
         );
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(rect) if rect.rect == menu_button && rect.fill == theme::palette(false).pressed)),
@@ -1998,7 +1998,7 @@ mod tests {
         let mut chrome = Chrome { settings: &mut settings, devices: &mut devices, projects: &[], thumbs: &mut thumbs, action: Action::None };
         let mut main_w = 0.0;
         let _ = crate::app::test_frame(&ctx, egui::RawInput::default(), |ui| {
-            main_w = chrome.record_width(ui) - theme::ROW_GAP - theme::CONTROL_H;
+            main_w = chrome.record_width(ui) - theme::ROW_GAP - theme::TOOLBAR_BUTTON;
         });
         let mut render = |events| {
             let mut ids = (egui::Id::NULL, egui::Id::NULL);
@@ -2094,7 +2094,6 @@ mod tests {
                 let texts = text_shapes(&out);
                 let find = |label: &str| texts.iter().find(|t| t.0 == label).unwrap();
                 let title = find(&editor.project.name);
-                let back = find("Back");
                 assert!(!texts.iter().any(|t| t.0 == "Recordings"));
                 assert!(!texts.iter().any(|t| t.0 == "Presets"));
                 let icon_rect = |icon: widgets::Icon| {
@@ -2112,31 +2111,29 @@ mod tests {
                 let settings = icon_x(widgets::Icon::Cog);
                 let record = find(&format!("Record {name}"));
                 let export = find("Export");
-                let half = theme::CONTROL_H / 2.0;
-                let back_left = back.1.x - 32.0;
-                let back_right = back.1.x + back.2.x + 8.0;
+                let half = theme::TOOLBAR_BUTTON / 2.0;
+                let back = icon_rect(widgets::Icon::AngleLeft).center();
+                let back_right = back.x + half;
                 let title_left = title.1.x - 8.0;
                 let title_chevron = icon_rect(widgets::Icon::AngleDown);
                 let title_right = title_chevron.center().x + 14.0;
-                assert_eq!(icon_rect(widgets::Icon::AngleLeft).center().x, back_left + 16.0);
-                assert!((title_left - back_right - theme::ROW_GAP).abs() < 0.01);
+                assert_eq!(back, egui::pos2(f32::from(theme::toolbar_left()) + half, 24.));
+                assert!((title_left - back_right - theme::DETAIL_GAP).abs() < 0.01);
                 assert!(title.3 && title.4 == Some('…'), "title was not elided: {title:?}");
                 assert!(title.1.x + title.2.x + theme::ROW_GAP <= title_chevron.left() + 0.01);
                 assert!((title_right + theme::GROUP_GAP - (undo - half)).abs() < 0.01);
                 assert_eq!((undo + redo) / 2., width / 2.);
-                // The timeline uses 8 pt between controls; the space before the
-                // right-aligned group flexes with the window width.
-                assert_eq!(settings - presets, theme::CONTROL_H + theme::ROW_GAP);
-                assert_eq!(redo - undo, theme::CONTROL_H + theme::ROW_GAP);
-                assert!(presets - redo >= theme::CONTROL_H + theme::GROUP_GAP);
+                assert_eq!(settings - presets, 36.);
+                assert_eq!(redo - undo, 36.);
+                assert!(presets - redo >= theme::TOOLBAR_BUTTON + theme::GROUP_GAP);
                 let record_left = record.1.x - 32.0;
-                let record_right = record.1.x + record.2.x + 8.0 + theme::ROW_GAP + theme::CONTROL_H;
-                let export_left = export.1.x - 8.0;
-                assert_eq!(icon_rect(widgets::Icon::Circle).center().x, record_left + 16.0);
-                assert!((record_left - settings - half - theme::GROUP_GAP).abs() < 0.01);
-                assert!((export_left - record_right - theme::GROUP_GAP).abs() < 0.01);
-                // Export keeps an 8 pt label inset and the panel's 20 pt inset.
-                assert!((width - f32::from(theme::PANEL_INSET) - (export.1.x + export.2.x + 8.0)).abs() < 1.0);
+                let record_right = record.1.x + record.2.x + 8.0 + theme::ROW_GAP + theme::TOOLBAR_BUTTON;
+                let export_left = export.1.x - 16.0;
+                assert!(out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Circle(c)
+                    if c.fill == RED && c.radius == 6. && c.center == egui::pos2(record_left + 18., 24.))));
+                assert!((record_left - settings - half - 24.).abs() < 0.01);
+                assert!((export_left - record_right - 12.).abs() < 0.01);
+                assert!((width - 16. - (export.1.x + export.2.x + 16.)).abs() < 1.0);
             }
         }
         let input = |events| egui::RawInput {
@@ -2197,7 +2194,7 @@ mod tests {
             let (_, origin, size, ..) = texts.iter().find(|t| t.0 == label).unwrap();
             *origin + *size / 2.0
         };
-        let back = center("Back");
+        let back = egui::pos2(16., 16.);
         let title = center("Product tour");
         let mut click = |pos| {
             let button = |pressed| egui::Event::PointerButton {
@@ -2218,10 +2215,10 @@ mod tests {
         let width = title.2.x + 36.0;
         let rect = egui::Rect::from_center_size(
             egui::pos2(title.1.x - 8.0 + width / 2.0, title.1.y + title.2.y / 2.0),
-            vec2(width, theme::CONTROL_H),
+            vec2(width, theme::TOOLBAR_BUTTON),
         );
         let open = out.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::Shape::Rect(shape) if shape.rect.height() == theme::CONTROL_H
+            egui::Shape::Rect(shape) if shape.rect.height() == theme::TOOLBAR_BUTTON
                 && shape.fill == theme::palette(false).pressed => Some(shape.rect),
             _ => None,
         }).expect("the title lost its open-menu paint");

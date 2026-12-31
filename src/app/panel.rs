@@ -806,10 +806,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(blocks, [(83., 66.), (157., 30.), (203., 1.), (365., 1.), (565., 1.)]);
+        assert_eq!(blocks, [(91., 66.), (165., 30.), (211., 1.), (373., 1.), (573., 1.)]);
         assert_eq!(blocks[1].0 - (blocks[0].0 + blocks[0].1), 8.);
         for (name, top, h) in
-            [("Capture", 60., 15.), ("Sources", 220., 15.), ("Camera", 243., 30.), ("Recording", 382., 15.), ("Desktop", 582., 15.)]
+            [("Capture", 68., 15.), ("Sources", 228., 15.), ("Camera", 251., 30.), ("Recording", 390., 15.), ("Desktop", 590., 15.)]
         {
             let center = out
                 .shapes
@@ -821,7 +821,7 @@ mod tests {
                 .unwrap();
             assert!((center - top - h / 2.).abs() <= 0.5, "{name}: {center}");
         }
-        assert_eq!(220. - (blocks[1].0 + blocks[1].1), 33.);
+        assert_eq!(228. - (blocks[1].0 + blocks[1].1), 33.);
     }
 
     #[test]

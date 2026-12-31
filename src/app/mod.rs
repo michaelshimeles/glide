@@ -104,9 +104,21 @@ pub fn push(c: Cmd) {
     wake();
 }
 
+fn title_bar(ui: &egui::Ui, id: &'static str) -> egui::Panel {
+    egui::Panel::top(id)
+        .exact_size(theme::TOOLBAR_H)
+        // Draw the separator inside the bar so both vertical insets stay at 8 pt.
+        .show_separator_line(false)
+        .frame(egui::Frame::new().fill(theme::pal(ui).window).inner_margin(egui::Margin {
+            left: theme::toolbar_left(), right: theme::TOOLBAR_INSET, top: 0, bottom: 0,
+        }))
+}
+
 /// Empty toolbar space drags the window (the titlebar is transparent).
-pub fn toolbar_drag(ui: &mut egui::Ui) {
+fn toolbar_background(ui: &mut egui::Ui) {
     let rect = ui.max_rect();
+    let bottom = rect.bottom();
+    ui.painter().hline(ui.clip_rect().x_range(), bottom - 0.5, egui::Stroke::new(1., theme::pal(ui).separator));
     let bg = ui.interact(rect, ui.id().with("drag"), Sense::click_and_drag());
     if bg.drag_started() {
         DRAG.store(true, Ordering::Relaxed);

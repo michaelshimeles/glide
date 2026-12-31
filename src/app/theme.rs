@@ -121,10 +121,12 @@ pub const GROUP_GAP: f32 = 4. * GRID;
 pub const SECTION_GAP: f32 = 6. * GRID;
 pub const HEADING_GAP: f32 = ROW_GAP;
 pub const TASK_GAP: f32 = 2. * GROUP_GAP;
-/// Height of the unified toolbar.
-pub const TOOLBAR_H: f32 = 40.0;
+/// Title bar controls have eight points of padding above and below.
+pub const TOOLBAR_BUTTON: f32 = 8. * GRID;
+pub const TOOLBAR_H: f32 = TOOLBAR_BUTTON + 2. * ROW_GAP;
+pub const TOOLBAR_INSET: i8 = 16;
 /// Traffic lights: left inset and the height of the bar they are centred in (points).
-pub const TRAFFIC_LIGHTS: (f64, f64) = (14.0, TOOLBAR_H as f64);
+pub const TRAFFIC_LIGHTS: (f64, f64) = (TOOLBAR_INSET as f64, TOOLBAR_H as f64);
 /// Horizontal room the traffic lights need from the window's left edge.
 pub const TRAFFIC_LIGHTS_W: f32 = 88.0;
 
@@ -137,7 +139,7 @@ pub static FULLSCREEN_DISPLAY: std::sync::atomic::AtomicU32 = std::sync::atomic:
 /// Left inset of the toolbar's content: past the traffic lights, or a plain
 /// margin in full screen, where there are none.
 pub fn toolbar_left() -> i8 {
-    if FULLSCREEN.load(std::sync::atomic::Ordering::Relaxed) { 16 } else { TRAFFIC_LIGHTS_W as i8 }
+    if FULLSCREEN.load(std::sync::atomic::Ordering::Relaxed) { TOOLBAR_INSET } else { TRAFFIC_LIGHTS_W as i8 }
 }
 
 pub fn accent() -> Color32 {

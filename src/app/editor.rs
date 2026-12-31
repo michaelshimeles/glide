@@ -868,22 +868,19 @@ impl Editor {
     }
 
     pub(super) fn toolbar(&mut self, ui: &mut Ui, chrome: &mut super::home::Chrome) {
-        egui::Panel::top("editor-toolbar")
-            .exact_size(theme::TOOLBAR_H)
-            .frame(egui::Frame::new().fill(pal(ui).window).inner_margin(egui::Margin { left: theme::toolbar_left(), right: theme::PANEL_INSET, top: 0, bottom: 0 }))
+        super::title_bar(ui, "editor-toolbar")
             .show(ui, |ui| {
-                super::toolbar_drag(ui);
+                super::toolbar_background(ui);
                 ui.horizontal_centered(|ui| {
-                    // Match the timeline: 8 pt between controls, 16 pt between groups.
-                    ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
+                    ui.spacing_mut().item_spacing.x = theme::DETAIL_GAP;
                     // Center history on the window, independent of the project name.
                     let bar = ui.available_rect_before_wrap();
-                    let center = bar.center().x - (f32::from(theme::toolbar_left()) - f32::from(theme::PANEL_INSET)) / 2.0;
-                    let pair_width = 2.0 * theme::CONTROL_H + theme::ROW_GAP;
+                    let center = bar.center().x - (f32::from(theme::toolbar_left()) - f32::from(theme::TOOLBAR_INSET)) / 2.0;
+                    let pair_width = 2.0 * theme::TOOLBAR_BUTTON + theme::DETAIL_GAP;
+                    let action_gap = 3. * theme::GRID;
                     let export_w = widgets::primary_tool_button_width(ui, "Export");
-                    let trailing = 2.0 * theme::CONTROL_H + theme::ROW_GAP
-                        + 2.0 * theme::GROUP_GAP + chrome.record_width(ui) + export_w;
-                    let edit_x = center - pair_width / 2.0;
+                    let trailing = pair_width + theme::SECTION_GAP + chrome.record_width(ui) + action_gap + export_w;
+                    let edit_x = (center - pair_width / 2.).min(bar.right() - trailing - theme::GROUP_GAP - pair_width);
                     chrome.navigation(ui, &self.project.name, Some(&self.package.root), edit_x - theme::GROUP_GAP);
                     ui.add_space((edit_x - ui.cursor().left()).max(0.0));
                     let undo = widgets::icon_button(ui, widgets::Icon::ArrowRotateLeft, !self.undo.is_empty());
@@ -901,9 +898,12 @@ impl Editor {
                     let settings = widgets::icon_button(ui, widgets::Icon::Cog, self.voice.is_none());
                     widgets::toolbar_tooltip(ui, &settings, "Settings · Mistral API key  ⌘,");
                     super::key_settings::request_on_click(settings);
-                    widgets::gap_x(ui, theme::GROUP_GAP);
+                    widgets::gap_x(ui, theme::SECTION_GAP);
+                    let divider = ui.cursor().left() - theme::SECTION_GAP / 2.;
+                    let y = bar.center().y;
+                    ui.painter().vline(divider, y - 8. ..=y + 8., Stroke::new(1., pal(ui).control_border));
                     chrome.record_controls(ui);
-                    widgets::gap_x(ui, theme::GROUP_GAP);
+                    widgets::gap_x(ui, action_gap);
                     let export = widgets::primary_tool_button(ui, "Export");
                     widgets::toolbar_tooltip(ui, &export, "Export… (⌘E)");
                     if export.clicked() {
