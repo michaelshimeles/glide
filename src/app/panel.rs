@@ -419,13 +419,21 @@ pub fn number_field(
 
 pub fn slider(ui: &mut Ui, title: &str, v: &mut f64, range: RangeInclusive<f64>, step: f64, unit: &str) -> bool {
     let old = *v;
-    let row = if title.is_empty() {
-        block(ui, ROW)
+    let row = block(ui, ROW);
+    let field = row.with_min_x(row.right() - 68.);
+    // Leave four points between the thumb and the value at the upper limit.
+    let right = field.left() - GAP / 2. - theme::SLIDER_KNOB_W / 2.;
+    let width = if title.is_empty() {
+        right - row.left() - theme::SLIDER_KNOB_W / 2.
     } else {
-        trailing(ui, title, (ui.available_width() - 107.).clamp(112., 172.))
+        (row.width() - 99. - 2. * GAP - field.width()).clamp(36., 96.)
     };
+    let rail = row.with_min_x(right - width).with_max_x(right);
+    let track = rail.expand2(vec2(theme::SLIDER_KNOB_W / 2., 0.));
+    if !title.is_empty() {
+        label(ui, row.with_max_x(track.left() - GAP / 2.), title, false);
+    }
     let title = if title.is_empty() { "Custom size" } else { title };
-    let track = row.with_max_x(row.right() - 76.);
     let r = ui.interact(track, ui.auto_id_with(("slider", title)), Sense::click_and_drag());
     let (lo, hi) = (*range.start(), *range.end());
     let travel = widgets::slider_rail(track);
@@ -444,7 +452,7 @@ pub fn slider(ui: &mut Ui, title: &str, v: &mut f64, range: RangeInclusive<f64>,
             *v = (*v + step * delta).clamp(lo, hi);
         }
     }
-    number_field(ui, row.with_min_x(row.right() - 68.), ("", title), v, range, step, unit);
+    number_field(ui, field, ("", title), v, range, step, unit);
     r.widget_info(|| egui::WidgetInfo::slider(true, *v, title));
     let t = if hi > lo { ((*v - lo) / (hi - lo)).clamp(0., 1.) as f32 } else { 0. };
     let center = pos2(egui::lerp(travel.x_range(), t), track.center().y);
@@ -814,7 +822,7 @@ mod tests {
                 click(pos2(18. + (i % 3) as f32 * 121.5, 41. + (i / 3) as f32 * 30.), render);
                 assert_eq!((x, y), ((i % 3) as f64 / 2., (i / 3) as f64 / 2.));
             } else {
-                click(pos2(if i == 9 { 108. } else { 202. }, 180.), render);
+                click(pos2(if i == 9 { 103. } else { 199. }, 180.), render);
                 assert_eq!(v, if i == 9 { 25. } else { 95. });
             }
         }
@@ -887,6 +895,7 @@ mod tests {
                 egui::Shape::Rect(r) if r.rect.height() == theme::SLIDER_RAIL_H && r.rect.width() > 20. => Some(r.rect),
                 _ => None,
             }).unwrap();
+            assert_eq!(rail.width(), width - 107. - GAP - 68.);
             for (point, expected) in [(rail.left_center(), "0%"), (rail.right_center(), "100%")] {
                 click(point, |events| { render(events); });
                 let out = render(vec![]);
