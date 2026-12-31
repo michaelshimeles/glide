@@ -954,7 +954,7 @@ impl Editor {
                 widgets::gap(ui, SEPARATOR_GAP);
                 let r = ui.available_rect_before_wrap();
                 ui.painter().hline(r.expand(theme::GROUP_GAP).x_range(), r.top(), egui::Stroke::new(1., p.separator));
-                widgets::gap(ui, SEPARATOR_GAP);
+                ui.add_space(timeline::RULER_GAP);
                 timeline::ui(ui, self);
             });
 

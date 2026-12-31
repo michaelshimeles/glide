@@ -10,10 +10,11 @@ use super::theme::{self, pal};
 use crate::project::model::{LayoutKind, Mask, MaskKind, Zoom, ZoomMode};
 
 const LABEL_H: f32 = theme::CAPTION_LINE_H;
-const PIN_H: f32 = 16.;
-const RULER_TOP_INSET: f32 = PIN_H + theme::DETAIL_GAP;
-const RULER_H: f32 = PIN_H + LABEL_H + 18.0;
-const DOT_Y: f32 = RULER_TOP_INSET + LABEL_H + 6.0;
+pub(super) const RULER_GAP: f32 = 4.;
+const PIN_H: f32 = 12.;
+const RULER_TOP_INSET: f32 = PIN_H + 1.;
+const DOT_Y: f32 = RULER_TOP_INSET + LABEL_H + 3.;
+const RULER_H: f32 = DOT_Y + 4.;
 const TRACK_H: f32 = 40.0;
 const GUTTER: f32 = 104.0;
 const GAP: f32 = theme::DETAIL_GAP;
@@ -90,7 +91,7 @@ fn warnings(ed: &Editor) -> Vec<(crate::exposure::Exposure, f64, f64)> {
 }
 
 pub(super) fn panel_height(ed: &Editor, inset: f32) -> f32 {
-    let tools = theme::CONTROL_H + 3. * inset;
+    let tools = theme::CONTROL_H + 2. * inset + RULER_GAP;
     let tracks = if ed.rec.meta.camera.is_some() { 4. } else { 3. };
     let scrollbar = 6.;
     tools + RULER_H + tracks * (TRACK_H + GAP) + 4. + theme::DETAIL_GAP + extra_height(ed) + scrollbar
@@ -284,7 +285,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
 
         // Ruler.
         let ruler = Rect::from_min_size(rect.min, vec2(width, RULER_H));
-        let mut obstacles = Vec::new();
+        let mut cuts = Vec::new();
         let mut restore = None;
         let mut last_cut = f32::NEG_INFINITY;
         for pair in map.links.windows(2) {
@@ -294,7 +295,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 if x + 13. >= painter.clip_rect().left() && x - 13. <= painter.clip_rect().right() {
                     let tip = pos2(x, ruler.bottom() + 1.);
                     let gap = pair[1].src_start - pair[0].src_end;
-                    cut_marker(ui, tip, gap);
+                    cuts.push((tip, gap));
                     let side = if gap > 0. { 26. } else { 18. };
                     let target = Rect::from_center_size(tip - vec2(0., side * 0.6), vec2(side, side * 1.2));
                     let index = pair[1].slice;
@@ -306,7 +307,6 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                             restore = Some(index);
                         }
                     }
-                    obstacles.push(Rect::from_min_max(pos2(x - 14., ruler.top()), tip + vec2(14., 0.)));
                     last_cut = x;
                 }
             }
@@ -324,7 +324,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             let label = painter.layout_no_wrap(ruler_time(seconds), theme::TypeRole::SmallLabel.font(), p.secondary);
             let lx = (x-label.size().x/2.).min(ruler.right()-label.size().x).max(ruler.left());
             let bounds = Rect::from_min_size(pos2(lx, ruler.top() + RULER_TOP_INSET), label.size());
-            if lx >= label_end && !obstacles.iter().any(|r| r.intersects(bounds.expand(2.))) {
+            if lx >= label_end && !cuts.iter().any(|(tip, _)| bounds.expand(16.).x_range().contains(tip.x)) {
                 painter.circle_filled(pos2(x, ruler.top() + DOT_Y), 2., p.tertiary);
                 label_end = lx + label.size().x + GAP;
                 painter.galley(pos2(lx, ruler.top()+RULER_TOP_INSET), label, p.secondary);
@@ -779,7 +779,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             && viewport.contains(pos) && pos.x <= x_of(map.duration()) && (pos.x - x).abs() > 1.
         {
             let hairline = Stroke::new(1. / ui.ctx().pixels_per_point(), p.secondary);
-            paint_playhead(&head, rect, pos.x, 5., hairline);
+            paint_playhead(&head, rect, pos.x, 4., hairline);
         }
         if viewport.x_range().contains(x) {
             let hovered = bg.hovered() && pointer.is_some_and(|pos| ruler.contains(pos) && (pos.x - x).abs() <= HANDLE_HALF_W);
@@ -787,7 +787,11 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
             }
             let active = hovered || matches!(drag, Some(Drag::Playhead));
-            paint_playhead(&head, rect, x, if active { 6. } else { 5. }, Stroke::new(1., p.accent_line));
+            paint_playhead(&head, rect, x, if active { 5. } else { 4. }, Stroke::new(1., p.accent_line));
+        }
+        // Keep the duration and scissors legible when the playhead crosses a cut.
+        for (tip, gap) in cuts {
+            cut_marker(ui, tip, gap);
         }
         if let Some(index) = restore {
             ed.edit(|project| {
@@ -1073,7 +1077,9 @@ mod tests {
         let first_track_top = ruler.bottom() + 2.;
         assert!(PIN_H < RULER_TOP_INSET);
         assert!(label_bottom < ruler.top() + DOT_Y - 2.);
-        assert_eq!(first_track_top - (ruler.top() + DOT_Y + 2.), theme::ROW_GAP);
+        assert_eq!(first_track_top - (ruler.top() + DOT_Y + 2.), theme::DETAIL_GAP);
+        assert!(RULER_GAP + first_track_top - ruler.top() <= 42.);
+        assert!(ruler.bottom() + 1. - 2.4 * 13. >= ruler.top());
         assert_eq!(ruler_time(70), "1:10");
     }
 
