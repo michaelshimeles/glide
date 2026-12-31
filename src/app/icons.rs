@@ -8,6 +8,10 @@ use egui::{Color32, ColorImage, Id, Mesh, Pos2, Rect, TextureHandle, TextureOpti
 /// One variant per icon file in `assets/icons/chunk/`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
+    Ban,
+    CursorClick,
+    Palette,
+    GaugeHigh,
     Activity,
     AlignTextLeft,
     AngleDown,
@@ -62,6 +66,10 @@ impl Icon {
     pub const fn slug(self) -> &'static str {
         match self {
             Self::Activity => "activity",
+            Self::Ban => "ban",
+            Self::CursorClick => "cursor-click",
+            Self::Palette => "palette",
+            Self::GaugeHigh => "gauge-high",
             Self::AlignTextLeft => "align-text-left",
             Self::AngleDown => "angle-down",
             Self::AngleLeft => "angle-left",
@@ -123,6 +131,10 @@ impl Icon {
         }
         icons!(
             Activity => "activity",
+            Ban => "ban",
+            CursorClick => "cursor-click",
+            Palette => "palette",
+            GaugeHigh => "gauge-high",
             AlignTextLeft => "align-text-left",
             AngleDown => "angle-down",
             AngleLeft => "angle-left",
@@ -274,6 +286,7 @@ mod tests {
     #[test]
     fn every_icon_decodes_to_a_64_pixel_mask() {
         for icon in [
+            Icon::Ban, Icon::CursorClick, Icon::Palette, Icon::GaugeHigh,
             Icon::Activity, Icon::AlignTextLeft, Icon::AngleDown, Icon::AngleLeft, Icon::AngleRight,
             Icon::ArrowDownLeft, Icon::ArrowDownRight, Icon::ArrowRotateLeft, Icon::ArrowRotateRight,
             Icon::ArrowsRotateClockwise, Icon::ArrowULeftUp, Icon::ArrowURightUp, Icon::ArrowUpLeft, Icon::ArrowUpRight, Icon::Checkmark,

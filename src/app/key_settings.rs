@@ -10,8 +10,8 @@ use zeroize::{Zeroize, Zeroizing};
 // Four equal columns, with the last two reserved for footer actions.
 const COL: f32 = 96.;
 const WIDTH: f32 = 4. * COL + 3. * theme::ROW_GAP;
-/// Outer popup width: content plus the shared 16 pt menu padding and 1 pt stroke.
-const OUTER_W: f32 = WIDTH + 2.0 * (widgets::MENU_INSET as f32) + 2.0;
+/// The settings form needs room around its fields and footer.
+const OUTER_W: f32 = WIDTH + 2.0 * theme::GROUP_GAP + 2.0;
 const FIELD_INSET: f32 = 8.;
 fn popup_id() -> Id {
     Id::new("mistral-settings")
@@ -381,13 +381,14 @@ fn show_with(ui: &mut Ui, dialog: &mut Option<Dialog>, available: bool, load: im
     .layout(Layout::top_down(Align::Min))
     .align(egui::RectAlign::BOTTOM_END)
     .style(egui::style::StyleModifier::default())
-    .frame(widgets::menu_frame(ui))
+    .frame(widgets::menu_frame(ui).inner_margin(Margin::same(theme::GROUP_GAP as i8)))
     .gap(theme::ROW_GAP)
     .width(OUTER_W - 2.0)
     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
     .open_bool(&mut open)
     .show(|ui| {
-        widgets::menu_contents(ui, OUTER_W);
+        ui.set_width(WIDTH);
+        ui.spacing_mut().item_spacing = vec2(theme::ROW_GAP, theme::DETAIL_GAP);
         state.draw(ui)
     });
     let closed = !open || out.is_none();

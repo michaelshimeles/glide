@@ -805,7 +805,7 @@ impl Editor {
                     ui.close();
                 }
             }
-            widgets::panel_divider(ui);
+            widgets::menu_divider(ui);
             widgets::menu_section(ui, "Save current style as");
             ui.horizontal(|ui| {
                 let save_w = 64.0;
@@ -830,7 +830,7 @@ impl Editor {
                 }
             });
             if !list.is_empty() {
-                widgets::panel_divider(ui);
+                widgets::menu_divider(ui);
                 widgets::menu_button(ui, "Default for new recordings", |ui| {
                     if widgets::menu_item(ui, "None", default.is_none()).clicked() {
                         let _ = presets::set_default(None);
@@ -904,10 +904,7 @@ impl Editor {
         egui::Panel::right("inspector")
             .exact_size(theme::PANEL_W)
             .resizable(false)
-            .frame(egui::Frame::new().fill(p.inspector).inner_margin(egui::Margin {
-                right: theme::PANEL_INSET - widgets::SCROLL_GUTTER,
-                ..egui::Margin::same(theme::PANEL_INSET)
-            }))
+            .frame(egui::Frame::new().fill(p.inspector).inner_margin(widgets::inspector_margin(theme::PANEL_INSET)))
             .show(ui, |ui| {
                 widgets::set_slider_background(ui, p.inspector);
                 widgets::inspector_scroll_style(ui);
@@ -920,10 +917,6 @@ impl Editor {
                     inspector::ui(ui, self);
                 }
             });
-        if let Some(tab) = super::rail::editor(ui, (self.selection == Selection::None).then_some(self.tab)) {
-            self.selection = Selection::None;
-            self.tab = tab;
-        }
 
         // Timeline.
         const SEPARATOR_GAP: f32 = 12.0;
@@ -944,7 +937,11 @@ impl Editor {
                 timeline::ui(ui, self);
             });
 
-        let canvas = if ui.visuals().dark_mode { Color32::from_rgb(0x1c, 0x1c, 0x1e) } else { Color32::from_rgb(0xe4, 0xe4, 0xe7) };
+        if let Some(tab) = super::rail::editor(ui, (self.selection == Selection::None).then_some(self.tab)) {
+            self.selection = Selection::None;
+            self.tab = tab;
+        }
+        let canvas = super::rail::canvas(ui);
 
         // Preview.
         egui::CentralPanel::default()

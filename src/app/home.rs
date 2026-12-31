@@ -505,7 +505,7 @@ pub fn window_size_row(ui: &mut Ui, s: &mut Settings, w: &WindowEntry) -> Option
                     }
                 });
             }
-            widgets::panel_divider(ui);
+            widgets::menu_divider(ui);
             widgets::menu_section(ui, "Saved sizes");
             if s.window_sizes.is_empty() {
                 widgets::menu_item_enabled(ui, "No saved sizes", false, false);
@@ -530,7 +530,7 @@ pub fn window_size_row(ui: &mut Ui, s: &mut Settings, w: &WindowEntry) -> Option
                     }
                 });
             }
-            widgets::panel_divider(ui);
+            widgets::menu_divider(ui);
             let custom_button = ui.add_sized([ui.available_width(), theme::CONTROL_H], egui::Button::new("Custom…"));
             if custom_button.clicked() {
                 custom = Some([current.0, current.1]);
@@ -858,8 +858,8 @@ fn source_name(k: SourceKind) -> &'static str {
 
 /// Outer popup width: 384 pt content, 16 pt symmetric frame padding, 1 pt stroke.
 const RECENTS_W: f32 = 384.0 + 2.0 * (widgets::MENU_INSET as f32) + 2.0;
-const RECENT_ROW_H: f32 = 56.0;
-const RECENT_INSET: f32 = theme::ROW_GAP;
+const RECENT_ROW_H: f32 = 48.0;
+const RECENT_INSET: f32 = 6.;
 
 pub(super) fn recent_context_menu_id(index: usize) -> egui::Id {
     egui::Id::new(("recent-context-menu", index))
@@ -875,7 +875,8 @@ pub fn recents(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, curr
     widgets::menu_contents(ui, RECENTS_W);
     let width = ui.available_width();
     let header_h = theme::TypeRole::Heading.line_height().max(theme::TypeRole::Metadata.line_height());
-    let (row, _) = ui.allocate_exact_size(vec2(width, header_h), Sense::hover());
+    let (row, _) = ui.allocate_exact_size(vec2(width, header_h + 8.), Sense::hover());
+    let row = row.shrink2(vec2(8., 0.));
     let heading = ui.painter().layout_job(theme::singleline_job(
         theme::TypeRole::Heading,
         "Recent recordings",
@@ -894,7 +895,7 @@ pub fn recents(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, curr
             p.secondary,
         );
     }
-    gap(ui, theme::GROUP_GAP);
+    gap(ui, theme::DETAIL_GAP);
     if projects.is_empty() {
         recordings_empty(ui);
     } else {
@@ -903,7 +904,7 @@ pub fn recents(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, curr
             action = recent_list(ui, projects, thumbs, current, ui.available_width());
         });
     }
-    widgets::panel_divider(ui);
+    widgets::menu_divider(ui);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
         let size = vec2((ui.available_width() - theme::ROW_GAP) / 2.0, theme::CONTROL_H);
@@ -957,14 +958,14 @@ fn recent_list(ui: &mut Ui, projects: &[ProjectEntry], thumbs: &mut Thumbs, curr
         if let Some(tex) = thumbs.get(ui.ctx(), &e.path) {
             egui::Image::new((tex, thumb.size())).corner_radius(5).paint_at(ui, thumb);
         }
-        let x = thumb.right() + theme::GROUP_GAP;
+        let x = thumb.right() + theme::ROW_GAP;
         // Reserve the same column on every row so opening a project never reflows its name.
-        let check = rect.right_center() - vec2(theme::GROUP_GAP + 8.0, 0.0);
+        let check = rect.right_center() - vec2(16., 0.);
         let text_w = check.x - 8.0 - theme::ROW_GAP - x;
         if open {
             widgets::Icon::Checkmark.paint(ui, check, 16.0, p.accent_text);
         }
-        let mut name_job = theme::singleline_job(theme::TypeRole::Heading, e.name.clone(), p.text);
+        let mut name_job = theme::singleline_job(theme::TypeRole::Button, e.name.clone(), p.text);
         name_job.wrap.max_width = text_w;
         name_job.wrap.max_rows = 1;
         name_job.wrap.break_anywhere = true;
@@ -1031,11 +1032,11 @@ impl Chrome<'_> {
 
     /// The title opens recents on both screens. Always reserve the chevron.
     pub(super) fn navigation(&mut self, ui: &mut Ui, title: &str, open: Option<&Path>, right: f32) {
-        if open.is_some() && widgets::icon_button(ui, widgets::Icon::AngleLeft, true).on_hover_text("Back to recording setup").clicked() {
+        if open.is_some() && widgets::icon_text_button(ui, widgets::Icon::AngleLeft, "Back", None).on_hover_text("Back to recording setup").clicked() {
             self.set(Action::Back);
         }
         let reserve = 2.0 * theme::ROW_GAP + theme::DETAIL_GAP + 12.0;
-        let mut job = theme::singleline_job(theme::TypeRole::Heading, title.to_owned(), pal(ui).text);
+        let mut job = theme::singleline_job(theme::TypeRole::Button, title.to_owned(), pal(ui).text);
         job.wrap.max_width = (right - ui.cursor().left() - reserve).clamp(1.0, 360.0);
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
@@ -1127,7 +1128,7 @@ impl Chrome<'_> {
                         a = Action::SaveSettings;
                     }
                 }
-                widgets::panel_divider(ui);
+                widgets::menu_divider(ui);
                 widgets::menu_section(ui, "Capture");
                 if widgets::menu_checkbox(ui, "System audio", &mut s.system_audio).changed() {
                     a = Action::SaveSettings;
@@ -1138,7 +1139,7 @@ impl Chrome<'_> {
                 if widgets::menu_checkbox(ui, "Camera", &mut s.camera).changed() {
                     a = Action::SaveSettings;
                 }
-                widgets::panel_divider(ui);
+                widgets::menu_divider(ui);
                 let setup = ui.add_sized([ui.available_width(), theme::CONTROL_H], egui::Button::new("Recording setup…"));
                 if setup.on_hover_text("Open all recording and teleprompter settings").clicked() {
                     a = Action::Back;
@@ -1420,10 +1421,7 @@ pub fn start_view(
     egui::Panel::right("start-sidebar")
         .exact_size(SIDEBAR_W)
         .resizable(false)
-        .frame(egui::Frame::new().fill(p.sidebar).inner_margin(egui::Margin {
-            left: theme::PANEL_INSET, right: theme::PANEL_INSET - widgets::SCROLL_GUTTER,
-            top: 0, bottom: theme::ROW_GAP as i8,
-        }))
+        .frame(egui::Frame::new().fill(p.sidebar).inner_margin(widgets::inspector_margin(0)))
         .show(ui, |ui| {
             widgets::set_slider_background(ui, p.sidebar);
             widgets::inspector_scroll_style(ui);
@@ -1439,7 +1437,6 @@ pub fn start_view(
             });
         });
 
-    super::rail::setup(ui, show_script);
     egui::Panel::bottom("start-controls")
         .exact_size(80.)
         .show_separator_line(false)
@@ -1449,6 +1446,7 @@ pub fn start_view(
             chrome.set(action);
         });
 
+    super::rail::setup(ui, show_script);
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(p.window).inner_margin(egui::Margin { bottom: 0, ..egui::Margin::same(16) }))
         .show(ui, |ui| {
@@ -1965,7 +1963,7 @@ mod tests {
         for (label, role) in [
             ("Recent recordings", theme::TypeRole::Heading),
             ("6 total", theme::TypeRole::Metadata),
-            (entries[0].name.as_str(), theme::TypeRole::Heading),
+            (entries[0].name.as_str(), theme::TypeRole::Button),
             (metadata_label.as_str(), theme::TypeRole::Metadata),
         ] {
             let text = output.shapes.iter().find_map(|shape| match &shape.shape {
@@ -2034,7 +2032,8 @@ mod tests {
         assert!(labels.contains(&"Show in Finder"));
         let name = texts.iter().find(|(t, _, _, _, _)| *t == long).expect("row name");
         assert!(name.3 && name.4 == Some('…'), "long name is not elided with an ellipsis: {name:?}");
-        assert!(name.2.x <= 264.0, "elided name exceeds its column: {:?}", name.2);
+        let column = 384. - RECENT_INSET - 64. - theme::ROW_GAP * 2. - 24.;
+        assert!(name.2.x <= column, "elided name exceeds its column: {:?}", name.2);
         let right = texts.iter().map(|(_, pos, size, _, _)| pos.x + size.x).fold(0.0_f32, f32::max);
         assert!(right <= RECENTS_W, "popover text overflows: {right}");
         assert!(labels.contains(&"1 total"), "{labels:?}");

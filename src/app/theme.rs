@@ -112,7 +112,7 @@ pub const SLIDER_KNOB_W: f32 = 16.0;
 pub const SLIDER_KNOB_H: f32 = 12.0;
 pub const SLIDER_RAIL_H: f32 = 4.0;
 /// egui uses this aspect when mapping values to the knob centre.
-pub const SLIDER_KNOB_ASPECT: f32 = 1.25;
+pub const SLIDER_KNOB_ASPECT: f32 = SLIDER_KNOB_W / 2. / (CONTROL_H / 2.5);
 pub const DETAIL_GAP: f32 = GRID;
 pub const ROW_GAP: f32 = 2. * GRID;
 pub const GROUP_GAP: f32 = 4. * GRID;

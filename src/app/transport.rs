@@ -281,7 +281,7 @@ pub(super) fn clock(ui: &mut Ui, elapsed: &str, total: &str, status: Option<&str
     });
 }
 
-const SCALE_WIDTH: f32 = 72.;
+const SCALE_WIDTH: f32 = 144.;
 const FROM_BEGINNING: &str = "From the beginning";
 
 pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, scale: &mut f32, range: std::ops::RangeInclusive<f32>) -> Option<Command> {
@@ -306,8 +306,12 @@ pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, sca
         let base = 2.0 * theme::CONTROL_H + theme::DETAIL_GAP;
         let leading = PLAY_W + 3.0 * theme::ROW_GAP + 2.0 * theme::CONTROL_H;
         let free = bar.width() - leading - split - base;
-        let slider_width = if free >= SCALE_WIDTH + theme::DETAIL_GAP + theme::GROUP_GAP + full
-            || (free < full + theme::GROUP_GAP && bar.width() >= 480.) { SCALE_WIDTH } else { 0. };
+        let spare = free - full - theme::GROUP_GAP;
+        let slider_width = if spare >= 72. + theme::DETAIL_GAP {
+            (spare - theme::DETAIL_GAP).min(SCALE_WIDTH)
+        } else if spare < 0. && bar.width() >= 480. {
+            (bar.width() - 440.).min(SCALE_WIDTH)
+        } else { 0. };
         let zoom_width = base + if slider_width > 0. { slider_width + theme::DETAIL_GAP } else { 0. };
         let room = free - (zoom_width-base);
         let compact = room < full + theme::GROUP_GAP;
@@ -469,11 +473,13 @@ mod tests {
         let mut centers: Vec<_> = out.shapes.iter().filter_map(|shape| match &shape.shape {
             egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => {
                 let rect = Rect::from_points(&mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>());
-                (rect.width() == 16.0 && rect.height() == 16.0 && rect.center().x > width - 150.0).then_some(rect.center())
+                (rect.width() == 16.0 && rect.height() == 16.0 && rect.center().x > width - SCALE_WIDTH - 60.).then_some(rect.center())
             }
             _ => None,
         }).collect();
         centers.sort_by(|a, b| a.x.total_cmp(&b.x));
+        // With the slider hidden, the last edit action can also be in this area.
+        centers.drain(..centers.len().saturating_sub(2));
         centers
     }
 
@@ -492,7 +498,7 @@ mod tests {
                 let (minus, plus) = (icons[0], icons[1]);
                 assert!((clock.x - width / 2.0).abs() < 1.0);
                 assert!(play.x < split.x && (play.y - split.y).abs() < 2.0);
-                assert!(minus.x > width - 150.0 && plus.x > width - 40.0);
+                assert!(minus.x > width - SCALE_WIDTH - 60. && plus.x > width - 40.0);
                 assert!((split.y - minus.y).abs() < 2.0 && (minus.y - plus.y).abs() < 2.0);
                 let row_center_gap = (CLOCK_H + theme::CONTROL_H) / 2.0 + theme::GROUP_GAP;
                 assert!((split.y - clock.y - row_center_gap).abs() < 2.0, "split y {} clock y {} expected {}", split.y, clock.y, row_center_gap);

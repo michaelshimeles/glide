@@ -364,7 +364,7 @@ mod tests {
         let mut tab = Tab::Animation;
         for (i, (expected, label)) in Tab::ALL.iter().enumerate() {
             render(&mut tab, vec![]);
-            let pos = Pos2::new(width / 2., 30. + i as f32 * 44.);
+            let pos = Pos2::new(width / 2., 30. + i as f32 * 38.);
             let click = |pressed| Event::PointerButton {
                 pos, button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
             };
@@ -449,11 +449,12 @@ mod tests {
         });
         render(&mut skin, vec![]);
         let image_id = ed.preview.scene.cursor_image_at(ed.source_at_playhead());
-        let previews = [CursorSkin::System, CursorSkin::Vector, CursorSkin::Touch].into_iter().filter(|skin| {
+        let previews = [CursorSkin::System, CursorSkin::Touch].into_iter().filter(|skin| {
             let id = cursor_preview_id(&ed, *skin, image_id);
             ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).is_some()
         }).count();
-        assert_eq!(previews, 3, "missing cursor preview textures");
+        assert_eq!(previews, 2, "missing cursor preview textures");
+        assert!(ctx.data(|d| d.get_temp::<egui::TextureHandle>(egui::Id::new(("chunk-icon", "cursor")))).is_some());
         for (label, expected) in [
             ("Vector", CursorSkin::Vector),
             ("Touch", CursorSkin::Touch),
@@ -1023,8 +1024,13 @@ fn cursor_preview_texture(ui: &Ui, ed: &Editor, skin: CursorSkin) -> egui::Textu
 fn cursor_style_picker(ui: &mut Ui, ed: &Editor, selected: &mut CursorSkin) {
     let options = [(CursorSkin::System, "Original"), (CursorSkin::Vector, "Vector"), (CursorSkin::Touch, "Touch")];
     panel::icon_segments(ui, "", selected, &options, |ui, center, skin, _| {
+        if skin == CursorSkin::Vector {
+            widgets::Icon::Cursor.paint(ui, center, 14., pal(ui).text);
+            return;
+        }
         let texture = cursor_preview_texture(ui, ed, skin);
-        let rect = egui::Rect::from_center_size(center, vec2(16., 16.));
+        let size = if skin == CursorSkin::Touch { 21. } else { 16. };
+        let rect = egui::Rect::from_center_size(center, vec2(size, size));
         ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.,1.)), Color32::WHITE);
     });
 }
@@ -1034,13 +1040,7 @@ fn click_effect_preview(ui: &Ui, center: egui::Pos2, kind: u8, _: &str) {
     let painter = ui.painter();
     let ink = |alpha| Color32::from_rgba_unmultiplied(p.text.r(), p.text.g(), p.text.b(), alpha);
     match kind {
-        0 => {
-            painter.circle_stroke(center, 6.5, Stroke::new(1., p.text));
-            painter.line_segment(
-                [center + vec2(-4.5, 4.5), center + vec2(4.5, -4.5)],
-                Stroke::new(1., p.text),
-            );
-        }
+        0 => widgets::Icon::Ban.paint(ui, center, 14., p.text),
         1 => {
             painter.circle_filled(center, 10.0, ink(12));
             painter.circle_filled(center, 7.0, ink(35));
@@ -1127,18 +1127,7 @@ pub(super) fn camera(ui: &mut Ui, d: &mut Project, has: bool) {
     if panel::switch(ui, "Camera", &mut show, true).changed() { c.hide = !show; }
     if !show { return; }
     panel::camera_look(ui, c);
-    panel::switch(ui, "Shadow", &mut c.shadow, true);
-    let enabled = c.shadow;
-    if enabled {
-        if d.style.legacy_shadows {
-            caption(ui, "Using the Canvas shadow.");
-        }
-        if d.style.legacy_shadows {
-            panel::shadow(ui, &mut d.style.shadow);
-        } else {
-            panel::shadow(ui, &mut d.style.camera.shadow_settings);
-        }
-    }
+    panel::camera_shadow(ui, c, d.style.legacy_shadows.then_some(&mut d.style.shadow));
 }
 
 fn captions(ui: &mut Ui, ed: &mut Editor, d: &mut Project) {

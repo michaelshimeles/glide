@@ -6,8 +6,8 @@ use super::{
 use egui::{Align2, Color32, FontId, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use std::ops::RangeInclusive;
 
-const ROW: f32 = 30.;
-const GAP: f32 = 8.;
+const ROW: f32 = theme::CONTROL_H;
+const GAP: f32 = theme::ROW_GAP;
 pub const WIDTH: f32 = theme::PANEL_W - 41.;
 
 pub fn begin(ui: &mut Ui) {
@@ -282,13 +282,19 @@ pub fn dropdown<T: Clone + PartialEq, S: AsRef<str>>(ui: &mut Ui, title: &str, v
     })
 }
 
+fn field_surface(ui: &Ui, rect: Rect, outlined: bool) {
+    let p = pal(ui);
+    let edge = if ui.visuals().dark_mode { Color32::from_rgb(56, 56, 58) } else { p.control_border };
+    let stroke = if outlined { Stroke::new(1., edge) } else { Stroke::NONE };
+    ui.painter().rect(rect, 7, p.control, stroke, StrokeKind::Inside);
+}
+
 fn menu(ui: &mut Ui, rect: Rect, title: &str, current: &str, contents: impl FnOnce(&mut Ui) -> bool) -> bool {
     let p = pal(ui);
     let response = ui.interact(rect, ui.next_auto_id(), Sense::click());
     ui.skip_ahead_auto_ids(1);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, format!("{title} {current}")));
-    let edge = if ui.visuals().dark_mode { Color32::from_rgb(56, 56, 58) } else { p.control_border };
-    ui.painter().rect(rect, 7, p.control, Stroke::new(1., edge), StrokeKind::Inside);
+    field_surface(ui, rect, true);
     if response.hovered() {
         ui.painter().rect_filled(rect, 7, p.hover);
     }
@@ -296,7 +302,7 @@ fn menu(ui: &mut Ui, rect: Rect, title: &str, current: &str, contents: impl FnOn
     label(ui, rect.with_min_x(rect.left() + 8.).with_max_x(rect.right() - 28.), current, false);
     let c = rect.right_center() - vec2(16., 0.);
     ui.painter().add(egui::Shape::line(vec![c - vec2(4.5, 2.), c + vec2(0., 2.5), c + vec2(4.5, -2.)], Stroke::new(1.5, p.text)));
-    let width = rect.width().max(196.);
+    let width = rect.width().max(172.);
     let changed = widgets::menu_popup_sized(ui, &response, width)
         .show(|ui| {
             widgets::menu_contents(ui, width);
@@ -327,16 +333,18 @@ pub fn number_field(
 ) -> bool {
     let p = pal(ui);
     let centered = title.is_empty();
-    ui.painter().rect_filled(rect, 7, p.control);
-    let font =
-        if centered && unit != "w/m" { theme::semibold(13.) } else { FontId::new(13., egui::FontFamily::Name("medium".into())) };
+    field_surface(ui, rect, centered);
+    let font = if centered { FontId::proportional(13.) } else { FontId::new(13., egui::FontFamily::Name("medium".into())) };
     let old = *v;
     let id = ui.auto_id_with((name, unit));
     ui.skip_ahead_auto_ids(1);
     let edit_id = id.with("edit");
-    let snap = |n: f64| ((n / step).round() * step).clamp(*range.start(), *range.end());
-    let draft = ui.data_mut(|d| d.remove_temp::<String>(edit_id));
-    let response = if let Some(mut draft) = draft {
+    let snap = |n: f64| {
+        if n <= *range.start() || n >= *range.end() { n.clamp(*range.start(), *range.end()) }
+        else { ((n / step).round() * step).clamp(*range.start(), *range.end()) }
+    };
+    let draft = ui.data_mut(|d| d.remove_temp::<(String, String)>(edit_id));
+    let response = if let Some((initial, mut draft)) = draft {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         let edit = egui::TextEdit::singleline(&mut draft)
             .id(edit_id)
@@ -353,14 +361,14 @@ pub fn number_field(
             info
         });
         if response.lost_focus() || !response.has_focus() {
-            if !ui.input(|i| i.key_pressed(egui::Key::Escape))
+            if draft != initial && !ui.input(|i| i.key_pressed(egui::Key::Escape))
                 && let Ok(n) = draft.trim().parse::<f64>()
                 && n.is_finite()
             {
                 *v = snap(n);
             }
         } else {
-            ui.data_mut(|d| d.insert_temp(edit_id, draft));
+            ui.data_mut(|d| d.insert_temp(edit_id, (initial, draft)));
         }
         response
     } else {
@@ -383,7 +391,7 @@ pub fn number_field(
         let raw = n.trim_end_matches('0').trim_end_matches('.');
         if response.clicked() {
             use egui::text::{CCursor, CCursorRange};
-            ui.data_mut(|d| d.insert_temp(edit_id, raw.to_owned()));
+            ui.data_mut(|d| d.insert_temp(edit_id, (raw.to_owned(), raw.to_owned())));
             ui.memory_mut(|m| m.request_focus(edit_id));
             let mut state = egui::text_edit::TextEditState::default();
             state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(raw.len()))));
@@ -411,14 +419,19 @@ pub fn number_field(
 
 pub fn slider(ui: &mut Ui, title: &str, v: &mut f64, range: RangeInclusive<f64>, step: f64, unit: &str) -> bool {
     let old = *v;
-    let row = trailing(ui, title, (ui.available_width() - 107.).clamp(112., 172.));
+    let row = if title.is_empty() {
+        block(ui, ROW)
+    } else {
+        trailing(ui, title, (ui.available_width() - 107.).clamp(112., 172.))
+    };
+    let title = if title.is_empty() { "Custom size" } else { title };
     let track = row.with_max_x(row.right() - 76.);
-    let r = ui.interact(track, ui.id().with(title), Sense::click_and_drag());
+    let r = ui.interact(track, ui.auto_id_with(("slider", title)), Sense::click_and_drag());
     let (lo, hi) = (*range.start(), *range.end());
-    let travel = track.shrink2(vec2(8., 0.));
+    let travel = widgets::slider_rail(track);
     if let Some(pt) = r.interact_pointer_pos() {
         let raw = egui::remap_clamp(pt.x, travel.x_range(), 0. ..=1.) as f64;
-        *v = (lo + (raw * (hi - lo) / step).round() * step).clamp(lo, hi);
+        *v = if raw >= 1. { hi } else { (lo + (raw * (hi - lo) / step).round() * step).clamp(lo, hi) };
     }
     if r.has_focus() {
         let delta = ui.input(|i| i.num_presses(egui::Key::ArrowRight) as f64 - i.num_presses(egui::Key::ArrowLeft) as f64);
@@ -429,10 +442,11 @@ pub fn slider(ui: &mut Ui, title: &str, v: &mut f64, range: RangeInclusive<f64>,
     r.widget_info(|| egui::WidgetInfo::slider(true, *v, title));
     let t = if hi > lo { ((*v - lo) / (hi - lo)).clamp(0., 1.) as f32 } else { 0. };
     let center = pos2(egui::lerp(travel.x_range(), t), track.center().y);
-    let rail = Rect::from_center_size(track.center(), vec2(track.width(), 4.));
-    ui.painter().rect_filled(rail, 2, pal(ui).control);
-    ui.painter().rect_filled(rail.with_max_x(center.x), 2, theme::accent());
-    let thumb = Rect::from_center_size(center, vec2(16., 12.));
+    ui.painter().rect_filled(travel, 2, pal(ui).control);
+    if t > 0. {
+        ui.painter().rect_filled(travel.with_max_x(center.x), 2, theme::accent());
+    }
+    let thumb = Rect::from_center_size(center, vec2(theme::SLIDER_KNOB_W, theme::SLIDER_KNOB_H));
     ui.painter().rect_filled(thumb, 6, Color32::from_rgb(242, 242, 244));
     if !ui.visuals().dark_mode {
         ui.painter().rect_stroke(thumb, 6, Stroke::new(1., pal(ui).control_border), StrokeKind::Inside);
@@ -448,7 +462,7 @@ pub fn pad(ui: &Ui, rect: Rect) {
     ui.painter().rect(rect, 8, p.field, Stroke::new(1., edge), StrokeKind::Inside);
 }
 
-fn percent(ui: &mut Ui, rect: Rect, title: &str, v: &mut f64, range: RangeInclusive<f64>, step: f64) -> bool {
+pub(super) fn percent(ui: &mut Ui, rect: Rect, title: &str, v: &mut f64, range: RangeInclusive<f64>, step: f64) -> bool {
     let mut n = *v * 100.;
     if number(ui, rect, title, &mut n, range, step, "%") {
         *v = n / 100.;
@@ -540,7 +554,7 @@ pub fn size_menu(ui: &mut Ui, title: &str, value: &mut f64, max: f64) {
                 return true;
             }
         }
-        ui.add(egui::Slider::new(value, 0.5..=max).clamping(egui::SliderClamping::Edits).suffix("×")).changed()
+        slider(ui, "", value, 0.5..=max, 0.01, "×")
     });
 }
 
@@ -630,7 +644,7 @@ pub fn camera_look(ui: &mut Ui, c: &mut crate::project::model::CameraStyle) {
 pub fn color_field(ui: &mut Ui, rect: Rect, name: &str, color: &mut crate::project::model::Color) {
     let [r, g, b, a] = color.0;
     let p = pal(ui);
-    ui.painter().rect_filled(rect, 7, p.control);
+    field_surface(ui, rect, false);
     let swatch = Rect::from_center_size(rect.left_center() + vec2(16., 0.), vec2(16., 16.));
     ui.painter().rect_filled(swatch, 4, Color32::GRAY);
     for pt in [swatch.min, swatch.center()] {
@@ -669,6 +683,20 @@ pub fn color_field(ui: &mut Ui, rect: Rect, name: &str, color: &mut crate::proje
 
 pub fn shadow(ui: &mut Ui, s: &mut crate::project::model::Shadow) {
     super::shadow::controls(ui, s);
+}
+
+pub fn camera_shadow(
+    ui: &mut Ui,
+    camera: &mut crate::project::model::CameraStyle,
+    shared: Option<&mut crate::project::model::Shadow>,
+) {
+    switch(ui, "Shadow", &mut camera.shadow, true);
+    if camera.shadow {
+        if shared.is_some() {
+            widgets::description(ui, "Using the Canvas shadow.");
+        }
+        shadow(ui, shared.unwrap_or(&mut camera.shadow_settings));
+    }
 }
 
 #[cfg(test)]
@@ -836,6 +864,25 @@ mod tests {
         render(vec![Event::Paste("First line\nSecond line".into())]);
         assert_eq!(settings.script, "First line\nSecond line");
         assert!(!settings.enabled);
+    }
+
+    #[test]
+    fn unchanged_draft_keeps_fractional_precision() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let mut v = 99.125;
+        let mut render = |events| {
+            frame(&ctx, events, |ui| {
+                let rect = block(ui, ROW);
+                number(ui, rect, "Distance", &mut v, 0. ..=100., 1., "px");
+            });
+        };
+        render(vec![]);
+        click(pos2(249., 15.), &mut render);
+        render(vec![]);
+        render(vec![Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]);
+        render(vec![]);
+        assert_eq!(v, 99.125);
     }
 
     #[test]

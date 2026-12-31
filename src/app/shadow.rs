@@ -3,7 +3,7 @@
 use egui::{Color32, CornerRadius, EventFilter, Key, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, vec2};
 
 use super::theme::{self, pal};
-use super::widgets;
+use super::{panel, widgets};
 use crate::project::model::Shadow;
 
 const STAGE: f32 = 288.0;
@@ -50,15 +50,11 @@ fn geometry(shadow: &Shadow) -> Geometry {
 }
 
 fn map_point(rect: Rect, offset: Vec2) -> Pos2 {
-    rect.center() + offset * (rect.width() / STAGE)
+    rect.center() + offset * (rect.height() / STAGE)
 }
 
 fn pointer_offset(rect: Rect, pointer: Pos2) -> Vec2 {
-    let local = pointer - rect.min;
-    vec2(
-        local.x * STAGE / rect.width() - STAGE / 2.0,
-        local.y * STAGE / rect.height() - STAGE / 2.0,
-    )
+    (pointer - rect.center()) * (STAGE / rect.height())
 }
 
 fn update_from_pointer(shadow: &mut Shadow, mode: DragMode, offset: Vec2) {
@@ -88,24 +84,26 @@ fn nudge(shadow: &mut Shadow, angle_delta: i32, distance_delta: f64) {
 }
 
 pub(super) fn controls(ui: &mut Ui, shadow: &mut Shadow) {
-    widgets::description(ui, "Drag to aim · Center clears the offset");
-    widgets::gap(ui, theme::ROW_GAP);
+    ui.spacing_mut().item_spacing.y = theme::ROW_GAP;
     stage(ui, shadow);
-    widgets::gap(ui, theme::ROW_GAP);
-    widgets::control_pair(ui, |cols| {
-        widgets::scrub_percent(&mut cols[0], "Intensity", &mut shadow.intensity, 0., 1.5);
-        widgets::scrub(&mut cols[1], "Angle", &mut shadow.angle, 0.0..=360.0, "°");
-        widgets::scrub(&mut cols[0], "Distance", &mut shadow.distance, 0.0..=100.0, " px");
-        widgets::scrub(&mut cols[1], "Blur", &mut shadow.blur, 0.0..=100.0, " px");
-    });
+    let [a, b] = panel::pair(ui);
+    panel::percent(ui, a, "Intensity", &mut shadow.intensity, 0. ..=150., 1.);
+    panel::number(ui, b, "Angle", &mut shadow.angle, 0. ..=360., 1., "°");
+    let [a, b] = panel::pair(ui);
+    panel::number(ui, a, "Distance", &mut shadow.distance, 0. ..=100., 1., "px");
+    panel::number(ui, b, "Blur", &mut shadow.blur, 0. ..=100., 1., "px");
+}
+
+fn snap_point(rect: Rect, x: f32, y: f32) -> Pos2 {
+    rect.center() + rect.shrink(18.).size() * (vec2(x, y) / 232.)
 }
 
 fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
     let available = ui.available_rect_before_wrap();
-    let side = available.width().min(theme::PROPERTY_W);
+    let width = available.width().min(277.);
     let rect = Rect::from_min_size(
-        egui::pos2(available.left() + (available.width() - side) / 2.0, available.top()),
-        vec2(side, side),
+        egui::pos2(available.left() + (available.width() - width) / 2.0, available.top()),
+        vec2(width, 172.),
     );
     let mut response = ui.allocate_rect(rect, Sense::click_and_drag());
     let before = *shadow;
@@ -157,7 +155,7 @@ fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
         }
     }
 
-    let scale = rect.width() / STAGE;
+    let scale = rect.height() / STAGE;
     let initial = geometry(shadow);
     let object_rect = Rect::from_center_size(map_point(rect, Vec2::ZERO), vec2(48.0 * scale, 48.0 * scale));
     let object_hit = Rect::from_center_size(object_rect.center(), vec2(32.0, 32.0));
@@ -184,12 +182,12 @@ fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
 
     let mut dots = Vec::with_capacity(DIRECTIONS.len());
     for (index, &(name, angle, x, y)) in DIRECTIONS.iter().enumerate() {
-        let offset = vec2(x, y);
+        let center = snap_point(rect, x, y);
+        let offset = pointer_offset(rect, center);
         // Keep the light and the drag handle reachable at the edge of the stage.
         if (offset - initial.torch).length() < 34.0 || (offset - initial.handle).length() < 34.0 {
             continue;
         }
-        let center = map_point(rect, offset);
         let hit = Rect::from_center_size(center, vec2(32.0, 32.0));
         let dot = ui.interact(
             hit,
@@ -212,12 +210,12 @@ fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
         let dot = dot
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(name);
-        dots.push((index, center, dot));
+        dots.push((center, dot));
     }
 
     let geometry = geometry(shadow);
     let canvas = widgets::ControlCanvas::new(rect);
-    let painter = ui.painter().with_clip_rect(rect);
+    let painter = ui.painter_at(rect);
     let p = pal(ui);
     canvas.fill(&painter, p);
     paint_beam(&painter, rect, shadow, geometry, p.accent_line);
@@ -230,7 +228,7 @@ fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
     let over_child = object.hovered()
         || object.is_pointer_button_down_on()
         || over_torch
-        || dots.iter().any(|(_, _, dot)| dot.hovered() || dot.is_pointer_button_down_on());
+        || dots.iter().any(|(_, dot)| dot.hovered() || dot.is_pointer_button_down_on());
     paint_handle(
         &painter,
         rect,
@@ -241,10 +239,8 @@ fn stage(ui: &mut Ui, shadow: &mut Shadow) -> Response {
         response.is_pointer_button_down_on() && !over_child && !matches!(drag_mode, Some(DragMode::Torch)),
     );
     paint_torch(ui, rect, geometry, p);
-    for (index, center, dot) in &dots {
-        let (_, angle, _, _) = DIRECTIONS[*index];
-        let selected = shadow.distance > 0.0 && normalize_angle(shadow.angle) == angle;
-        widgets::radio_dot(ui, dot, *center, selected);
+    for (center, dot) in &dots {
+        widgets::radio_dot(ui, dot, *center, false);
     }
     paint_corner_masks(&painter, rect, p.inspector);
 
@@ -310,7 +306,7 @@ fn paint_beam(painter: &egui::Painter, rect: Rect, shadow: &Shadow, geometry: Ge
     let perpendicular = vec2(-geometry.uy, geometry.ux);
     let blur = shadow.blur.clamp(0.0, 100.0) as f32;
     let intensity = shadow.intensity.clamp(0.0, 1.5) as f32;
-    let width = 84.0 + blur * 0.8;
+    let width = 196.0 + blur * 0.8;
     let points = [
         (-86.0, -11.0),
         (200.0, -width - 40.0),
@@ -512,7 +508,7 @@ mod tests {
             Shape::Rect(r) if r.fill != Color32::TRANSPARENT => Some(r.rect),
             _ => None,
         });
-        let stage = boxes.find(|r| r.size() == Vec2::splat(theme::PROPERTY_W)).unwrap();
+        let stage = boxes.find(|r| r.size() == vec2(277., 172.)).unwrap();
         let mut fields: Vec<_> = boxes.filter(|r| r.height() == theme::CONTROL_H).collect();
         fields.sort_by_key(|r| (r.top() as i32, r.left() as i32));
         let [a, b, c, d] = fields[..] else { panic!("{fields:?}") };
@@ -560,6 +556,8 @@ mod tests {
                 && r.stroke.width == 1.0
                 && r.stroke.color == p.control_border)));
         let handle = map_point(rect, geometry(&shadow).handle);
+        assert_eq!(idle.shapes.iter().filter(|s| matches!(&s.shape, Shape::Circle(c)
+            if c.radius == 9. && c.fill == theme::accent())).count(), 1);
         assert!(idle.shapes.iter().any(|shape| matches!(&shape.shape, Shape::Circle(circle)
             if (circle.center - handle).length() < 0.01
                 && circle.radius == 9.0
@@ -575,7 +573,7 @@ mod tests {
                 && circle.radius == 11.0
                 && circle.stroke.width == 1.5
                 && circle.stroke.color == p.text)));
-        let dot_center = map_point(rect, vec2(116.0, 0.0));
+        let dot_center = snap_point(rect, 116.0, 0.0);
         let over_dot = render(&ctx, &mut shadow, vec![Event::PointerMoved(dot_center)]);
         assert!(over_dot.shapes.iter().any(|shape| matches!(&shape.shape, Shape::Circle(circle)
             if (circle.center - dot_center).length() < 0.01
@@ -705,7 +703,7 @@ mod tests {
         theme::apply(&ctx);
         let mut shadow = Shadow::default();
         let (_, rect) = render_stage(&ctx, &mut shadow, vec![]);
-        let top_left = map_point(rect, vec2(-116.0, -116.0));
+        let top_left = snap_point(rect, -116.0, -116.0);
         for pos in [top_left] {
             render(
                 &ctx,

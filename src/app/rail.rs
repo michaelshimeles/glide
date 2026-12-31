@@ -4,14 +4,25 @@ use egui::{Sense, Stroke, StrokeKind, Ui, vec2};
 
 pub const WIDTH: f32 = 52.;
 
+pub(super) fn canvas(ui: &Ui) -> egui::Color32 {
+    if ui.visuals().dark_mode { egui::Color32::from_rgb(28, 28, 30) } else { egui::Color32::from_rgb(228, 228, 231) }
+}
+
 fn panel(ui: &mut Ui, id: &'static str, contents: impl FnOnce(&mut Ui)) {
+    let p = pal(ui);
     egui::Panel::right(id)
         .exact_size(WIDTH)
         .resizable(false)
-        .frame(egui::Frame::new().fill(pal(ui).window).inner_margin(egui::Margin::symmetric(8, 12)))
+        .show_separator_line(false)
+        .frame(egui::Frame::new().fill(if id == "capture-rail" { p.window } else { canvas(ui) }).inner_margin(egui::Margin::symmetric(4, 8)))
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = super::theme::ROW_GAP;
-            contents(ui);
+            let height = ui.available_height();
+            egui::Frame::new().fill(p.inspector).corner_radius(22).inner_margin(3).stroke(Stroke::new(1., p.separator)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                egui::ScrollArea::vertical().max_height((height - 8.).max(36.))
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .show(ui, contents);
+            });
         });
 }
 
@@ -40,14 +51,14 @@ pub fn editor(ui: &mut Ui, selected: Option<Tab>) -> Option<Tab> {
 fn icon(tab: Option<Tab>) -> Icon {
     match tab {
         None => Icon::Screencast,
-        Some(Tab::Background) => Icon::Image,
-        Some(Tab::Cursor) => Icon::Cursor,
+        Some(Tab::Background) => Icon::Palette,
+        Some(Tab::Cursor) => Icon::CursorClick,
         Some(Tab::Camera) => Icon::VideoCamera,
-        Some(Tab::Animation) => Icon::Activity,
+        Some(Tab::Animation) => Icon::GaugeHigh,
         Some(Tab::Audio) => Icon::Waveform,
-        Some(Tab::Transcript) => Icon::AlignTextLeft,
+        Some(Tab::Transcript) => Icon::ClosedCaptioning,
         Some(Tab::Shortcuts) => Icon::Keyboard,
-        Some(Tab::Teleprompter) => Icon::Text,
+        Some(Tab::Teleprompter) => Icon::AlignTextLeft,
     }
 }
 
@@ -57,14 +68,14 @@ fn button(ui: &mut Ui, tab: Option<Tab>, label: &str, selected: bool) -> bool {
     let p = pal(ui);
     let painter = ui.painter();
     if selected {
-        painter.rect_filled(rect, 9, super::theme::YELLOW);
+        painter.rect_filled(rect, 18, super::theme::YELLOW);
     } else if response.is_pointer_button_down_on() {
-        painter.rect_filled(rect, 9, p.pressed);
+        painter.rect_filled(rect, 18, p.pressed);
     } else if response.hovered() {
-        painter.rect_filled(rect, 9, p.hover);
+        painter.rect_filled(rect, 18, p.hover);
     }
     if response.has_focus() {
-        painter.rect_stroke(rect, 9, Stroke::new(1.5, p.text), StrokeKind::Inside);
+        painter.rect_stroke(rect, 18, Stroke::new(1.5, p.text), StrokeKind::Inside);
     }
     let color = if selected { super::theme::ON_YELLOW } else if response.hovered() { p.text } else { p.secondary };
     icon(tab).paint(ui, rect.center(), 16.0, color);

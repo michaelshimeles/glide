@@ -27,6 +27,14 @@ pub fn inspector_content(ui: &mut Ui) {
     ui.set_max_width((ui.available_width() - f32::from(SCROLL_GUTTER)).max(0.0));
 }
 
+pub fn inspector_margin(top: i8) -> egui::Margin {
+    egui::Margin {
+        top,
+        right: theme::PANEL_INSET - SCROLL_GUTTER,
+        ..egui::Margin::same(theme::PANEL_INSET)
+    }
+}
+
 pub fn inspector_scroll_style(ui: &mut Ui) {
     ui.spacing_mut().scroll = egui::style::ScrollStyle {
         bar_width: 7.0,
@@ -106,7 +114,14 @@ pub fn section(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
 
 /// Center the line between widget bounds, accounting for egui's automatic row spacing.
 pub fn panel_divider(ui: &mut Ui) {
-    let inset = theme::TASK_GAP / 2.0;
+    divider(ui, theme::TASK_GAP / 2.);
+}
+
+pub fn menu_divider(ui: &mut Ui) {
+    divider(ui, theme::ROW_GAP);
+}
+
+fn divider(ui: &mut Ui, inset: f32) {
     gap(ui, inset);
     let y = ui.cursor().top();
     ui.painter().hline(ui.available_rect_before_wrap().x_range(), y, Stroke::new(1.0, pal(ui).separator));
@@ -152,25 +167,27 @@ fn snapshot_claim(ui: &Ui, name: &str) -> bool {
 pub const MENU_W: f32 = 280.0;
 pub const MENU_SUB_W: f32 = 220.0;
 pub const CONTEXT_MENU_W: f32 = 220.0;
-pub const MENU_INSET: i8 = theme::GROUP_GAP as i8;
+pub const MENU_INSET: i8 = 6;
+const MENU_ROW: f32 = 26.;
+const MENU_GAP: f32 = 2.;
 
 pub fn menu_frame(ui: &Ui) -> egui::Frame {
     egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(MENU_INSET))
 }
 
-/// Give a menu's contents the same padded width and 4/8 pt rhythm everywhere.
+/// Keep the popup and its list on the same inset.
 /// The area bounds include the popup frame's 1 pt stroke per side.
 pub fn menu_contents(ui: &mut Ui, outer_width: f32) {
     ui.set_width((outer_width - 2.0 * f32::from(MENU_INSET) - 2.0).max(0.0));
     ui.spacing_mut().menu_margin = egui::Margin::same(MENU_INSET);
-    ui.spacing_mut().item_spacing = vec2(theme::ROW_GAP, theme::DETAIL_GAP);
+    ui.spacing_mut().item_spacing = vec2(theme::ROW_GAP, MENU_GAP);
 }
 
 pub fn menu_popup<'a>(ui: &Ui, response: &'a Response) -> egui::Popup<'a> {
     egui::Popup::menu(response)
         .style(egui::style::StyleModifier::default())
         .frame(menu_frame(ui))
-        .gap(theme::ROW_GAP)
+        .gap(theme::DETAIL_GAP)
 }
 
 /// A click-opened menu with an explicit outer width, matching `menu_contents`.
@@ -229,7 +246,7 @@ pub fn nested_context_menu(ui: &Ui, response: &Response, id: egui::Id, add: impl
 pub fn menu_heading(ui: &mut Ui, title: &str) {
     let p = pal(ui);
     ui.label(theme::text(theme::TypeRole::Heading, title, p.text));
-    gap(ui, theme::GROUP_GAP);
+    gap(ui, theme::ROW_GAP);
 }
 
 pub fn menu_section(ui: &mut Ui, title: &str) -> Response {
@@ -244,7 +261,7 @@ pub fn menu_section(ui: &mut Ui, title: &str) -> Response {
 fn menu_popup_style() -> egui::style::StyleModifier {
     egui::style::StyleModifier::new(|style| {
         style.spacing.menu_margin = egui::Margin::same(MENU_INSET);
-        style.spacing.item_spacing = vec2(theme::ROW_GAP, theme::DETAIL_GAP);
+        style.spacing.item_spacing = vec2(theme::ROW_GAP, MENU_GAP);
     })
 }
 
@@ -337,7 +354,9 @@ fn text_button(
     let leading_icon = matches!(kind, TextButtonKind::IconText | TextButtonKind::Toggle | TextButtonKind::MenuIcon);
     let fill = if !enabled {
         Color32::TRANSPARENT
-    } else if selected && (menu || kind == TextButtonKind::Toggle) {
+    } else if selected && menu {
+        if response.hovered() { theme::blend(p.control, p.hover) } else { p.control }
+    } else if selected && kind == TextButtonKind::Toggle {
         p.pressed
     } else if selected {
         theme::accent()
@@ -369,7 +388,7 @@ fn text_button(
     };
     let icon_room = if leading_icon {
         0.0
-    } else if icon.is_some() || (menu && selected) || kind == TextButtonKind::MenuControl {
+    } else if icon.is_some() || menu {
         20.0
     } else {
         0.0
@@ -391,8 +410,8 @@ fn text_button(
         };
         let size = if matches!(icon, Icon::AngleDown | Icon::AngleRight) { 12.0 } else { 16.0 };
         icon.paint(ui, center, size, color);
-    } else if menu && selected {
-        Icon::Checkmark.paint(ui, egui::pos2(rect.right() - 16.0, rect.center().y), 16.0, p.accent_text);
+    } else if kind == TextButtonKind::Menu && selected {
+        Icon::Checkmark.paint(ui, egui::pos2(rect.right() - 14.0, rect.center().y), 12.0, p.accent_text);
     }
     response
 }
@@ -433,7 +452,7 @@ pub fn menu_item(ui: &mut Ui, label: &str, selected: bool) -> Response {
 pub fn menu_item_enabled(ui: &mut Ui, label: &str, selected: bool, enabled: bool) -> Response {
     let available = ui.available_width();
     let width = if available.is_finite() { available.max(140.0) } else { 140.0 };
-    text_button(ui, label, None, selected, enabled, width, theme::PROPERTY_H, TextButtonKind::Menu)
+    text_button(ui, label, None, selected, enabled, width, MENU_ROW, TextButtonKind::Menu)
 }
 
 /// A full-width menu action with a leading Chunk icon.
@@ -444,7 +463,7 @@ pub fn menu_icon_item(ui: &mut Ui, label: &str, icon: Icon) -> Response {
 pub fn menu_icon_item_enabled(ui: &mut Ui, label: &str, icon: Icon, enabled: bool) -> Response {
     let available = ui.available_width();
     let width = if available.is_finite() { available.max(140.0) } else { 140.0 };
-    text_button(ui, label, Some(icon), false, enabled, width, theme::PROPERTY_H, TextButtonKind::MenuIcon)
+    text_button(ui, label, Some(icon), false, enabled, width, MENU_ROW, TextButtonKind::MenuIcon)
 }
 
 /// A menu row which opens another menu, with a Chunk trailing chevron.
@@ -462,7 +481,7 @@ pub fn menu_button_sized(ui: &mut Ui, label: &str, outer_width: f32, add: impl F
         false,
         true,
         width,
-        theme::PROPERTY_H,
+        MENU_ROW,
         TextButtonKind::Menu,
     );
     use egui::containers::menu::{MenuConfig, MenuState, SubMenu};
@@ -493,16 +512,16 @@ pub fn selectable_value<T: PartialEq>(ui: &mut Ui, current: &mut T, value: T, la
     response
 }
 
-fn menu_control_row(ui: &mut Ui, label: &str) -> Response {
+fn menu_control_row(ui: &mut Ui, label: &str, selected: bool) -> Response {
     let available = ui.available_width();
     let width = if available.is_finite() { available.max(140.0) } else { 140.0 };
-    text_button(ui, label, None, false, true, width, theme::PROPERTY_H, TextButtonKind::MenuControl)
+    text_button(ui, label, None, selected, true, width, MENU_ROW, TextButtonKind::MenuControl)
 }
 
 /// Mutually exclusive menu choice with a radio affordance, not a checkmark.
 pub fn menu_radio<T: PartialEq + Copy>(ui: &mut Ui, label: &str, current: &mut T, value: T) -> Response {
     let selected = *current == value;
-    let mut response = menu_control_row(ui, label);
+    let mut response = menu_control_row(ui, label, selected);
     let p = pal(ui);
     let center = response.rect.right_center() - vec2(16.0, 0.0);
     let color = if selected { p.accent_line } else { p.tertiary };
@@ -520,7 +539,7 @@ pub fn menu_radio<T: PartialEq + Copy>(ui: &mut Ui, label: &str, current: &mut T
 
 /// Independent menu setting with a stable checkbox in the same trailing column.
 pub fn menu_checkbox(ui: &mut Ui, label: &str, on: &mut bool) -> Response {
-    let mut response = menu_control_row(ui, label);
+    let mut response = menu_control_row(ui, label, *on);
     let p = pal(ui);
     let center = response.rect.right_center() - vec2(16.0, 0.0);
     let rect = egui::Rect::from_center_size(center, vec2(16.0, 16.0));
@@ -547,6 +566,11 @@ pub fn icon_text_button(ui: &mut Ui, icon: Icon, label: &str, checked: Option<bo
     let selected = checked.unwrap_or(false);
     let icon = if selected { Icon::Checkmark } else { icon };
     text_button(ui, label, Some(icon), selected, true, width, theme::CONTROL_H, kind)
+}
+
+/// The rail ends at the thumb centers; the hit area includes the whole pill.
+pub(super) fn slider_rail(track: egui::Rect) -> egui::Rect {
+    egui::Rect::from_center_size(track.center(), vec2((track.width() - theme::SLIDER_KNOB_W).max(0.), theme::SLIDER_RAIL_H))
 }
 
 fn slider_background_id() -> egui::Id {
@@ -582,10 +606,7 @@ pub fn repaint_compact_slider(
     let painter = ui.painter();
     painter.rect_filled(track, 0.0, slider_background(ui));
     let center_y = track.center().y;
-    let rail = egui::Rect::from_min_size(
-        egui::pos2(track.left(), center_y - theme::SLIDER_RAIL_H / 2.0),
-        vec2(track.width(), theme::SLIDER_RAIL_H),
-    );
+    let rail = slider_rail(track);
     painter.rect_filled(rail, theme::SLIDER_RAIL_H / 2.0, ui.visuals().widgets.inactive.bg_fill);
 
     let (min, max) = (*range.start(), *range.end());
@@ -601,14 +622,9 @@ pub fn repaint_compact_slider(
         (value - min) / (max - min)
     };
     let fraction = fraction.clamp(0.0, 1.0) as f32;
-    let position_rx = response.rect.height() / 2.5 * theme::SLIDER_KNOB_ASPECT;
-    let usable = (track.width() - 2.0 * position_rx).max(0.0);
-    let x = track.left() + position_rx + usable * fraction;
+    let x = egui::lerp(rail.x_range(), fraction);
     if fraction > 0.0 && min != max {
-        let active = egui::Rect::from_min_max(
-            egui::pos2(track.left(), rail.top()),
-            egui::pos2((x + 6.0).min(track.right()), rail.bottom()),
-        );
+        let active = rail.with_max_x(x);
         painter.rect_filled(active, theme::SLIDER_RAIL_H / 2.0, ui.visuals().selection.bg_fill);
     }
 
@@ -616,7 +632,7 @@ pub fn repaint_compact_slider(
         let count = ((max - min).round() as usize + 1).clamp(2, 13);
         for index in 0..count {
             let dot_fraction = index as f32 / (count - 1) as f32;
-            let dot_x = track.left() + position_rx + usable * dot_fraction;
+            let dot_x = egui::lerp(rail.x_range(), dot_fraction);
             let color = if dot_fraction <= fraction { slider_background(ui) } else { pal(ui).tertiary };
             painter.circle_filled(egui::pos2(dot_x, center_y), 1.5, color);
         }
@@ -998,25 +1014,14 @@ mod tests {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(280., 800.))),
             ..Default::default()
         }, |ui| {
-            ui.set_width(280.);
+            ui.set_width(super::super::panel::WIDTH);
             camera_look(ui, &mut camera);
         });
-        let count = crate::project::model::CameraShape::ALL.len() as f32;
-        let button_width = (280. - (count - 1.) * theme::ROW_GAP) / count;
-        let mut buttons: Vec<_> = output.shapes.iter().filter_map(|shape| match &shape.shape {
-            egui::Shape::Rect(rect)
-                if rect.rect.height() == theme::CONTROL_H
-                    && (rect.rect.width() - button_width).abs() < 0.01
-                    && rect.fill != Color32::TRANSPARENT => Some(rect.rect),
-            _ => None,
-        }).collect();
-        buttons.sort_by(|a, b| a.left().total_cmp(&b.left()));
-        assert_eq!(buttons.len(), count as usize, "unexpected Camera Shape buttons: {buttons:?}");
-        for pair in buttons.windows(2) {
-            assert!((pair[1].left() - pair[0].right() - theme::ROW_GAP).abs() < 0.01);
+        for label in ["Circle", "Squircle", "Custom", "Normal", "In zoom", "Shadow"] {
+            assert!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label)), "missing {label}");
         }
-        assert!((buttons[0].left()).abs() < 0.01);
-        assert!((buttons.last().unwrap().right() - 280.).abs() < 0.01, "unexpected Camera Shape row: {buttons:?}");
+        assert!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r)
+            if r.rect.size() == vec2(super::super::panel::WIDTH, 66.))));
     }
 
     #[test]
@@ -1284,7 +1289,7 @@ mod tests {
         }, |ui| { camera_look(ui, &mut camera); });
         let out = render(vec![]);
         assert!(out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t)
-            if t.galley.text() == "Mirror horizontally" && t.pos.y < theme::CONTROL_H)));
+            if t.galley.text() == "Mirrored" && t.pos.y < theme::CONTROL_H)));
         let pos = egui::pos2(262., theme::CONTROL_H / 2.);
         let button = |pressed| egui::Event::PointerButton {
             pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
@@ -1548,6 +1553,13 @@ mod tests {
 
         let output = render_compact_slider(&ctx, &mut value, &mut track_rect, vec![]);
         assert!(!has_active_fill(&output), "zero-valued slider painted an active fill");
+        for fraction in [0., 0.25, 1.] {
+            value = fraction;
+            let frame = render_compact_slider(&ctx, &mut value, &mut track_rect, vec![]);
+            let x = egui::lerp(slider_rail(track_rect).x_range(), fraction as f32);
+            assert!(frame.shapes.iter().any(|s| matches!(&s.shape,
+                egui::Shape::Rect(r) if r.rect.size() == vec2(16., 12.) && (r.rect.center().x - x).abs() < 0.01)));
+        }
 
         value = 0.5;
         let output = render_compact_slider(&ctx, &mut value, &mut track_rect, vec![]);
@@ -2194,14 +2206,6 @@ pub fn bubble_outline(rect: egui::Rect, radius: f32, n: f32) -> Vec<egui::Pos2> 
         }
     }
     pts
-}
-
-/// A small icon of a camera shape (with the current roundness).
-fn shape_icon(ui: &Ui, rect: egui::Rect, c: &crate::project::model::CameraStyle, color: Color32) {
-    let (w, h) = if c.shape.is_square() { (16.0, 16.0) } else { (22.0, 13.0) };
-    let r = egui::Rect::from_center_size(rect.center(), vec2(w, h));
-    let pts = bubble_outline(r, c.radius(w as f64, h as f64) as f32, c.squircle_exponent() as f32);
-    ui.painter().add(egui::Shape::closed_line(pts, Stroke::new(1.5, color)));
 }
 
 const FIELD_PAD: f32 = theme::ROW_GAP;
@@ -2870,73 +2874,9 @@ fn draggable_position_pad(ui: &mut Ui, rect: egui::Rect, label: &str, x: &mut f6
 }
 
 pub fn camera_look(ui: &mut Ui, c: &mut crate::project::model::CameraStyle) -> bool {
-    use crate::project::model::{CameraShape, CameraStyle};
     let before = *c;
-    let p = pal(ui);
-    panel_spacing(ui);
-    toggle_row(ui, "Mirror horizontally", &mut c.mirror);
-    panel_divider(ui);
-    heading_text(ui, "Shape");
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = theme::ROW_GAP;
-        let count = CameraShape::ALL.len() as f32;
-        let origin = ui.next_widget_position();
-        let bw = (ui.available_width() - (count - 1.) * theme::ROW_GAP) / count;
-        for (index, shape) in CameraShape::ALL.into_iter().enumerate() {
-            let sel = c.shape == shape;
-            // Allocate the row from exact rects. Rounding every button separately
-            // accumulates error and leaves the row short of its calculated end.
-            let rect = egui::Rect::from_min_size(
-                origin + vec2(index as f32 * (bw + theme::ROW_GAP), 0.0),
-                vec2(bw, theme::CONTROL_H),
-            );
-            let id = ui.next_auto_id();
-            ui.skip_ahead_auto_ids(1);
-            let mut resp = ui.interact(rect, id, Sense::click());
-            resp.set_intrinsic_size(rect.size());
-            ui.expand_to_include_rect(rect);
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, shape.label()));
-            let fill = if sel { theme::accent() } else if resp.hovered() { p.hover } else { p.control };
-            ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
-            shape_icon(ui, rect, &CameraStyle { shape, ..*c }, if sel { theme::ON_YELLOW } else { p.text });
-            if resp.has_focus() {
-                ui.painter().rect_stroke(rect, 6, Stroke::new(1.5, p.text), egui::StrokeKind::Inside);
-            }
-            if resp.on_hover_text(shape.label()).clicked() {
-                c.shape = shape;
-            }
-        }
-    });
-    if c.shape == CameraShape::Rounded {
-        dimensions(ui, &mut c.width, &mut c.height, 0.25, 2.);
-    }
-    if c.shape.uses_roundness() {
-        let mut radius = c.roundness * 2.;
-        if percent(ui, "Roundness", &mut radius, 0.0..=1.0) {
-            c.roundness = radius / 2.;
-        }
-    }
-    divided_section(ui, "Size", |ui| {
-        control_pair(ui, |cols| {
-            scrub_percent(&mut cols[0], "Normal", &mut c.size, 0.1, 0.8);
-            scrub_percent(&mut cols[1], "In zoom", &mut c.zoom_scale, 0.3, 1.);
-        });
-    });
-    divided_section(ui, "Position", |ui| {
-        position_controls(ui, "Position", &mut c.position.x, &mut c.position.y, (1., 1.), false);
-    });
-    divided_section(ui, "Effects", |ui| {
-        stepped_slider(ui, "Border width", &mut c.border, 0.0..=20.0, " px", 1.);
-        if c.border > 0. {
-            color_row(ui, "Border color", &mut c.border_color);
-        }
-    });
-    panel_divider(ui);
-    heading_row(ui, "Shadow", |ui| {
-        switch(ui, "Shadow", &mut c.shadow);
-    });
-    if c.shadow {
-        ui.push_id("camera-shadow", |ui| super::shadow::controls(ui, &mut c.shadow_settings));
-    }
+    super::panel::begin(ui);
+    super::panel::camera_look(ui, c);
+    super::panel::camera_shadow(ui, c, None);
     *c != before
 }

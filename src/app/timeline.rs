@@ -14,10 +14,10 @@ pub(super) const PIN_H: f32 = 16.;
 const RULER_TOP_INSET: f32 = PIN_H + theme::DETAIL_GAP;
 const RULER_H: f32 = PIN_H + LABEL_H + 18.0;
 const DOT_Y: f32 = RULER_TOP_INSET + LABEL_H + 6.0;
-const TRACK_H: f32 = 36.0;
-const GUTTER: f32 = 94.0;
-const END_PAD: f32 = 6.0;
-const GAP: f32 = theme::ROW_GAP;
+const TRACK_H: f32 = 40.0;
+const GUTTER: f32 = 104.0;
+const END_PAD: f32 = 0.0;
+const GAP: f32 = theme::DETAIL_GAP;
 const EDGE: f32 = 7.0;
 /// Row of "data may be visible" warnings above the masks (only when any).
 const WARN_H: f32 = 20.0;
@@ -56,9 +56,10 @@ fn pin(painter: &egui::Painter, tip: egui::Pos2, radius: f32, color: Color32) {
     ], color, Stroke::NONE));
 }
 
-fn paint_playhead(painter: &egui::Painter, tracks: Rect, x: f32, radius: f32, stroke: Stroke, obstacles: &[Rect]) {
+fn paint_playhead(painter: &egui::Painter, tracks: Rect, x: f32, radius: f32, stroke: Stroke) {
     let tip = pos2(x, tracks.top() + PIN_H);
-    let start = obstacles.iter().find(|r| r.x_range().contains(x)).map_or(tip.y - 1., Rect::bottom);
+    // Both guides start below the ruler so crossing a timestamp never changes their length.
+    let start = tracks.top() + RULER_H + 2.;
     painter.vline(x, start..=tracks.bottom() - 1.0, stroke);
     pin(painter, tip, radius, stroke.color);
 }
@@ -161,7 +162,7 @@ fn paint_block(ui: &Ui, r: Rect, (fill, stripe, ink): (u32, u32, u32), selected:
     if visible.width() >= 44. && r.height() >= theme::CAPTION_LINE_H {
         let clip = visible.shrink2(vec2(5., 0.));
         let text = painter.with_clip_rect(clip).text(visible.left_center() + vec2(24., 0.),
-            egui::Align2::LEFT_CENTER, label, theme::TypeRole::Compact.font(), if disabled { p.secondary } else { rgb(ink) });
+            egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(12.), if disabled { p.secondary } else { rgb(ink) });
         if text.right() > clip.right() {
             let mut fade = clip.shrink2(vec2(0., 2.));
             fade.min.x = fade.right() - ((fade.right() - text.left()) * 0.6).min(16.);
@@ -305,7 +306,6 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             let lx = (x-label.size().x/2.).min(ruler.right()-label.size().x).max(ruler.left());
             let bounds = Rect::from_min_size(pos2(lx, ruler.top() + RULER_TOP_INSET), label.size());
             if lx >= label_end && !obstacles.iter().any(|r| r.intersects(bounds.expand(2.))) {
-                obstacles.push(bounds.expand(1.));
                 painter.circle_filled(pos2(x, ruler.top() + DOT_Y), 2., p.tertiary);
                 label_end = lx + label.size().x + GAP;
                 painter.galley(pos2(lx, ruler.top()+RULER_TOP_INSET), label, p.secondary);
@@ -351,12 +351,12 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 painter.line_segment([pos2(x,row.bottom()), pos2(x,clip_row.bottom())], Stroke::new(2.,p.accent_line));
                 painter.rect_filled(r,CornerRadius::same(5),if active {color} else {color.gamma_multiply(0.25)});
                 let ink = if active {theme::ON_YELLOW} else {p.text};
-                painter.text(pos2(r.left()+10.,r.center().y),egui::Align2::CENTER_CENTER,format!("{}",i+1),theme::TypeRole::SmallLabel.font(),ink);
+                painter.text(pos2(r.left()+10.,r.center().y),egui::Align2::CENTER_CENTER,format!("{}",i+1),theme::TypeRole::Caption.font(),ink);
                 if w >= 45. {
                     let label = mark.words.split_whitespace().next().unwrap_or("");
                     let suffix = if mark.words.contains(' ') { "…" } else { "" };
                     painter.with_clip_rect(r.shrink(3.)).text(pos2(r.left()+22.,r.center().y), egui::Align2::LEFT_CENTER,
-                        format!("{label}{suffix}  −{:.1}s",mark.saved_ms(tl)/1000.),theme::TypeRole::SmallLabel.font(),ink);
+                        format!("{label}{suffix}  −{:.1}s",mark.saved_ms(tl)/1000.),theme::TypeRole::Caption.font(),ink);
                 }
                 if resp.hovered() { hover_cursor = Some(egui::CursorIcon::PointingHand); }
                 if resp.clicked() { speech_action = Some(Action::Listen(i)); }
@@ -401,12 +401,12 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             }).collect();
             let slots = lanes(&ranges);
             let lane_h = row.height() / (slots.iter().max().copied().unwrap_or(0) + 1) as f32;
-            for (vo, ((a, b), lane)) in voiceovers.iter().zip(ranges.into_iter().zip(slots)) {
+            for (index, (vo, ((a, b), lane))) in voiceovers.iter().zip(ranges.into_iter().zip(slots)).enumerate() {
                 if b <= a { continue; }
                 let top = row.top() + lane as f32 * lane_h;
                 let r = Rect::from_min_max(pos2(x_of(a) + 1., top), pos2(x_of(b) - 1., top + lane_h));
                 let selected = ed.selection == Selection::VoiceOver(vo.id);
-                let label = format!("Voice-over  ·  {:.1} s", (b - a) / 1000.);
+                let label = format!("Take {}  ·  {:.1} s", index + 1, (b - a) / 1000.);
                 block(ui, r, Selection::VoiceOver(vo.id), selected, false, &label);
                 if let Some(pos) = hit_pos
                     && r.expand2(vec2(2., 0.5)).contains(pos)
@@ -735,10 +735,10 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
         head.set_clip_rect(viewport.expand2(vec2(HANDLE_HALF_W + 1., 0.)).intersect(panel_clip));
         if bg.hovered() && drag.is_none()
             && let Some(pos) = ui.input(|i| i.pointer.hover_pos())
-            && viewport.contains(pos) && pos.x <= x_of(map.duration()) && (pos.x - x).abs() > 1.
+            && viewport.contains(pos) && pos.x <= x_of(map.duration()) && (pos.x - x).abs() > 12.
         {
             let hairline = Stroke::new(1. / ui.ctx().pixels_per_point(), p.secondary);
-            paint_playhead(&head, rect, pos.x, 5., hairline, &obstacles);
+            paint_playhead(&head, rect, pos.x, 5., hairline);
         }
         if viewport.x_range().contains(x) {
             let hovered = bg.hovered() && pointer.is_some_and(|pos| ruler.contains(pos) && (pos.x - x).abs() <= HANDLE_HALF_W);
@@ -746,7 +746,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
             }
             let active = hovered || matches!(drag, Some(Drag::Playhead));
-            paint_playhead(&head, rect, x, if active { 6. } else { 5. }, Stroke::new(1., p.accent_line), &obstacles);
+            paint_playhead(&head, rect, x, if active { 6. } else { 5. }, Stroke::new(1., p.accent_line));
         }
         if let Some(action)=speech_action { super::speech::perform(ed,action); }
         if ed.is_playing() || ed.speech.scroll_timeline {
@@ -847,7 +847,7 @@ mod tests {
         for x in [GUTTER, hover.x] {
             assert!(output.shapes.iter().any(|s| matches!(&s.shape,
                 egui::Shape::LineSegment { points, stroke } if stroke.width == 1.
-                    && (points[0].x - x).abs() < 0.01 && points[1].y - points[0].y > TRACK_H
+                    && (points[0].x - x).abs() < 0.01 && points[0].y > DOT_Y && points[1].y - points[0].y > TRACK_H
             )), "missing timeline guide at {x}");
         }
         assert!(output.shapes.iter().any(|s| matches!(&s.shape,
@@ -901,7 +901,7 @@ mod tests {
             egui::Shape::Text(t) if t.galley.text().starts_with(prefix) => Some(t.pos.y),
             _ => None,
         }).unwrap();
-        assert!(label_y("Voice-over  ·") > label_y("Screen  ·") + TRACK_H);
+        assert!((label_y("Voice-over") - label_y("Take 1  ·")).abs() < 1.);
         assert_eq!(output.shapes.iter().filter(|shape| matches!(&shape.shape,
             egui::Shape::Text(text) if text.galley.text() == "Voice-over"
         )).count(), 1, "Voice-over track label is duplicated");
