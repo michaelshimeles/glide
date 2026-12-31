@@ -410,7 +410,7 @@ fn cut_row(ui: &mut Ui, i: usize, words: &str, timing: &str, selected: bool, pla
             action = Some(Action::Listen(i));
         }
         let restore = widgets::symbol_button(ui, "Restore", true, vec2(RESTORE_W, theme::CONTROL_H), true, |ui, center, color| {
-            widgets::Icon::ArrowRotateRight.paint(ui, center, 16., color);
+            widgets::Icon::ArrowRotateLeft.paint(ui, center, 16., color);
         });
         if restore.hovered() {
             widgets::left_tooltip(ui, &restore, theme::ROW_GAP, "Restore");
@@ -472,6 +472,23 @@ mod tests {
         let title = position("uh");
         let metadata = position("1 · 0:01.0 · −0.1 s");
         assert_eq!(title.x, metadata.x);
+    }
+
+    #[test]
+    fn restore_cut_uses_the_undo_direction() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        crate::app::test_frame(&ctx, RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(280., 80.))),
+            ..Default::default()
+        }, |ui| {
+            cut_row(ui, 0, "uh", "0:01.0 · −0.1 s", false, false);
+        });
+        let has_icon = |slug| ctx.data(|data| {
+            data.get_temp::<egui::TextureHandle>(egui::Id::new(("chunk-icon", slug))).is_some()
+        });
+        assert!(has_icon("arrow-rotate-left"));
+        assert!(!has_icon("arrow-rotate-right"));
     }
 
     #[test]

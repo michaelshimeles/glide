@@ -1106,7 +1106,7 @@ impl Chrome<'_> {
         if main.has_focus() || menu.has_focus() {
             painter.rect_stroke(group, 6, Stroke::new(1.5, p.accent_line), egui::StrokeKind::Inside);
         }
-        painter.circle_filled(egui::pos2(main_rect.left() + 16.0, main_rect.center().y), 4.0, RED);
+        widgets::Icon::Circle.paint(ui, egui::pos2(main_rect.left() + 16.0, main_rect.center().y), 8.0, RED);
         painter.text(
             egui::pos2(main_rect.left() + 28.0, main_rect.center().y),
             egui::Align2::LEFT_CENTER,
@@ -1257,7 +1257,7 @@ fn capture_strip(ui: &mut Ui, s: &mut Settings, dev: &Devices, live: &LiveView) 
     let response = ui.put(record, button);
     let center = response.rect.center();
     let width = painter.layout_no_wrap(title.to_owned(), theme::TypeRole::PrimaryButton.font(), p.window).size().x;
-    painter.circle_filled(center - vec2(width / 2. + 4., 0.), 4.5, RED);
+    widgets::Icon::Circle.paint(ui, center - vec2(width / 2. + 4., 0.), 9.0, RED);
     if response.has_focus() {
         painter.rect_stroke(record.expand(2.), 10, Stroke::new(1.5, p.accent_line), egui::StrokeKind::Outside);
     }

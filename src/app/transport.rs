@@ -236,8 +236,7 @@ fn loop_button(ui: &mut Ui, looping: bool) -> egui::Response {
     } else {
         p.secondary
     };
-    let icon = if looping { Icon::Checkmark } else { Icon::ArrowsRotateClockwise };
-    icon.paint(ui, rect.center(), 16.0, ink);
+    Icon::ArrowsRepeat.paint(ui, rect.center(), 16.0, ink);
     response
         .on_hover_text("Loop playback (L)")
         .on_disabled_hover_text("Record a clip to enable looping")
@@ -626,6 +625,25 @@ mod tests {
             egui::Shape::Rect(r) if r.rect.width() == PLAY_W && r.fill == p.control)));
         assert!(!disabled.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(r) if r.fill == theme::accent())));
+    }
+
+    #[test]
+    fn loop_keeps_repeat_icon_in_both_states() {
+        for looping in [false, true] {
+            let ctx = Context::default();
+            theme::apply(&ctx);
+            crate::app::test_frame(&ctx, RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0))),
+                ..Default::default()
+            }, |ui| {
+                let _ = loop_button(ui, looping);
+            });
+            let has_icon = |slug| ctx.data(|data| {
+                data.get_temp::<egui::TextureHandle>(Id::new(("chunk-icon", slug))).is_some()
+            });
+            assert!(has_icon("arrows-repeat"));
+            assert!(!has_icon("checkmark"));
+        }
     }
 
     #[test]

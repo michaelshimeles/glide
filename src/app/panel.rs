@@ -88,7 +88,7 @@ fn row_icon(ui: &mut Ui, row: Rect, name: &str, icon: widgets::Icon) -> Response
 pub fn reset_heading(ui: &mut Ui, name: &str) -> bool {
     let row = block(ui, 18.);
     label(ui, row, name, true);
-    row_icon(ui, row, "Reset crop", widgets::Icon::ArrowULeftUp).clicked()
+    row_icon(ui, row, "Reset crop", widgets::Icon::ArrowRotateLeft).clicked()
 }
 
 pub fn timing(ui: &mut Ui, start: f64, end: f64, delete: &str) -> Response {
@@ -205,7 +205,12 @@ fn icon(ui: &Ui, center: egui::Pos2, name: &str) {
     use widgets::Icon;
     let glyph = match name {
         "Display" | "Screen" => Some(Icon::Desktop),
+        "Window" => Some(Icon::Window),
+        "Area" => Some(Icon::Crop),
+        "iPhone/iPad" => Some(Icon::Mobile),
         "Camera" => Some(Icon::VideoCamera),
+        "Both" => Some(Icon::Images),
+        "Auto" => Some(Icon::Robot),
         "Manual" => Some(Icon::Hand),
         "Cursor" => Some(Icon::Cursor),
         _ => None,
@@ -215,32 +220,12 @@ fn icon(ui: &Ui, center: egui::Pos2, name: &str) {
         return;
     }
     let painter = ui.painter();
-    let ink = pal(ui).text;
-    if name == "Both" {
-        painter.rect_filled(Rect::from_center_size(center - vec2(3., 3.), vec2(10., 10.)), 0, ink);
-        let inset = Rect::from_center_size(center + vec2(3., 3.), vec2(10., 10.));
-        painter.rect_filled(inset.expand(2.), 0, pal(ui).field);
-        painter.rect_filled(inset, 0, ink);
-        return;
-    }
-    if name == "Auto" {
-        painter.rect_filled(Rect::from_center_size(center, vec2(14., 12.)), 4, ink);
-        painter.circle_filled(center - vec2(0., 6.), 1.5, ink);
-        for x in [-3., 3.] {
-            painter.circle_filled(center + vec2(x, -1.), 1.4, pal(ui).field);
-        }
-        painter.hline(center.x - 2. ..=center.x + 2., center.y + 2.5, Stroke::new(1., pal(ui).field));
-        return;
-    }
     let stroke = Stroke::new(1.5, pal(ui).text);
     let size = match name {
         "Custom" => vec2(28., 16.),
         "Circle" | "Squircle" => vec2(16., 16.),
-        "Area" => vec2(11., 11.),
-        "iPhone/iPad" => vec2(9., 15.),
         _ => vec2(14., 8.),
     };
-    let center = if matches!(name, "Display" | "Window") { center - vec2(0., 2.) } else { center };
     let rect = Rect::from_center_size(center, size);
     let radius = match name {
         "Circle" => 8,
@@ -249,17 +234,6 @@ fn icon(ui: &Ui, center: egui::Pos2, name: &str) {
         _ => 0,
     };
     painter.rect_stroke(rect, radius, stroke, StrokeKind::Middle);
-    match name {
-        "Window" => {
-            painter.hline(center.x - 5. ..=center.x + 5., rect.bottom() + 4., stroke);
-        }
-        "Area" => {
-            for pt in [rect.min, rect.max, rect.left_bottom(), rect.right_top()] {
-                painter.circle_filled(pt, 2., stroke.color);
-            }
-        }
-        _ => {}
-    }
 }
 
 pub fn dropdown<T: Clone + PartialEq, S: AsRef<str>>(ui: &mut Ui, title: &str, value: &mut T, options: &[(T, S)]) -> bool {
@@ -301,7 +275,7 @@ fn menu(ui: &mut Ui, rect: Rect, title: &str, current: &str, contents: impl FnOn
     focus(ui, &response);
     label(ui, rect.with_min_x(rect.left() + 8.).with_max_x(rect.right() - 28.), current, false);
     let c = rect.right_center() - vec2(16., 0.);
-    ui.painter().add(egui::Shape::line(vec![c - vec2(4.5, 2.), c + vec2(0., 2.5), c + vec2(4.5, -2.)], Stroke::new(1.5, p.text)));
+    widgets::Icon::AngleDown.paint(ui, c, 12., p.text);
     let width = rect.width().max(172.);
     let changed = widgets::menu_popup_sized(ui, &response, width)
         .show(|ui| {
@@ -730,6 +704,42 @@ mod tests {
         render(vec![button(false)]);
     }
 
+    fn has_icon(ctx: &Context, slug: &str) -> bool {
+        ctx.data(|data| data.get_temp::<egui::TextureHandle>(egui::Id::new(("chunk-icon", slug)))).is_some()
+    }
+
+    #[test]
+    fn reset_crop_uses_rotate_left() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        frame(&ctx, vec![], |ui| {
+            begin(ui);
+            reset_heading(ui, "Crop");
+        });
+        assert!(has_icon(&ctx, "arrow-rotate-left"));
+        assert!(!has_icon(&ctx, "arrow-u-left-up"));
+    }
+
+    #[test]
+    fn segment_icons_use_semantic_chunk_masks() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        for (name, slug) in [
+            ("Display", "desktop"),
+            ("Window", "window"),
+            ("Area", "crop"),
+            ("iPhone/iPad", "mobile"),
+            ("Camera", "video-camera"),
+            ("Both", "images"),
+            ("Auto", "robot"),
+            ("Manual", "hand"),
+            ("Cursor", "cursor"),
+        ] {
+            frame(&ctx, vec![], |ui| icon(ui, pos2(20., 20.), name));
+            assert!(has_icon(&ctx, slug), "{name} did not paint {slug}");
+        }
+    }
+
     #[test]
     fn home_layout() {
         let ctx = Context::default();
@@ -840,6 +850,7 @@ mod tests {
                 })
             };
             render(vec![]);
+            assert!(has_icon(&ctx, "angle-down"));
             click(pos2(145., 15.), |events| {
                 render(events);
             });

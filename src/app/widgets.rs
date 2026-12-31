@@ -565,7 +565,6 @@ pub fn icon_text_button(ui: &mut Ui, icon: Icon, label: &str, checked: Option<bo
     let width = button_width(ui, label, true);
     let kind = if checked.is_some() { TextButtonKind::Toggle } else { TextButtonKind::IconText };
     let selected = checked.unwrap_or(false);
-    let icon = if selected { Icon::Checkmark } else { icon };
     text_button(ui, label, Some(icon), selected, true, width, theme::CONTROL_H, kind)
 }
 
@@ -1438,7 +1437,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    bounds = Some(icon_text_button(ui, Icon::ArrowsRotateClockwise, "Loop", Some(selected)).rect);
+                    bounds = Some(icon_text_button(ui, Icon::ArrowsRepeat, "Loop", Some(selected)).rect);
                 },
             );
             bounds.unwrap()
@@ -1457,6 +1456,11 @@ mod tests {
         assert_eq!((hovered.min, hovered.max), (idle.min, idle.max));
         assert_eq!((pressed.min, pressed.max), (idle.min, idle.max));
         assert_eq!((selected.min, selected.max), (idle.min, idle.max));
+        let has_icon = |slug| ctx.data(|data| {
+            data.get_temp::<egui::TextureHandle>(egui::Id::new(("chunk-icon", slug))).is_some()
+        });
+        assert!(has_icon("arrows-repeat"));
+        assert!(!has_icon("checkmark"));
     }
 
     #[test]

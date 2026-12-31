@@ -21,6 +21,7 @@ pub enum Icon {
     ArrowDownRight,
     ArrowRotateLeft,
     ArrowRotateRight,
+    ArrowsRepeat,
     ArrowsRotateClockwise,
     ArrowULeftUp,
     ArrowURightUp,
@@ -32,6 +33,7 @@ pub enum Icon {
     CircleStop,
     ClosedCaptioning,
     Cog,
+    Crop,
     Layers,
     Cursor,
     Desktop,
@@ -39,10 +41,13 @@ pub enum Icon {
     Flashlight,
     Hand,
     Image,
+    Images,
     Keyboard,
+    Mobile,
     Moon,
     Pause,
     Play,
+    Robot,
     Scissors,
     Screencast,
     SkipBackward,
@@ -58,8 +63,10 @@ pub enum Icon {
     VolumeHigh,
     VolumeX,
     Waveform,
+    Window,
     X,
     ZoomIn,
+    ZoomOut,
 }
 
 impl Icon {
@@ -78,6 +85,7 @@ impl Icon {
             Self::ArrowDownRight => "arrow-down-right",
             Self::ArrowRotateLeft => "arrow-rotate-left",
             Self::ArrowRotateRight => "arrow-rotate-right",
+            Self::ArrowsRepeat => "arrows-repeat",
             Self::ArrowsRotateClockwise => "arrows-rotate-clockwise",
             Self::ArrowULeftUp => "arrow-u-left-up",
             Self::ArrowURightUp => "arrow-u-right-up",
@@ -89,6 +97,7 @@ impl Icon {
             Self::CircleStop => "circle-stop",
             Self::ClosedCaptioning => "closed-captioning",
             Self::Cog => "cog",
+            Self::Crop => "crop",
             Self::Layers => "layers",
             Self::Cursor => "cursor",
             Self::Desktop => "desktop",
@@ -96,10 +105,13 @@ impl Icon {
             Self::Flashlight => "flashlight",
             Self::Hand => "hand",
             Self::Image => "image",
+            Self::Images => "images",
             Self::Keyboard => "keyboard",
+            Self::Mobile => "mobile",
             Self::Moon => "moon",
             Self::Pause => "pause",
             Self::Play => "play",
+            Self::Robot => "robot",
             Self::Scissors => "scissors",
             Self::Screencast => "screencast",
             Self::SkipBackward => "skip-backward",
@@ -115,8 +127,10 @@ impl Icon {
             Self::VolumeHigh => "volume-high",
             Self::VolumeX => "volume-x",
             Self::Waveform => "waveform",
+            Self::Window => "window",
             Self::X => "x",
             Self::ZoomIn => "zoom-in",
+            Self::ZoomOut => "zoom-out",
         }
     }
 
@@ -143,6 +157,7 @@ impl Icon {
             ArrowDownRight => "arrow-down-right",
             ArrowRotateLeft => "arrow-rotate-left",
             ArrowRotateRight => "arrow-rotate-right",
+            ArrowsRepeat => "arrows-repeat",
             ArrowsRotateClockwise => "arrows-rotate-clockwise",
             ArrowULeftUp => "arrow-u-left-up",
             ArrowURightUp => "arrow-u-right-up",
@@ -154,6 +169,7 @@ impl Icon {
             CircleStop => "circle-stop",
             ClosedCaptioning => "closed-captioning",
             Cog => "cog",
+            Crop => "crop",
             Layers => "layers",
             Cursor => "cursor",
             Desktop => "desktop",
@@ -161,10 +177,13 @@ impl Icon {
             Flashlight => "flashlight",
             Hand => "hand",
             Image => "image",
+            Images => "images",
             Keyboard => "keyboard",
+            Mobile => "mobile",
             Moon => "moon",
             Pause => "pause",
             Play => "play",
+            Robot => "robot",
             Scissors => "scissors",
             Screencast => "screencast",
             SkipBackward => "skip-backward",
@@ -180,8 +199,10 @@ impl Icon {
             VolumeHigh => "volume-high",
             VolumeX => "volume-x",
             Waveform => "waveform",
+            Window => "window",
             X => "x",
             ZoomIn => "zoom-in",
+            ZoomOut => "zoom-out",
         )
     }
 
@@ -235,31 +256,10 @@ fn cached_texture(ctx: &egui::Context, slug: &str, image: impl FnOnce() -> image
     tex
 }
 
-/// The source magnifier has a transparent plus cut into a solid 64px mask.
-/// Fill only its vertical stem to derive a matching minus without adding a
-/// 48th source icon or introducing a different shape language.
-fn zoom_out_image() -> image::RgbaImage {
-    let mut img = image::load_from_memory(Icon::ZoomIn.png()).expect("embedded Chunk zoom icon").to_rgba8();
-    for y in 16..40 {
-        if (24..32).contains(&y) {
-            continue; // Preserve the horizontal stroke of the plus.
-        }
-        for x in 24..32 {
-            img.put_pixel(x, y, image::Rgba([255, 255, 255, 255]));
-        }
-    }
-    img
-}
-
 /// Magnifier with a plus or minus, used only for timeline view scale.
 pub fn zoom_icon(ui: &Ui, center: Pos2, size: f32, tint: Color32, increase: bool) {
-    let tex = if increase {
-        Icon::ZoomIn.texture(ui.ctx())
-    } else {
-        cached_texture(ui.ctx(), "zoom-out-derived", zoom_out_image)
-    };
-    let rect = Rect::from_center_size(center, Vec2::splat(size));
-    ui.painter().image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
+    let icon = if increase { Icon::ZoomIn } else { Icon::ZoomOut };
+    icon.paint(ui, center, size, tint);
 }
 
 #[cfg(test)]
@@ -267,20 +267,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn derived_zoom_out_preserves_the_magnifier_and_horizontal_stroke() {
-        let plus = image::load_from_memory(Icon::ZoomIn.png()).unwrap().to_rgba8();
-        let minus = zoom_out_image();
-        assert_eq!(minus.dimensions(), plus.dimensions());
-        for (x, y, pixel) in minus.enumerate_pixels() {
-            let vertical_stem = (24..32).contains(&x) && (16..40).contains(&y) && !(24..32).contains(&y);
-            if vertical_stem {
-                assert_eq!(*pixel, image::Rgba([255, 255, 255, 255]), "vertical stem was not filled at {x},{y}");
-            } else {
-                assert_eq!(*pixel, *plus.get_pixel(x, y), "unexpected change at {x},{y}");
-            }
-        }
-        assert_eq!(minus.get_pixel(24, 16).0[3], 255);
-        assert_eq!(minus.get_pixel(16, 24).0[3], 0);
+    fn arrow_rotate_left_matches_svg_repo_535162() {
+        // FNV-1a over the RGBA pixels from the white 64px resvg 2.6.2 render
+        // of https://www.svgrepo.com/show/535162/arrow-rotate-left.svg.
+        let img = image::load_from_memory(Icon::ArrowRotateLeft.png()).unwrap().to_rgba8();
+        let hash = img.as_raw().iter().fold(0xcbf29ce484222325_u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+        });
+        assert_eq!(hash, 0x032bbd0628073ba8);
     }
 
     #[test]
@@ -289,13 +283,13 @@ mod tests {
             Icon::Ban, Icon::CursorClick, Icon::Palette, Icon::GaugeHigh,
             Icon::Activity, Icon::AlignTextLeft, Icon::AngleDown, Icon::AngleLeft, Icon::AngleRight,
             Icon::ArrowDownLeft, Icon::ArrowDownRight, Icon::ArrowRotateLeft, Icon::ArrowRotateRight,
-            Icon::ArrowsRotateClockwise, Icon::ArrowULeftUp, Icon::ArrowURightUp, Icon::ArrowUpLeft, Icon::ArrowUpRight, Icon::Checkmark,
-            Icon::Circle, Icon::CirclePause, Icon::CircleStop, Icon::ClosedCaptioning, Icon::Cog,
-            Icon::Layers, Icon::Cursor, Icon::Desktop, Icon::EyeSlash, Icon::Flashlight, Icon::Hand, Icon::Image,
-            Icon::Keyboard, Icon::Moon, Icon::Pause, Icon::Play, Icon::Scissors, Icon::Screencast,
+            Icon::ArrowsRepeat, Icon::ArrowsRotateClockwise, Icon::ArrowULeftUp, Icon::ArrowURightUp, Icon::ArrowUpLeft, Icon::ArrowUpRight, Icon::Checkmark,
+            Icon::Circle, Icon::CirclePause, Icon::CircleStop, Icon::ClosedCaptioning, Icon::Cog, Icon::Crop,
+            Icon::Layers, Icon::Cursor, Icon::Desktop, Icon::EyeSlash, Icon::Flashlight, Icon::Hand, Icon::Image, Icon::Images,
+            Icon::Keyboard, Icon::Mobile, Icon::Moon, Icon::Pause, Icon::Play, Icon::Robot, Icon::Scissors, Icon::Screencast,
             Icon::SkipBackward, Icon::SquarePlus, Icon::Stop, Icon::Stopwatch, Icon::Sun, Icon::Text,
             Icon::TriangleExclamation, Icon::Trash, Icon::Video, Icon::VideoCamera, Icon::VolumeHigh,
-            Icon::VolumeX, Icon::Waveform, Icon::X, Icon::ZoomIn,
+            Icon::VolumeX, Icon::Waveform, Icon::Window, Icon::X, Icon::ZoomIn, Icon::ZoomOut,
         ] {
             let img = image::load_from_memory(icon.png()).unwrap_or_else(|e| panic!("{}: {e}", icon.slug()));
             assert_eq!((img.width(), img.height()), (64, 64), "{}", icon.slug());
