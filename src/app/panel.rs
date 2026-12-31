@@ -275,9 +275,10 @@ fn menu(ui: &mut Ui, rect: Rect, title: &str, current: &str, contents: impl FnOn
     focus(ui, &response);
     label(ui, rect.with_min_x(rect.left() + 8.).with_max_x(rect.right() - 28.), current, false);
     let c = rect.right_center() - vec2(16., 0.);
-    widgets::Icon::AngleDown.paint(ui, c, 12., p.text);
     let width = rect.width().max(172.);
-    let changed = widgets::menu_popup_sized(ui, &response, width)
+    let popup = widgets::menu_popup_sized(ui, &response, width);
+    widgets::chevron(ui, c, 12., p.text, popup.is_open() != response.clicked());
+    let changed = popup
         .show(|ui| {
             widgets::menu_contents(ui, width);
             contents(ui)

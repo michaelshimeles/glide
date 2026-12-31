@@ -343,10 +343,11 @@ pub(super) fn tools(ui: &mut Ui, camera: bool, playing: bool, looping: bool, sca
             command = Some(Command::Split);
         }
         if compact {
+            let id = egui::Id::new("add-menu");
             let button = ui.push_id("compact-add", |ui| {
-                widgets::flat_button_quiet(ui, "Add", Some(Icon::AngleDown), false)
+                widgets::flat_button_quiet(ui, "Add", Some(Icon::AngleDown), egui::Popup::is_id_open(ui.ctx(), id))
             }).inner;
-            widgets::menu_popup_sized(ui, &button, widgets::MENU_SUB_W).id(egui::Id::new("add-menu")).show(|ui| {
+            widgets::menu_popup_sized(ui, &button, widgets::MENU_SUB_W).id(id).show(|ui| {
                 widgets::menu_contents(ui, widgets::MENU_SUB_W);
                 for &(action, icon, label, tip) in additions {
                     if widgets::menu_icon_item(ui, label, icon).on_hover_text(tip).clicked() {

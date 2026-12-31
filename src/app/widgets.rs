@@ -279,6 +279,14 @@ fn menu_popup_style() -> egui::style::StyleModifier {
     })
 }
 
+pub(super) fn chevron(ui: &Ui, center: egui::Pos2, size: f32, color: Color32, open: bool) {
+    if open {
+        Icon::AngleDown.paint_rotated(ui, center, size, color, std::f32::consts::PI);
+    } else {
+        Icon::AngleDown.paint(ui, center, size, color);
+    }
+}
+
 /// Combo boxes use the same Chunk chevron as every other disclosure.
 pub fn combo_box(
     ui: &Ui,
@@ -294,7 +302,7 @@ pub fn combo_box(
         .width(width)
         .selected_text(selected)
         .popup_style(menu_popup_style())
-        .icon(|ui, rect, visuals, _| Icon::AngleDown.paint(ui, rect.center(), 12.0, visuals.fg_stroke.color))
+        .icon(|ui, rect, visuals, open| chevron(ui, rect.center(), 12.0, visuals.fg_stroke.color, open))
 }
 
 /// Label on the left, control on the right.
@@ -354,6 +362,9 @@ fn text_button(
         if enabled { Sense::click() } else { Sense::hover() },
     );
     let response = hand(response, enabled);
+    // Popup state controls the arrow independently of the button's fill.
+    let disclosure_open = selected != response.clicked();
+    let selected = selected && !matches!(icon, Some(Icon::AngleDown));
     if kind != TextButtonKind::MenuControl {
         response.widget_info(|| match kind {
             TextButtonKind::Toggle => egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, selected, label),
@@ -423,7 +434,11 @@ fn text_button(
             egui::pos2(rect.right() - 16.0, rect.center().y)
         };
         let size = if matches!(icon, Icon::AngleDown | Icon::AngleRight) { 12.0 } else { 16.0 };
-        icon.paint(ui, center, size, color);
+        if matches!(icon, Icon::AngleDown) {
+            chevron(ui, center, size, color, disclosure_open);
+        } else {
+            icon.paint(ui, center, size, color);
+        }
     } else if kind == TextButtonKind::Menu && selected {
         Icon::Checkmark.paint(ui, egui::pos2(rect.right() - 14.0, rect.center().y), 12.0, p.accent_text);
     }
@@ -486,7 +501,7 @@ pub(super) fn tool_menu_button(ui: &mut Ui, label: &str, max_width: f32, selecte
     let natural_width = label_width(ui, label) + TOOL_MENU_CHROME;
     let width = natural_width.min(max_width.max(0.0));
     let mut elided = !label.is_empty() && natural_width > width;
-    let response = symbol_button_state(ui, label, true, vec2(width, theme::CONTROL_H), true, Some(selected), |ui, center, color| {
+    let response = symbol_button_state(ui, label, true, vec2(width, theme::CONTROL_H), true, Some(selected), |ui, center, color, open| {
         let rect = egui::Rect::from_center_size(center, vec2(width, theme::CONTROL_H));
         let label_room = width - TOOL_MENU_CHROME;
         if label_room > 0.0 {
@@ -509,11 +524,12 @@ pub(super) fn tool_menu_button(ui: &mut Ui, label: &str, max_width: f32, selecte
             ((width - chevron_size) / 2.0).max(0.0)
         };
         if chevron_size > 0.0 {
-            Icon::AngleDown.paint(
+            chevron(
                 ui,
                 pos2(rect.right() - chevron_pad - chevron_size / 2.0, center.y),
                 chevron_size,
                 color,
+                open,
             );
         }
     });
@@ -963,6 +979,38 @@ mod tests {
         assert_eq!(export.galley.job.sections[0].format.font_id.family, theme::TypeRole::PrimaryButton.font().family);
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(rect) if rect.rect == primary && rect.fill == theme::accent())));
+    }
+
+    #[test]
+    fn menu_chevrons_flip_on_open_and_close() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let id = egui::Id::new("chevron-test");
+        let render = |events| {
+            let out = crate::app::test_frame(&ctx, egui::RawInput { events, ..Default::default() }, |ui| {
+                let open = egui::Popup::is_id_open(ui.ctx(), id);
+                let (button, _) = tool_menu_button(ui, "Recordings", 200., open);
+                menu_popup(ui, &button).id(id).show(|ui| { ui.label("Recent"); });
+            });
+            let texture = ctx.data(|d| d.get_temp::<egui::TextureHandle>(
+                egui::Id::new(("chunk-icon", Icon::AngleDown.slug())),
+            )).unwrap();
+            out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Mesh(m) if m.texture_id == texture.id() => {
+                    let top = m.vertices.iter().find(|v| v.uv == egui::Pos2::ZERO).unwrap();
+                    Some(top.pos.y > m.calc_bounds().center().y)
+                }
+                _ => None,
+            }).unwrap()
+        };
+        assert!(!render(vec![]));
+        let pos = pos2(12., 15.);
+        for open in [true, false] {
+            render(vec![egui::Event::PointerMoved(pos), pointer_button(pos, true)]);
+            assert_eq!(render(vec![pointer_button(pos, false)]), open);
+            assert_eq!(egui::Popup::is_id_open(&ctx, id), open);
+            assert_eq!(render(vec![]), open);
+        }
     }
 
     #[test]
@@ -2757,7 +2805,7 @@ fn icon_button_tone(ui: &mut Ui, icon: Icon, enabled: bool, size: egui::Vec2, qu
 
 pub(super) fn symbol_button(ui: &mut Ui, name: &str, enabled: bool, size: egui::Vec2, quiet: bool,
     paint: impl FnOnce(&Ui, egui::Pos2, Color32)) -> Response {
-    symbol_button_state(ui, name, enabled, size, quiet, None, paint)
+    symbol_button_state(ui, name, enabled, size, quiet, None, |ui, center, color, _| paint(ui, center, color))
 }
 
 pub(super) fn hand(response: Response, enabled: bool) -> Response {
@@ -2765,7 +2813,7 @@ pub(super) fn hand(response: Response, enabled: bool) -> Response {
 }
 
 fn symbol_button_state(ui: &mut Ui, name: &str, enabled: bool, size: egui::Vec2, quiet: bool, open: Option<bool>,
-    paint: impl FnOnce(&Ui, egui::Pos2, Color32)) -> Response {
+    paint: impl FnOnce(&Ui, egui::Pos2, Color32, bool)) -> Response {
     let enabled = enabled && ui.is_enabled();
     let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     let response = hand(response, enabled);
@@ -2788,7 +2836,7 @@ fn symbol_button_state(ui: &mut Ui, name: &str, enabled: bool, size: egui::Vec2,
     } else {
         p.text
     };
-    paint(ui, rect.center(), color);
+    paint(ui, rect.center(), color, selected);
     response
 }
 

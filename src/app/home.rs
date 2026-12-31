@@ -485,8 +485,9 @@ pub fn window_size_row(ui: &mut Ui, s: &mut Settings, w: &WindowEntry) -> Option
     let mut picked = None;
     ui.horizontal(|ui| {
         caption(ui, &format!("{} pt", size_label(current)));
-        let resize = widgets::flat_button(ui, "Resize", Some(widgets::Icon::AngleDown), false);
-        widgets::menu_popup_sized(ui, &resize, widgets::MENU_W).id(egui::Id::new("resize-menu")).show(|ui| {
+        let id = egui::Id::new("resize-menu");
+        let resize = widgets::flat_button(ui, "Resize", Some(widgets::Icon::AngleDown), egui::Popup::is_id_open(ui.ctx(), id));
+        widgets::menu_popup_sized(ui, &resize, widgets::MENU_W).id(id).show(|ui| {
             widgets::menu_contents(ui, widgets::MENU_W);
             widgets::menu_heading(ui, "Resize window");
             let mut size_row = |ui: &mut Ui, size: (u32, u32)| {
@@ -1181,7 +1182,7 @@ impl Chrome<'_> {
             Some(RED),
             if main.hovered() { p.text } else { p.secondary },
         );
-        widgets::Icon::AngleDown.paint(ui, menu_rect.center(), 12.0, if options_open || menu.hovered() { p.text } else { p.secondary });
+        widgets::chevron(ui, menu_rect.center(), 12.0, if options_open || menu.hovered() { p.text } else { p.secondary }, options_open);
 
         widgets::menu_popup_sized(ui, &menu, widgets::MENU_W)
             .open_memory(menu_clicked.then_some(egui::containers::SetOpenCommand::Toggle))
