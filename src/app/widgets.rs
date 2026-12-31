@@ -968,7 +968,7 @@ mod tests {
                 _ => None,
             });
             let pad = rects.find(|r| r.rect.size() == vec2(96., 96.)).unwrap().rect;
-            let fields: Vec<_> = rects.filter(|r| r.rect.height() == theme::CONTROL_H && r.fill != egui::Color32::TRANSPARENT)
+            let fields: Vec<_> = rects.filter(|r| r.rect.height() == theme::CONTROL_H && r.fill.a() == 255)
                 .map(|r| r.rect).collect();
             let [x, y, w, h] = fields[..] else { panic!("{fields:?}") };
             assert_eq!(h.left() - w.right(), theme::ROW_GAP);
@@ -999,7 +999,7 @@ mod tests {
         });
         assert_eq!(parent_spacing, vec2(3., 17.), "control_pair changed its parent's spacing");
         let mut fields: Vec<_> = output.shapes.iter().filter_map(|shape| match &shape.shape {
-            egui::Shape::Rect(rect) if rect.rect.height() == theme::CONTROL_H && rect.fill != Color32::TRANSPARENT => {
+            egui::Shape::Rect(rect) if rect.rect.height() == theme::CONTROL_H && rect.fill.a() == 255 => {
                 Some(rect.rect)
             }
             _ => None,
@@ -1170,6 +1170,34 @@ mod tests {
             assert_eq!(name.left(), field.rect.left() + 8.);
             assert!(name.right() + 4. <= value.left());
             assert!((value.right() - field.rect.right() + 8.).abs() < 1.);
+        }
+    }
+
+    #[test]
+    fn scrub_scale_fills_the_whole_field_and_centers_marks() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let input = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(136., theme::CONTROL_H));
+        let output = crate::app::test_frame(&ctx, egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, input.size())),
+            ..Default::default()
+        }, |ui| {
+            ui.set_width(input.width());
+            scrub(ui, "Width", &mut 25., 0.0..=100.0, "%");
+        });
+        let fill = output.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Rect(r) if r.rect == input && r.fill.a() < 255 => Some((r, s.clip_rect)),
+            _ => None,
+        }).unwrap();
+        assert_eq!(fill.0.corner_radius, CornerRadius::same(6));
+        assert_eq!(fill.1, input.with_max_x(input.left() + input.width() * 0.25));
+        let marks: Vec<_> = output.shapes.iter().filter_map(|s| match &s.shape {
+            egui::Shape::LineSegment { points, .. } => Some(points),
+            _ => None,
+        }).collect();
+        assert_eq!(marks.len(), 9);
+        for points in marks {
+            assert_eq!((points[0].y + points[1].y) / 2., input.center().y);
         }
     }
 
@@ -2427,27 +2455,26 @@ pub fn bubble_outline(rect: egui::Rect, radius: f32, n: f32) -> Vec<egui::Pos2> 
 
 const FIELD_PAD: f32 = theme::ROW_GAP;
 
-pub(super) fn field_scale(ui: &Ui, rect: egui::Rect, value: f64, range: &std::ops::RangeInclusive<f64>, unit: &str) {
+pub(super) fn field_scale(ui: &Ui, rect: egui::Rect, value: f64, range: &std::ops::RangeInclusive<f64>, unit: &str, corner_radius: f32) {
     let span = range.end() - range.start();
     if !value.is_finite() || !span.is_finite() || span <= 0. {
         return;
     }
     let fraction = if unit == "%" { value / 100. } else { (value - range.start()) / span };
-    let inner = rect.shrink(1.);
-    let edge = egui::lerp(inner.x_range(), fraction.clamp(0., 1.) as f32);
+    let edge = egui::lerp(rect.x_range(), fraction.clamp(0., 1.) as f32);
     let (fill, mark) = if ui.visuals().dark_mode {
         (Color32::from_white_alpha(18), Color32::from_white_alpha(55))
     } else {
         (Color32::from_black_alpha(15), Color32::from_black_alpha(46))
     };
-    if edge > inner.left() {
-        ui.painter_at(inner.with_max_x(edge)).rect_filled(inner, 6, fill);
+    if edge > rect.left() {
+        ui.painter_at(rect.with_max_x(edge)).rect_filled(rect, corner_radius, fill);
     }
-    let bottom = inner.bottom() - 1.;
     for i in 1..10 {
-        let x = egui::lerp(inner.x_range(), i as f32 / 10.);
-        let height = if i == 5 { 5. } else { 3. };
-        ui.painter().vline(x, bottom - height..=bottom, Stroke::new(1., mark));
+        let x = egui::lerp(rect.x_range(), i as f32 / 10.);
+        let half_height = if i == 5 { 2.5 } else { 1.5 };
+        let y = rect.center().y;
+        ui.painter().vline(x, y - half_height..=y + half_height, Stroke::new(1., mark));
     }
 }
 
@@ -2707,7 +2734,7 @@ pub fn scrub(ui: &mut Ui, label: &str, value: &mut f64, range: std::ops::RangeIn
     let fill = if hovered && !editing { p.hover } else { p.control };
     painter.set(background, egui::Shape::rect_filled(rect, 6, fill));
     if !editing {
-        field_scale(ui, rect, *value, &range, unit);
+        field_scale(ui, rect, *value, &range, unit, 6.);
         let number = format!("{value:.2}");
         let number = number.trim_end_matches('0').trim_end_matches('.');
         let bounds = field_value(ui, rect, format!("{number}{unit}"));

@@ -375,7 +375,7 @@ pub fn number_field(
         let inner = rect.shrink2(vec2(8., 0.));
         let width = ui.painter().layout_no_wrap(value.clone(), font.clone(), p.text).size().x;
         if !centered {
-            widgets::field_scale(ui, rect, *v, &range, unit);
+            widgets::field_scale(ui, rect, *v, &range, unit, 7.);
             text(ui, inner.with_max_x(inner.right() - width - 3.), Align2::LEFT_CENTER, title, FontId::proportional(13.), p.secondary);
         }
         text(
@@ -925,12 +925,27 @@ mod tests {
                 let rect = block(ui, ROW);
                 number(ui, rect, "Amount", &mut n, 0. ..=max, 1., unit);
             });
+            let input = Rect::from_min_size(Pos2::ZERO, vec2(WIDTH, ROW));
             let fill = out.shapes.iter().find_map(|s| match &s.shape {
-                egui::Shape::Rect(r) if r.rect.height() == ROW - 2. => Some(s.clip_rect.width()),
+                egui::Shape::Rect(r) if r.rect == input && r.fill.a() < 255 => Some((r, s.clip_rect)),
                 _ => None,
             });
-            assert_eq!(fill.unwrap_or(0.), (WIDTH - 2.) * fraction);
-            assert_eq!(out.shapes.iter().filter(|s| matches!(s.shape, egui::Shape::LineSegment { .. })).count(), 9);
+            if fraction == 0. {
+                assert!(fill.is_none());
+            } else {
+                let (fill, clip) = fill.unwrap();
+                assert_eq!(fill.rect, input);
+                assert_eq!(fill.corner_radius, egui::CornerRadius::same(7));
+                assert_eq!(clip, input.with_max_x(input.left() + input.width() * fraction));
+            }
+            let marks: Vec<_> = out.shapes.iter().filter_map(|s| match &s.shape {
+                egui::Shape::LineSegment { points, .. } => Some(points),
+                _ => None,
+            }).collect();
+            assert_eq!(marks.len(), 9);
+            for points in marks {
+                assert_eq!((points[0].y + points[1].y) / 2., input.center().y);
+            }
             assert_eq!(n, value);
         }
     }

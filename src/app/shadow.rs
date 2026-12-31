@@ -525,7 +525,7 @@ mod tests {
         });
         assert_eq!(before, shadow);
         let mut boxes = output.shapes.iter().filter_map(|s| match &s.shape {
-            Shape::Rect(r) if r.fill != Color32::TRANSPARENT => Some(r.rect),
+            Shape::Rect(r) if r.fill.a() == 255 => Some(r.rect),
             _ => None,
         });
         let stage = boxes.find(|r| r.size() == vec2(277., 172.)).unwrap();
