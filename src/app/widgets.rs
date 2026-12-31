@@ -569,9 +569,11 @@ pub fn icon_text_button(ui: &mut Ui, icon: Icon, label: &str, checked: Option<bo
     text_button(ui, label, Some(icon), selected, true, width, theme::CONTROL_H, kind)
 }
 
-/// The rail ends at the thumb centers; the hit area includes the whole pill.
-pub(super) fn slider_rail(track: egui::Rect) -> egui::Rect {
-    egui::Rect::from_center_size(track.center(), vec2((track.width() - theme::SLIDER_KNOB_W).max(0.), theme::SLIDER_RAIL_H))
+/// The bar spans the hit area. Only the thumb center travels a shorter distance.
+pub(super) fn slider_geometry(track: egui::Rect) -> (egui::Rect, egui::Rangef) {
+    let rail = egui::Rect::from_center_size(track.center(), vec2(track.width(), theme::SLIDER_RAIL_H));
+    let travel = rail.x_range().shrink(theme::SLIDER_KNOB_W.min(rail.width()) / 2.);
+    (rail, travel)
 }
 
 fn slider_background_id() -> egui::Id {
@@ -607,7 +609,7 @@ pub fn repaint_compact_slider(
     let painter = ui.painter();
     painter.rect_filled(track, 0.0, slider_background(ui));
     let center_y = track.center().y;
-    let rail = slider_rail(track);
+    let (rail, travel) = slider_geometry(track);
     painter.rect_filled(rail, theme::SLIDER_RAIL_H / 2.0, ui.visuals().widgets.inactive.bg_fill);
 
     let (min, max) = (*range.start(), *range.end());
@@ -623,7 +625,7 @@ pub fn repaint_compact_slider(
         (value - min) / (max - min)
     };
     let fraction = fraction.clamp(0.0, 1.0) as f32;
-    let x = egui::lerp(rail.x_range(), fraction);
+    let x = egui::lerp(travel, fraction);
     if fraction > 0.0 && min != max {
         let active = rail.with_max_x(x);
         painter.rect_filled(active, theme::SLIDER_RAIL_H / 2.0, ui.visuals().selection.bg_fill);
@@ -633,7 +635,7 @@ pub fn repaint_compact_slider(
         let count = ((max - min).round() as usize + 1).clamp(2, 13);
         for index in 0..count {
             let dot_fraction = index as f32 / (count - 1) as f32;
-            let dot_x = egui::lerp(rail.x_range(), dot_fraction);
+            let dot_x = egui::lerp(travel, dot_fraction);
             let color = if dot_fraction <= fraction { slider_background(ui) } else { pal(ui).tertiary };
             painter.circle_filled(egui::pos2(dot_x, center_y), 1.5, color);
         }
@@ -1557,7 +1559,7 @@ mod tests {
         for fraction in [0., 0.25, 1.] {
             value = fraction;
             let frame = render_compact_slider(&ctx, &mut value, &mut track_rect, vec![]);
-            let x = egui::lerp(slider_rail(track_rect).x_range(), fraction as f32);
+            let x = track_rect.left() + 8. + (track_rect.width() - 16.) * fraction as f32;
             assert!(frame.shapes.iter().any(|s| matches!(&s.shape,
                 egui::Shape::Rect(r) if r.rect.size() == vec2(16., 12.) && (r.rect.center().x - x).abs() < 0.01)));
         }

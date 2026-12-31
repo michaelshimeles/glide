@@ -421,24 +421,22 @@ pub fn slider(ui: &mut Ui, title: &str, v: &mut f64, range: RangeInclusive<f64>,
     let old = *v;
     let row = block(ui, ROW);
     let field = row.with_min_x(row.right() - 68.);
-    // Leave four points between the thumb and the value at the upper limit.
-    let right = field.left() - GAP / 2. - theme::SLIDER_KNOB_W / 2.;
+    let right = field.left() - GAP;
     let width = if title.is_empty() {
-        right - row.left() - theme::SLIDER_KNOB_W / 2.
+        right - row.left()
     } else {
         (row.width() - 99. - 2. * GAP - field.width()).clamp(36., 96.)
     };
-    let rail = row.with_min_x(right - width).with_max_x(right);
-    let track = rail.expand2(vec2(theme::SLIDER_KNOB_W / 2., 0.));
+    let track = row.with_min_x(right - width).with_max_x(right);
     if !title.is_empty() {
-        label(ui, row.with_max_x(track.left() - GAP / 2.), title, false);
+        label(ui, row.with_max_x(track.left() - GAP), title, false);
     }
     let title = if title.is_empty() { "Custom size" } else { title };
     let r = ui.interact(track, ui.auto_id_with(("slider", title)), Sense::click_and_drag());
     let (lo, hi) = (*range.start(), *range.end());
-    let travel = widgets::slider_rail(track);
+    let (rail, travel) = widgets::slider_geometry(track);
     if let Some(pt) = r.interact_pointer_pos() && hi > lo {
-        let raw = egui::remap_clamp(pt.x, travel.x_range(), 0. ..=1.) as f64;
+        let raw = egui::remap_clamp(pt.x, travel, 0. ..=1.) as f64;
         *v = if raw >= 1. { hi } else { (lo + (raw * (hi - lo) / step).round() * step).clamp(lo, hi) };
     }
     if r.has_focus() {
@@ -455,10 +453,10 @@ pub fn slider(ui: &mut Ui, title: &str, v: &mut f64, range: RangeInclusive<f64>,
     number_field(ui, field, ("", title), v, range, step, unit);
     r.widget_info(|| egui::WidgetInfo::slider(true, *v, title));
     let t = if hi > lo { ((*v - lo) / (hi - lo)).clamp(0., 1.) as f32 } else { 0. };
-    let center = pos2(egui::lerp(travel.x_range(), t), track.center().y);
-    ui.painter().rect_filled(travel, 2, pal(ui).control);
+    let center = pos2(egui::lerp(travel, t), track.center().y);
+    ui.painter().rect_filled(rail, 2, pal(ui).control);
     if t > 0. {
-        ui.painter().rect_filled(travel.with_max_x(center.x), 2, theme::accent());
+        ui.painter().rect_filled(rail.with_max_x(center.x), 2, theme::accent());
     }
     let thumb = Rect::from_center_size(center, vec2(theme::SLIDER_KNOB_W, theme::SLIDER_KNOB_H));
     ui.painter().rect_filled(thumb, 6, Color32::from_rgb(242, 242, 244));
@@ -880,7 +878,7 @@ mod tests {
     }
 
     #[test]
-    fn slider_thumb_and_fill_share_both_endpoints() {
+    fn slider_thumb_stops_flush_inside_both_ends() {
         for width in [WIDTH, WIDTH - 40.] {
             let ctx = Context::default();
             theme::apply(&ctx);
@@ -897,16 +895,20 @@ mod tests {
             }).unwrap();
             assert_eq!(rail.width(), width - 107. - GAP - 68.);
             for (point, expected) in [(rail.left_center(), "0%"), (rail.right_center(), "100%")] {
-                click(point, |events| { render(events); });
+                click(point + vec2(if expected == "0%" { 1. } else { -1. }, 0.), |events| { render(events); });
                 let out = render(vec![]);
                 assert!(out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == expected)));
-                assert!(out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r)
-                    if r.rect.size() == vec2(16., 12.) && r.rect.center() == point)));
+                let thumb = out.shapes.iter().find_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) if r.rect.size() == vec2(16., 12.) => Some(r.rect),
+                    _ => None,
+                }).unwrap();
+                assert!(thumb.left() >= rail.left() && thumb.right() <= rail.right(), "{thumb:?} outside {rail:?}");
+                assert_eq!(if expected == "0%" { thumb.left_center() } else { thumb.right_center() }, point);
                 let fill = out.shapes.iter().find_map(|s| match &s.shape {
                     egui::Shape::Rect(r) if r.fill == theme::accent() && r.rect.height() == 4. => Some(r.rect),
                     _ => None,
                 });
-                assert_eq!(fill, (expected == "100%").then_some(rail));
+                assert_eq!(fill, (expected == "100%").then_some(rail.with_max_x(thumb.center().x)));
             }
         }
     }
