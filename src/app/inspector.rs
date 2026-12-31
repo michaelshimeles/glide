@@ -533,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn cursor_style_cards_show_images_and_select_each_skin() {
+    fn cursor_style_cards_show_undistorted_images_and_select_each_skin() {
         let dir = std::env::temp_dir().join(format!("glide-cursor-cards-{}", std::process::id()));
         let path = dir.join("Cursor.glide");
         crate::synth::write_package(&path, 1.0, 640, 400).unwrap();
@@ -549,13 +549,23 @@ mod tests {
             ui.set_width(280.0);
             cursor_style_picker(ui, &ed, skin);
         });
-        render(&mut skin, vec![]);
+        let output = render(&mut skin, vec![]);
         let image_id = ed.preview.scene.cursor_image_at(ed.source_at_playhead());
         let previews = [CursorSkin::System, CursorSkin::Touch].into_iter().filter(|skin| {
             let id = cursor_preview_id(&ed, *skin, image_id);
             ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).is_some()
         }).count();
         assert_eq!(previews, 2, "missing cursor preview textures");
+        let original_id = cursor_preview_id(&ed, CursorSkin::System, image_id);
+        let original = ctx.data(|d| d.get_temp::<egui::TextureHandle>(original_id)).unwrap();
+        let bounds = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Mesh(mesh) if mesh.texture_id == original.id() => Some(mesh.calc_bounds()),
+            _ => None,
+        }).expect("missing Original cursor preview mesh");
+        let [width, height] = original.size();
+        let expected = width as f32 / height as f32;
+        let actual = bounds.width() / bounds.height();
+        assert!((actual - expected).abs() < 0.01, "Original cursor aspect ratio changed from {expected} to {actual}");
         assert!(ctx.data(|d| d.get_temp::<egui::TextureHandle>(egui::Id::new(("chunk-icon", "cursor")))).is_some());
         for (label, expected) in [
             ("Vector", CursorSkin::Vector),
@@ -1132,7 +1142,9 @@ fn cursor_style_picker(ui: &mut Ui, ed: &Editor, selected: &mut CursorSkin) {
         }
         let texture = cursor_preview_texture(ui, ed, skin);
         let size = if skin == CursorSkin::Touch { 21. } else { 16. };
-        let rect = egui::Rect::from_center_size(center, vec2(size, size));
+        let [width, height] = texture.size();
+        let scale = size / width.max(height).max(1) as f32;
+        let rect = egui::Rect::from_center_size(center, vec2(width as f32 * scale, height as f32 * scale));
         ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.,1.)), Color32::WHITE);
     });
 }
