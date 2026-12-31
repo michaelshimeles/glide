@@ -19,6 +19,7 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
             .id_salt("caption-options")
             .max_height(260.0)
             .auto_shrink([false, true])
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(ui, |ui| { widgets::inspector_content(ui); captions(ui, ed, &mut draft); });
         ed.commit(draft);
         widgets::gap(ui, theme::GROUP_GAP);
@@ -29,6 +30,8 @@ pub fn ui(ui: &mut Ui, ed: &mut Editor) {
     egui::ScrollArea::vertical()
         .id_salt(("inspector", panel, std::mem::discriminant(&ed.selection)))
         .auto_shrink(false)
+        // Long panels fade at their edges instead of showing a scrollbar handle.
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .show(ui, |ui| {
         widgets::inspector_content(ui);
         let mut draft = ed.project.clone();
@@ -289,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn inspector_content_never_enters_the_scrollbar_gutter() {
+    fn inspector_content_keeps_the_panel_gutter_and_fades_instead_of_a_scrollbar() {
         let dir = std::env::temp_dir().join(format!("glide-scroll-gutter-{}", std::process::id()));
         let path = dir.join("Scroll.glide");
         crate::synth::write_package(&path, 2.0, 640, 400).unwrap();
@@ -297,30 +300,49 @@ mod tests {
         ed.tab = Tab::Background;
         let ctx = Context::default();
         theme::apply(&ctx);
+        // Match the app: a framed inspector fills the window, so the fold sits at its bottom edge.
         let render = |ed: &mut Editor, frame: u64| crate::app::test_frame(&ctx, RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 900.0))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(280.0, 420.0))),
             time: Some(frame as f64 * 0.1),
             ..Default::default()
-        }, |panel| ui(panel, ed));
+        }, |root| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(pal(root).inspector).inner_margin(egui::Margin::same(0)))
+                .show(root, |panel| ui(panel, ed));
+        });
         let mut output = None;
         for frame in 0..8 {
             output = Some(render(&mut ed, frame));
         }
         let output = output.unwrap();
-        // Seven-point bar plus its four-point inner margin, allocated only while needed.
+        // The panel keeps a quiet right gutter so content never sits under its edge.
         const CONTENT_RIGHT: f32 = 280.0 - 11.0;
         for shape in &output.shapes {
             if let egui::Shape::Text(text) = &shape.shape {
                 let right = text.pos.x + text.galley.rect.max.x;
-                assert!(right <= CONTENT_RIGHT + 1.0, "text enters scrollbar gutter: {} at {right}", text.galley.text());
+                assert!(right <= CONTENT_RIGHT + 1.0, "text enters the panel gutter: {} at {right}", text.galley.text());
             }
         }
-        assert!(output.shapes.iter().any(|shape| matches!(
+        // Long panels fade at the fold instead of painting a scrollbar block.
+        assert!(!output.shapes.iter().any(|shape| matches!(
             &shape.shape,
-            egui::Shape::Rect(rect) if rect.rect.width() <= 7.1 && rect.rect.height() > 24.0 && rect.rect.min.x >= CONTENT_RIGHT
-        )), "missing scrollbar handle outside the content gutter");
+            egui::Shape::Rect(rect) if rect.fill.a() > 0 && rect.rect.width() <= 12.0
+                && rect.rect.height() > 24.0 && rect.rect.min.x >= CONTENT_RIGHT
+        )), "the inspector paints a scrollbar block");
+        assert!(fades_at_an_edge(&output), "the inspector paints no scrim at its folded edge");
         drop(ed);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A scroll scrim: a 20-point gradient from the panel colour to transparent.
+    fn fades_at_an_edge(output: &egui::FullOutput) -> bool {
+        output.shapes.iter().any(|shape| matches!(
+            &shape.shape,
+            egui::Shape::Mesh(mesh) if mesh.vertices.len() == 4
+                && mesh.vertices.iter().any(|v| v.color.a() > 0)
+                && mesh.vertices.iter().any(|v| v.color.a() == 0)
+                && (mesh.calc_bounds().height() - 20.0).abs() < 0.5
+        ))
     }
 
     fn render_background(ctx: &Context, ed: &mut Editor, events: Vec<Event>) -> egui::FullOutput {

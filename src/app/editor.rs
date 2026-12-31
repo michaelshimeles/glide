@@ -909,7 +909,9 @@ impl Editor {
                 widgets::set_slider_background(ui, p.inspector);
                 widgets::inspector_scroll_style(ui);
                 if self.selection == Selection::None && self.tab == Tab::Teleprompter {
-                    egui::ScrollArea::vertical().id_salt("editor-script").show(ui, |ui| {
+                    egui::ScrollArea::vertical().id_salt("editor-script")
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                        .show(ui, |ui| {
                         widgets::inspector_content(ui);
                         chrome.script_panel(ui);
                     });
