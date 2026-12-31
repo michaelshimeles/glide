@@ -2217,6 +2217,30 @@ pub fn bubble_outline(rect: egui::Rect, radius: f32, n: f32) -> Vec<egui::Pos2> 
 
 const FIELD_PAD: f32 = theme::ROW_GAP;
 
+pub(super) fn field_scale(ui: &Ui, rect: egui::Rect, value: f64, range: &std::ops::RangeInclusive<f64>, unit: &str) {
+    let span = range.end() - range.start();
+    if !value.is_finite() || !span.is_finite() || span <= 0. {
+        return;
+    }
+    let fraction = if unit == "%" { value / 100. } else { (value - range.start()) / span };
+    let inner = rect.shrink(1.);
+    let edge = egui::lerp(inner.x_range(), fraction.clamp(0., 1.) as f32);
+    let (fill, mark) = if ui.visuals().dark_mode {
+        (Color32::from_white_alpha(18), Color32::from_white_alpha(55))
+    } else {
+        (Color32::from_black_alpha(15), Color32::from_black_alpha(46))
+    };
+    if edge > inner.left() {
+        ui.painter_at(inner.with_max_x(edge)).rect_filled(inner, 6, fill);
+    }
+    let bottom = inner.bottom() - 1.;
+    for i in 1..10 {
+        let x = egui::lerp(inner.x_range(), i as f32 / 10.);
+        let height = if i == 5 { 5. } else { 3. };
+        ui.painter().vline(x, bottom - height..=bottom, Stroke::new(1., mark));
+    }
+}
+
 fn field_border(ui: &Ui, rect: egui::Rect, active: bool) {
     let p = pal(ui);
     let stroke = if active { Stroke::new(1.5, p.accent_line) } else { Stroke::new(1., p.control_border) };
@@ -2473,6 +2497,7 @@ pub fn scrub(ui: &mut Ui, label: &str, value: &mut f64, range: std::ops::RangeIn
     let fill = if hovered && !editing { p.hover } else { p.control };
     painter.set(background, egui::Shape::rect_filled(rect, 6, fill));
     if !editing {
+        field_scale(ui, rect, *value, &range, unit);
         let number = format!("{value:.2}");
         let number = number.trim_end_matches('0').trim_end_matches('.');
         let bounds = field_value(ui, rect, format!("{number}{unit}"));
@@ -2482,12 +2507,6 @@ pub fn scrub(ui: &mut Ui, label: &str, value: &mut f64, range: std::ops::RangeIn
         job.wrap = egui::text::TextWrapping::truncate_at_width((bounds.left() - start.x - theme::DETAIL_GAP).max(0.));
         let name = painter.layout_job(job);
         painter.galley(start - vec2(0., name.size().y / 2.), name, p.secondary);
-        if (hovered || active) && span > 0. {
-            let fraction = ((*value - range.start()) / span).clamp(0., 1.) as f32;
-            let track = rect.shrink(FIELD_PAD);
-            painter.hline(track.left()..=track.left() + track.width() * fraction,
-                rect.bottom() - 2., Stroke::new(1.5, p.accent_line));
-        }
     }
     field_border(ui, rect, active);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::DragValue, ui.is_enabled(), label));

@@ -375,6 +375,7 @@ pub fn number_field(
         let inner = rect.shrink2(vec2(8., 0.));
         let width = ui.painter().layout_no_wrap(value.clone(), font.clone(), p.text).size().x;
         if !centered {
+            widgets::field_scale(ui, rect, *v, &range, unit);
             text(ui, inner.with_max_x(inner.right() - width - 3.), Align2::LEFT_CENTER, title, FontId::proportional(13.), p.secondary);
         }
         text(
@@ -886,6 +887,29 @@ mod tests {
         render(vec![Event::Paste("First line\nSecond line".into())]);
         assert_eq!(settings.script, "First line\nSecond line");
         assert!(!settings.enabled);
+    }
+
+    #[test]
+    fn numeric_fields_show_tenths_and_clip_the_fill_to_the_value() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        for (value, max, unit, fraction) in [
+            (0., 100., "%", 0.), (25., 40., "%", 0.25), (150., 150., "%", 1.),
+            (180., 360., "°", 0.5), (15., 20., "px", 0.75),
+        ] {
+            let mut n = value;
+            let out = frame(&ctx, vec![], |ui| {
+                let rect = block(ui, ROW);
+                number(ui, rect, "Amount", &mut n, 0. ..=max, 1., unit);
+            });
+            let fill = out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.rect.height() == ROW - 2. => Some(s.clip_rect.width()),
+                _ => None,
+            });
+            assert_eq!(fill.unwrap_or(0.), (WIDTH - 2.) * fraction);
+            assert_eq!(out.shapes.iter().filter(|s| matches!(s.shape, egui::Shape::LineSegment { .. })).count(), 9);
+            assert_eq!(n, value);
+        }
     }
 
     #[test]
