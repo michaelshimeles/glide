@@ -130,7 +130,7 @@ pub fn switch(ui: &mut Ui, title: &str, value: &mut bool, bold: bool) -> Respons
     }
     ui.painter().circle_filled(pill.center() + vec2(if *value { 7. } else { -7. }, 0.), 8., thumb);
     focus(ui, &response);
-    response
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 pub fn toggle_row(ui: &mut Ui, title: &str, value: &mut bool) -> bool {
@@ -485,7 +485,8 @@ pub fn coordinates(ui: &mut Ui, x: &mut f64, y: &mut f64, anchors_only: bool) ->
         let (a, b) = ((i % 3) as f64 / 2., (i / 3) as f64 / 2.);
         let c = dots.lerp_inside(vec2(a as f32, b as f32));
         let hit = Rect::from_center_size(c, vec2(30., 30.));
-        let response = ui.interact(hit, ui.id().with(("anchor", i)), Sense::click());
+        let response = ui.interact(hit, ui.id().with(("anchor", i)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
         if response.clicked() {
             *x = a;
             *y = b;
@@ -887,6 +888,28 @@ mod tests {
         render(vec![Event::Paste("First line\nSecond line".into())]);
         assert_eq!(settings.script, "First line\nSecond line");
         assert!(!settings.enabled);
+    }
+
+    #[test]
+    fn position_dots_and_switches_show_a_pointing_hand() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let render = |events| frame(&ctx, events, |ui| {
+            begin(ui);
+            coordinates(ui, &mut 0.5, &mut 0.5, false);
+            switch(ui, "Camera", &mut true, true);
+            widgets::switch(ui, "Loop GIF", &mut false);
+        });
+        render(vec![]);
+        let cursor = |pt| render(vec![Event::PointerMoved(pt)]).platform_output.cursor_icon;
+        for y in [18., 48., 78.] {
+            for x in [18., WIDTH / 2., WIDTH - 18.] {
+                assert_eq!(cursor(pos2(x, y)), egui::CursorIcon::PointingHand);
+            }
+        }
+        assert_ne!(cursor(pos2(75., 48.)), egui::CursorIcon::PointingHand);
+        assert_eq!(cursor(pos2(WIDTH - 18., 157.)), egui::CursorIcon::PointingHand);
+        assert_eq!(cursor(pos2(18., 195.)), egui::CursorIcon::PointingHand);
     }
 
     #[test]

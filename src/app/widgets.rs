@@ -741,7 +741,7 @@ pub fn switch(ui: &mut Ui, label: &str, on: &mut bool) -> Response {
     }
     let x = egui::lerp(rect.left() + 10.0..=rect.right() - 10.0, t);
     ui.painter().circle(egui::pos2(x, rect.center().y), 8.0, lerp_color(Color32::WHITE, theme::ON_YELLOW, t), Stroke::new(0.5, p.control_border));
-    resp
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Label + switch on one row.
